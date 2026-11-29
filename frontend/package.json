@@ -24,7 +24,7 @@
     "@publira/design-tokens": "1.1.0",
     "@publira/epub-web-locales": "workspace:*",
     "@tailwindcss/vite": "4.3.5",
-    "@tanstack/react-form": "1.33.5",
+    "@tanstack/react-form": "1.33.6",
     "@tanstack/react-query": "5.108.4",
     "@tanstack/react-store": "0.11.4",
     "@testing-library/react": "16.3.3",
