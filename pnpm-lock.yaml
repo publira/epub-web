@@ -271,8 +271,8 @@ importers:
         specifier: 6.1.6
         version: 6.1.6(@types/react@19.3.3)(react@19.3.1)
       react-intl:
-        specifier: 12.2.2
-        version: 12.2.2(@types/react@19.3.3)(react@19.3.1)
+        specifier: 12.2.3
+        version: 12.2.3(@types/react@19.3.3)(react@19.3.1)
       tailwind-merge:
         specifier: 3.7.3
         version: 3.7.3
@@ -1720,8 +1720,8 @@ packages:
       '@types/react':
         optional: true
 
-  react-intl@12.2.2:
-    resolution: {integrity: sha512-98Cf56W6JvChOHLdqgPi5PenkptaBh364rDbt/bUAHSAdFTVTrwvYYyVUvAxI0IoHTFwtQgHhMuMoYYY7LRdRg==}
+  react-intl@12.2.3:
+    resolution: {integrity: sha512-I/92NzqT4xrBe78r/cRfAjYnaMMI76bI9vriMu3ZOFQUg32bttsQKvbQHuu4cJ7xWK60WAngv/irnx5boDTA3g==}
     peerDependencies:
       '@types/react': '>=18.0.0'
       react: '>=18.0.0'
@@ -3084,7 +3084,7 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
-  react-intl@12.2.2(@types/react@19.3.3)(react@19.3.1):
+  react-intl@12.2.3(@types/react@19.3.3)(react@19.3.1):
     dependencies:
       '@formatjs/icu-messageformat-parser': 3.5.23
       '@formatjs/intl': 6.2.1
