@@ -12,9 +12,9 @@
     "typecheck": "pnpm --recursive run typecheck"
   },
   "devDependencies": {
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
-    "ultracite": "8.3.1"
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "ultracite": "8.3.2"
   },
   "devEngines": {
     "runtime": {
