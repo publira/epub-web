@@ -10,7 +10,7 @@ on:
 
 jobs:
   node:
-    name: Node.js
+    name: Frontend
     runs-on: ubuntu-26.04
 
     steps:

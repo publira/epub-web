@@ -26,7 +26,7 @@ Answer the user in the language of their own prose — quoted logs or UI strings
 
 ### Configuration
 
-`internal/config` reads the environment through getters, never `os.Getenv` at the call site. Every knob is `EPUB_WEB_*` apart from `HOST` and `PORT`; a getter falls back to its `Default*` constant on a missing or malformed value, and `0` means unlimited. The page reads the knobs it validates against again in `lib/config.ts`, which parses them exactly as Go does; `internal/config/testdata/cases.json` holds the cases both are tested against. A new knob needs the Go getter, the `lib/config.ts` getter and `AppConfig` field when the client validates against it, the cases, and the README table row. Do not add a shared configuration file, code generation, or build-time values.
+`internal/config` reads the environment through getters, never `os.Getenv` at the call site. Every knob is `EPUB_WEB_*`, apart from the `HOSTNAME` and `PORT` the Next.js server binds; a getter falls back to its `Default*` constant on a missing or malformed value, and `0` means unlimited. The page reads the knobs it validates against again in `lib/config.ts`, which parses them exactly as Go does; `internal/config/testdata/cases.json` holds the cases both are tested against. A new knob needs the Go getter, the `lib/config.ts` getter and `AppConfig` field when the client validates against it, the cases, and the README table row. Do not add a shared configuration file, code generation, or build-time values.
 
 ### Routing and middleware
 

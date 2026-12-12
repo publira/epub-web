@@ -38,9 +38,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # needs no Go toolchain.
 COPY --from=builder --chown=65532:65532 /app/.next/standalone ./
 COPY --from=builder --chown=65532:65532 /app/.next/static ./.next/static
-COPY --from=builder --chown=65532:65532 /app/scripts/start.mjs ./start.mjs
+
+# server.js binds HOSTNAME and PORT. Docker sets HOSTNAME to the container ID
+# only when the image leaves it unset.
+ENV HOSTNAME=0.0.0.0
+ENV PORT=8080
 
 EXPOSE 8080
 
 # The image's entry point is node.
-CMD ["start.mjs"]
+CMD ["server.js"]

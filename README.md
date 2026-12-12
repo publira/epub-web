@@ -36,7 +36,7 @@ Recommended environment variable values for the memory available to the host (fo
 
 | Variable | Default | Description |
 | --- | --: | --- |
-| `HOST` | `0.0.0.0` | Address to bind to |
+| `HOSTNAME` | `0.0.0.0` | Address to bind to |
 | `PORT` | `8080` | Port to listen on |
 | `EPUB_WEB_MAX_UPLOAD_SIZE` | `64` | Maximum upload size (MB). `0` means unlimited |
 | `EPUB_WEB_MAX_PAGES` | `100` | Maximum number of pages. `0` means unlimited |
