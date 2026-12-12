@@ -147,7 +147,9 @@ describe("build form EPUB language", () => {
 
     expect(screen.getByRole("textbox", { name: /^Title/u })).toBeTruthy();
     expect(getLanguageSelect().disabled).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Generate and download EPUB" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Generate and download EPUB" })
+    ).toBeTruthy();
   });
 
   it("keeps every batch of images added before the limits arrive", async () => {
@@ -181,7 +183,9 @@ describe("build form EPUB language", () => {
     const switchLocale = await renderBuildForm("en");
 
     fireEvent.change(
-      document.querySelector("input[type=file][accept^=image]") as HTMLInputElement,
+      document.querySelector(
+        "input[type=file][accept^=image]"
+      ) as HTMLInputElement,
       {
         target: { files: [new File(["1"], "1.png", { type: "image/png" })] },
       }

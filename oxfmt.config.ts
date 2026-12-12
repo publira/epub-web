@@ -4,7 +4,7 @@ import ultracite from "ultracite/oxfmt";
 export default defineConfig({
   ...ultracite,
   ignorePatterns: [
-    // `**/build` also matches frontend/src/components/build, a source directory.
+    // `**/build` also matches components/build, a source directory.
     ...(ultracite.ignorePatterns ?? []).filter(
       (pattern) => pattern !== "**/build"
     ),
