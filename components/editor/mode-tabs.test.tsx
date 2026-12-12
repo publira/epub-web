@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { LocaleProvider } from "../i18n/locale-provider";
+import { ModeTabPanel } from "./mode-tabs";
+
+const navigation = vi.hoisted(() => ({ segment: null as string | null }));
+
+// Outside the Next.js router, the URL is the window's.
+vi.mock(import("next/navigation"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useRouter: () =>
+    ({ refresh: vi.fn<() => void>() }) as unknown as ReturnType<
+      typeof import("next/navigation").useRouter
+    >,
+  useSearchParams: () =>
+    new URLSearchParams(window.location.search) as ReturnType<
+      typeof import("next/navigation").useSearchParams
+    >,
+  useSelectedLayoutSegment: () => navigation.segment,
+}));
+
+const renderModeTabPanel = (locale: "en" | "ja" = "en") =>
+  render(
+    <LocaleProvider locale={locale}>
+      <ModeTabPanel>
+        <p>Mode page</p>
+      </ModeTabPanel>
+    </LocaleProvider>
+  );
+
+describe("mode tabs", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/");
+    navigation.segment = null;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("shows the page of the build mode under its selected tab", () => {
+    renderModeTabPanel();
+
+    const buildTab = screen.getByRole("tab", { name: "Images to EPUB" });
+    const extractTab = screen.getByRole("tab", { name: "EPUB to images" });
+
+    expect([
+      buildTab.getAttribute("aria-selected"),
+      extractTab.getAttribute("aria-selected"),
+      screen.getByRole("tabpanel", { name: "Images to EPUB" }).textContent,
+      buildTab.getAttribute("aria-controls"),
+    ]).toStrictEqual([
+      "true",
+      "false",
+      "Mode page",
+      screen.getByRole("tabpanel").id,
+    ]);
+  });
+
+  it("selects the extract tab on the extract page", () => {
+    navigation.segment = "extract";
+
+    renderModeTabPanel();
+
+    expect(
+      screen
+        .getByRole("tab", { name: "EPUB to images" })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+  });
+
+  it("links each tab to its mode, keeping the other parameters", () => {
+    window.history.replaceState(null, "", "/?lang=ja&mode=extract");
+    navigation.segment = "extract";
+
+    renderModeTabPanel("ja");
+
+    expect([
+      screen.getByRole("tab", { name: "画像からEPUB" }).getAttribute("href"),
+      screen.getByRole("tab", { name: "EPUBから画像" }).getAttribute("href"),
+    ]).toStrictEqual(["?lang=ja", "?lang=ja&mode=extract"]);
+  });
+});

@@ -1,4 +1,5 @@
+.next/
 .pnpm-store/
-dist/
+next-env.d.ts
 node_modules/
-epub-web
+*.tsbuildinfo

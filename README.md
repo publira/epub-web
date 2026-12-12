@@ -7,7 +7,7 @@ A web application that builds EPUB files from images and extracts the images fro
 - **Build**: Generates a fixed-layout EPUB from multiple image files.
 - **Extract**: Extracts the images from an existing EPUB file and downloads them as a ZIP file.
 
-The interface is available in English and Japanese. On the first visit it follows the browser's language setting (`Accept-Language`). A language chosen from the on-screen language menu or with `/?lang=ja` or `/?lang=en` is reflected in the URL's `lang` parameter and saved in the browser (localStorage) for later visits.
+The interface is available in English and Japanese. On the first visit it follows the browser's language setting (`Accept-Language`). A language chosen from the on-screen language menu or with `/?lang=ja` or `/?lang=en` is reflected in the URL's `lang` parameter and saved in the `epub-web-locale` cookie for a year, so the server renders later visits in it.
 
 ## Running with Docker
 
@@ -36,7 +36,7 @@ Recommended environment variable values for the memory available to the host (fo
 
 | Variable | Default | Description |
 | --- | --: | --- |
-| `HOST` | `""` | Host to bind to |
+| `HOSTNAME` | `0.0.0.0` | Address to bind to |
 | `PORT` | `8080` | Port to listen on |
 | `EPUB_WEB_MAX_UPLOAD_SIZE` | `64` | Maximum upload size (MB). `0` means unlimited |
 | `EPUB_WEB_MAX_PAGES` | `100` | Maximum number of pages. `0` means unlimited |
@@ -45,9 +45,9 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_MAX_IMAGE_PIXELS` | `4000000` | Maximum number of pixels in an image (W × H). `0` means unlimited |
 | `EPUB_WEB_WORKERS` | `2` | Number of parallel image processing workers. `1` or more |
 | `EPUB_WEB_REQUEST_TIMEOUT` | `60s` | Timeout for API requests. `0` means unlimited |
-| `EPUB_WEB_SHUTDOWN_TIMEOUT` | `10s` | How long to wait for a graceful shutdown on exit |
+| `EPUB_WEB_SHUTDOWN_TIMEOUT` | `10s` | How long to wait for requests in flight after `SIGTERM` or `SIGINT` before exiting with status `1`. `0` means unlimited |
 | `EPUB_WEB_SUPPORTED_LANGUAGES` | `ja,en` | Languages offered for EPUB metadata (comma-separated). The one matching the interface language is the default; otherwise the first one |
-| `EPUB_WEB_PUBLIC_URL` | (unset) | Public URL (for example, `https://epub.example.com`). When set, the `hreflang` `alternate` links are absolute URLs; when unset, they are relative URLs starting with `/` |
+| `EPUB_WEB_PUBLIC_URL` | (unset) | Public URL (for example, `https://epub.example.com`). When set, the canonical and `hreflang` `alternate` links are absolute URLs; when unset, they are relative URLs starting with `/` |
 
 ## API endpoints
 
@@ -55,10 +55,6 @@ Recommended environment variable values for the memory available to the host (fo
 
 - **`GET /livez`**: Returns `200 OK` while the application is running.
 - **`GET /readyz`**: Returns `200 OK` when requests can be accepted, and `503 Service Unavailable` while shutting down or otherwise unable to accept them.
-
-### Configuration
-
-- **`GET /api/config`**: Returns the current limits for client-side validation.
 
 ### EPUB building and image extraction
 
@@ -77,6 +73,10 @@ Requests are sent as `multipart/form-data`. Errors are returned as JSON (`{"code
 #### `POST /api/extract` (extract images)
 
 - `epub`: **[required]** EPUB file to extract images from
+
+## Limitations
+
+`next start` serves HTTP/1.1 only, without cleartext HTTP/2 (h2c). Behind a platform that caps the size of HTTP/1.1 requests, such as Cloud Run's 32 MiB, uploads stop at that cap whatever `EPUB_WEB_MAX_UPLOAD_SIZE` allows.
 
 ## Contributing
 

@@ -1,0 +1,109 @@
+// Package api implements the EPUB endpoints that app/api/*/route.go serve.
+package api
+
+import (
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+
+	"github.com/publira/epub"
+)
+
+// Build is POST /api/build: images in, a fixed-layout EPUB out.
+var Build http.Handler = withLog(withFetchSiteCheck(withTimeout(withLimit(handleBuild))))
+
+// Extract is POST /api/extract: an EPUB in, its spine images as a ZIP out.
+var Extract http.Handler = withLog(withFetchSiteCheck(withTimeout(withLimit(handleExtract))))
+
+type ErrorResponse struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type BuildRequest struct {
+	Title     string
+	Authors   []string
+	Direction string
+	Layout    string
+	Spread    string
+	Language  string
+	Cover     bool
+}
+
+func handleExtract(w http.ResponseWriter, r *http.Request) {
+	file, header, err := r.FormFile("epub")
+	if err != nil {
+		slog.Warn("extract: missing epub file", "error", err)
+		writeJSONError(w, http.StatusBadRequest, "missing_epub_file", "Failed to get EPUB file.")
+		return
+	}
+	defer func() { _ = file.Close() }()
+
+	slog.Info("extract: start", "filename", header.Filename, "size", header.Size)
+
+	extracted, err := extractSpineImageRefs(r.Context(), file, header)
+	if err != nil {
+		if writeHandledRequestError(w, err) {
+			return
+		}
+		slog.Error("extract: unexpected failure", "filename", header.Filename, "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "extract_images_failed", "Failed to extract images.")
+		return
+	}
+
+	if err := r.Context().Err(); err != nil {
+		writeJSONError(w, http.StatusGatewayTimeout, "request_timeout", "Request timed out.")
+		return
+	}
+
+	slog.Info("extract: checks done", "filename", header.Filename, "images", len(extracted.refs))
+
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", buildExtractContentDisposition(header.Filename))
+	w.Header().Set("X-EPUB-Reading-Direction", extracted.readingDirection)
+	w.Header().Set("X-EPUB-Spread-Start", strconv.Itoa(extracted.spreadStartIndex))
+	w.Header().Set("X-EPUB-Title", url.PathEscape(extracted.title))
+	if imageMimeTypes := encodeExtractImageMimeTypes(extracted.refs); imageMimeTypes != "" {
+		w.Header().Set("X-EPUB-Image-MIME-Types", imageMimeTypes)
+	}
+
+	if err := writeExtractArchive(r.Context(), w, header.Filename, extracted.refs); err != nil {
+		return
+	}
+
+	slog.Info("extract: done", "filename", header.Filename, "images", len(extracted.refs))
+}
+
+func handleBuild(w http.ResponseWriter, r *http.Request) {
+	req := parseBuildRequest(r)
+
+	files := r.MultipartForm.File["images"]
+
+	slog.Info("build: start", "title", req.Title, "images", len(files), "direction", req.Direction, "spread", req.Spread, "language", req.Language, "cover", req.Cover)
+
+	doc, err := buildDocument(r.Context(), req, files)
+	if err != nil {
+		if writeHandledRequestError(w, err) {
+			return
+		}
+		slog.Error("build: unexpected failure", "title", req.Title, "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "invalid_image", "Failed to add image.")
+		return
+	}
+
+	if err := r.Context().Err(); err != nil {
+		writeJSONError(w, http.StatusGatewayTimeout, "request_timeout", "Request timed out.")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/epub+zip")
+	w.Header().Set("Content-Disposition", buildEPUBContentDisposition(req.Title))
+
+	if err := epub.Encode(w, doc); err != nil {
+		slog.Error("build: encode failed", "title", req.Title, "error", err)
+		return
+	}
+
+	slog.Info("build: done", "title", req.Title)
+}

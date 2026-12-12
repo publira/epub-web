@@ -1,8 +1,19 @@
+# Go Route Handlers compile only for the platform `next build` runs on, so
+# the builder runs on the target platform (under emulation for a foreign one)
+# rather than on $BUILDPLATFORM.
+FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS go
+
 # The pnpm that packageManager in package.json names.
-FROM --platform=$BUILDPLATFORM ghcr.io/pnpm/pnpm:12.28.0-alpine@sha256:ceebfda2c66b380934ae83c2be6a20a9e04df1cace9da4005178d65f60ddb36e AS pnpm
+FROM ghcr.io/pnpm/pnpm:12.28.0@sha256:197e2c8e9860be69d4ce0f7dd1bc856673f1fa5419da3df474049daf2d74d024 AS pnpm
 
-FROM --platform=$BUILDPLATFORM node:26.14.0-alpine3.23@sha256:b8c56f4bf34a261b6f580d6b0bc56cee3bd0271208a8457935d47d5778b411cc AS frontend-builder
+FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS builder
 
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PATH="/usr/local/go/bin:${PATH}"
+
+COPY --from=go /usr/local/go /usr/local/go
+# The slim image has no CA bundle, which Go needs to download modules.
+COPY --from=go /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 # Node.js 26 ships without Corepack, so take pnpm from its official image.
 COPY --from=pnpm /opt/pnpm /opt/pnpm
 RUN for bin in pnpm pn pnpx pnx; do ln -s "/opt/pnpm/$bin" "/usr/local/bin/$bin"; done
@@ -10,33 +21,33 @@ RUN for bin in pnpm pn pnpx pnx; do ln -s "/opt/pnpm/$bin" "/usr/local/bin/$bin"
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY frontend/package.json ./frontend/
-COPY locales/package.json ./locales/
-RUN pnpm install --frozen-lockfile --filter @publira/epub-web
+RUN pnpm install --frozen-lockfile
 
-COPY locales/ ./locales/
-COPY frontend/ ./frontend/
-RUN pnpm --filter @publira/epub-web run build
-
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.23@sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd AS go-builder
-
-WORKDIR /app
-
+# `next build` compiles the Go code offline, from the module cache.
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
+RUN pnpm build
 
-COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9
 
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o epub-web .
+WORKDIR /app
 
-FROM gcr.io/distroless/static-debian12:latest@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
 
-WORKDIR /
+# The standalone output carries the compiled Go executable, so the image
+# needs no Go toolchain.
+COPY --from=builder --chown=65532:65532 /app/.next/standalone ./
+COPY --from=builder --chown=65532:65532 /app/.next/static ./.next/static
 
-COPY --from=go-builder /app/epub-web /epub-web
+# server.js binds HOSTNAME and PORT. Docker sets HOSTNAME to the container ID
+# only when the image leaves it unset.
+ENV HOSTNAME=0.0.0.0
+ENV PORT=8080
 
 EXPOSE 8080
 
-ENTRYPOINT ["/epub-web"]
+# The image's entry point is node.
+CMD ["server.js"]

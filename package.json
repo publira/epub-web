@@ -1,20 +1,57 @@
 {
-  "name": "epub-web",
+  "name": "@publira/epub-web",
   "version": "1.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
+  "imports": {
+    "#components/*": "./components/*.tsx",
+    "#lib/*": "./lib/*.ts",
+    "#locales": "./locales/index.ts"
+  },
   "scripts": {
-    "build": "pnpm --recursive run build",
+    "build": "next build",
     "check": "ultracite check",
-    "dev": "pnpm --filter @publira/epub-web run dev",
+    "dev": "next dev",
     "fix": "ultracite fix",
-    "test": "pnpm --recursive run test",
-    "typecheck": "pnpm --recursive run typecheck"
+    "start": "next start",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:watch": "vitest --project unit",
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@dnd-kit/core": "6.3.1",
+    "@dnd-kit/sortable": "10.0.0",
+    "@dnd-kit/utilities": "3.2.2",
+    "@publira/comic-viewer": "1.0.1",
+    "@tanstack/react-form": "1.33.6",
+    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-store": "0.11.4",
+    "class-variance-authority": "0.7.1",
+    "fflate": "0.8.4",
+    "lucide-react": "1.87.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-intl": "12.2.3",
+    "tailwind-merge": "3.7.3",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@publira/design-tokens": "1.1.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "jsdom": "31.0.1",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
-    "ultracite": "8.3.2"
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "ultracite": "8.3.2",
+    "vitest": "5.1.2"
   },
   "devEngines": {
     "runtime": {

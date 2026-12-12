@@ -1,0 +1,1016 @@
+"use client";
+
+import {
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
+import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { useForm } from "@tanstack/react-form";
+import { useMutation } from "@tanstack/react-query";
+import { useStore } from "@tanstack/react-store";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+
+import { getSafeImageConcurrency, mapConcurrent } from "#lib/async";
+import {
+  compareFilesByLastModified,
+  compareFilesByName,
+  getFileImagePixels,
+  validateSelectedBuildFiles,
+} from "#lib/build";
+import { getSpreadStartIndex } from "#lib/comic-viewer";
+import type { ComicViewerSpreadPosition } from "#lib/comic-viewer";
+import { formatLanguageName } from "#lib/format";
+import { useAppConfig, useAppConfigPromise, useDrop } from "#lib/hooks";
+import { localized, resolveEpubLanguage } from "#lib/i18n";
+import type { LocalizedText } from "#lib/i18n";
+import { compressImageFile } from "#lib/image";
+import { buildMutationFn, getApiErrorMessage } from "#lib/mutations";
+import { triggerDownload } from "#lib/utils";
+
+import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
+import {
+  useDraftState,
+  useFormDraft,
+  whileRunning,
+} from "../editor/editor-state";
+import { useLocale } from "../i18n/locale-provider";
+import { LimitNotes } from "../limit-notes";
+import { AddableSortableTextFields } from "../ui/addable-sortable-text-fields";
+import type { SortableTextFieldItem } from "../ui/addable-sortable-text-fields";
+import { Button } from "../ui/button";
+import { Card } from "../ui/card";
+import { DropOverlay } from "../ui/drop-overlay";
+import { FilePicker } from "../ui/file-picker";
+import { SelectInput } from "../ui/select-input";
+import { TextInput } from "../ui/text-input";
+import { SortableImagePreviewList } from "./sortable-image-preview-list";
+import { useBuildImagePreviews } from "./use-build-image-previews";
+
+const getViewerFirstPageSpread = (
+  cover: boolean,
+  spread: string
+): ComicViewerSpreadPosition => {
+  if (cover || spread === "center") {
+    return "center";
+  }
+
+  return spread === "left" ? "left" : "right";
+};
+
+const defaultAuthorFields: SortableTextFieldItem[] = [
+  { id: "author-1", value: "" },
+];
+
+// A new field takes an ID none of the current ones has, including those of a
+// form taken back from its draft.
+const createAuthorField = (
+  authors: readonly SortableTextFieldItem[]
+): SortableTextFieldItem => {
+  const last = Math.max(
+    0,
+    ...authors.map(({ id }) => Number(id.replace("author-", "")) || 0)
+  );
+  return { id: `author-${last + 1}`, value: "" };
+};
+
+// The language is left empty until the supported languages arrive, and then
+// follows the interface language until the user picks one.
+const getEmptyValues = () => ({
+  authors: defaultAuthorFields,
+  buildFiles: [] as File[],
+  cover: true,
+  direction: "rtl",
+  language: "",
+  spread: "right",
+  title: "",
+});
+
+interface EpubLanguageSelectProps {
+  disabled: boolean;
+  id: string;
+  /** True once the user picked a language, which then stays. */
+  isPicked: boolean;
+  onDefault: (language: string) => void;
+  onPick: (language: string) => void;
+  value: string;
+}
+
+// The supported languages come from the environment of the running server, so
+// only this select waits for them.
+const EpubLanguageSelect = ({
+  disabled,
+  id,
+  isPicked,
+  onDefault,
+  onPick,
+  value,
+}: EpubLanguageSelectProps) => {
+  const intl = useIntl();
+  const locale = useLocale();
+  const { supportedLanguages } = useAppConfig();
+  // The EPUB language follows the interface language until the user picks one.
+  const defaultLanguage = resolveEpubLanguage(locale, supportedLanguages);
+
+  useEffect(() => {
+    if (!isPicked && value !== defaultLanguage) {
+      onDefault(defaultLanguage);
+    }
+  }, [defaultLanguage, isPicked, onDefault, value]);
+
+  return (
+    <SelectInput
+      disabled={disabled}
+      id={id}
+      onValueChange={onPick}
+      value={value || defaultLanguage}
+    >
+      {supportedLanguages.map((code) => (
+        <option key={code} value={code}>
+          {formatLanguageName(intl, code)}
+        </option>
+      ))}
+    </SelectInput>
+  );
+};
+
+export const BuildForm = () => {
+  const fieldId = useId();
+  const intl = useIntl();
+  const locale = useLocale();
+  // Messages are kept as formatters, so they are set through an updater
+  // function and re-rendered in the current locale.
+  const [error, setError] = useDraftState<LocalizedText | null>(
+    "build.error",
+    null
+  );
+  const [isClientValidationBlocked, setIsClientValidationBlocked] =
+    useDraftState("build.isClientValidationBlocked", false);
+  // A language switch mounts the form again while a request may be running,
+  // so the request and the reset after it are shared state too.
+  const [isSending, setIsSending] = useDraftState("build.isSending", false);
+  const [shouldResetForm, setShouldResetForm] = useDraftState(
+    "build.shouldResetForm",
+    false
+  );
+  const [success, setSuccess] = useDraftState<LocalizedText | null>(
+    "build.success",
+    null
+  );
+
+  const config = useAppConfigPromise();
+
+  const getBuildClientValidationError = useCallback(
+    async (files: File[]): Promise<LocalizedText | null> => {
+      if (files.length === 0) {
+        return localized("error.noImagesProvided");
+      }
+
+      const { maxAssetBytes, maxPages, maxUploadMB } = await config;
+      return validateSelectedBuildFiles(files, {
+        maxAssetBytes,
+        maxPages,
+        maxUploadMB,
+      });
+    },
+    [config]
+  );
+
+  const getImagePixelsValidationError = useCallback(
+    async (files: File[]): Promise<LocalizedText | null> => {
+      const { maxImagePixels } = await config;
+      if (maxImagePixels <= 0) {
+        return null;
+      }
+
+      for (const file of files) {
+        let pixels: number;
+        try {
+          pixels = await getFileImagePixels(file);
+        } catch {
+          return localized("build.error.pixelsUnreadable");
+        }
+
+        if (pixels > maxImagePixels) {
+          return localized("error.imagePixelsLimit", {
+            max: maxImagePixels,
+          });
+        }
+      }
+
+      return null;
+    },
+    [config]
+  );
+
+  const compressBuildFiles = useCallback(
+    async (files: File[]): Promise<File[]> => {
+      const { maxImageLongEdge } = await config;
+      if (maxImageLongEdge <= 0) {
+        return [...files];
+      }
+
+      const concurrency = getSafeImageConcurrency();
+      return mapConcurrent(files, concurrency, (file) =>
+        compressImageFile(file, maxImageLongEdge)
+      );
+    },
+    [config]
+  );
+
+  const setClientValidationError = useCallback(
+    (message: LocalizedText) => {
+      setError(() => message);
+      setSuccess(null);
+      setIsClientValidationBlocked(true);
+    },
+    [setError, setIsClientValidationBlocked, setSuccess]
+  );
+
+  const clearClientValidationBlock = useCallback(() => {
+    setIsClientValidationBlocked(false);
+  }, [setIsClientValidationBlocked]);
+
+  const mutation = useMutation({
+    mutationFn: buildMutationFn,
+    onError: async (caughtError) => {
+      clearClientValidationBlock();
+      const limits = await config;
+      setError(() =>
+        getApiErrorMessage(caughtError, {
+          defaultMessageId: "error.buildFailed",
+          maxAssetBytes: limits.maxAssetBytes,
+          maxImageLongEdge: limits.maxImageLongEdge,
+          maxImagePixels: limits.maxImagePixels,
+          maxPages: limits.maxPages,
+          maxUploadMB: limits.maxUploadMB,
+          requestTimeoutMs: limits.requestTimeoutMs,
+        })
+      );
+      setSuccess(null);
+    },
+    onSuccess: ({ blob, filename }) => {
+      clearClientValidationBlock();
+      triggerDownload(blob, filename);
+      setSuccess(() => localized("build.success"));
+      setShouldResetForm(true);
+    },
+  });
+
+  const [isLanguagePicked, setIsLanguagePicked] = useDraftState(
+    "build.isLanguagePicked",
+    false
+  );
+
+  const form = useForm({
+    defaultValues: getEmptyValues(),
+    onSubmit: async ({ value }) => {
+      if (isSending) {
+        return;
+      }
+
+      await whileRunning(setIsSending, async () => {
+        setError(null);
+        setSuccess(null);
+
+        const title = value.title.trim();
+        const authors = value.authors
+          .map((author) => author.value.trim())
+          .filter((name) => name.length > 0);
+
+        let compressedFiles: File[] = [];
+        try {
+          compressedFiles = await compressBuildFiles(value.buildFiles);
+        } catch {
+          setError(() => localized("build.error.compressFailed"));
+          return;
+        }
+
+        const selectionError =
+          await getBuildClientValidationError(compressedFiles);
+        if (selectionError) {
+          setClientValidationError(selectionError);
+          return;
+        }
+
+        const pixelsError =
+          await getImagePixelsValidationError(compressedFiles);
+        if (pixelsError) {
+          setClientValidationError(pixelsError);
+          return;
+        }
+
+        clearClientValidationBlock();
+
+        const { supportedLanguages } = await config;
+        await mutation.mutateAsync({
+          authors,
+          cover: value.cover,
+          direction: value.direction,
+          files: compressedFiles,
+          language:
+            value.language || resolveEpubLanguage(locale, supportedLanguages),
+          spread: value.spread,
+          title,
+        });
+      });
+    },
+  });
+
+  // Restores the draft first, so a reset that waited for this page is saved.
+  const draft = useFormDraft("build.values", form);
+
+  useEffect(() => {
+    if (!shouldResetForm) {
+      return;
+    }
+
+    form.reset(getEmptyValues());
+    setIsLanguagePicked(false);
+    setShouldResetForm(false);
+  }, [form, setIsLanguagePicked, setShouldResetForm, shouldResetForm]);
+
+  const buildFilesCount = useStore(
+    form.store,
+    (s) => s.values.buildFiles.length
+  );
+  const buildFiles = useStore(form.store, (s) => s.values.buildFiles);
+  const buildCover = useStore(form.store, (s) => s.values.cover);
+  const buildDirection = useStore(form.store, (s) => s.values.direction);
+  const buildSpread = useStore(form.store, (s) => s.values.spread);
+  const buildTitle = useStore(form.store, (s) => s.values.title);
+  const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
+
+  const imagePreviews = useBuildImagePreviews(buildFiles);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [isPreviewViewerOpen, setIsPreviewViewerOpen] = useState(false);
+  const previewViewerDialogRef = useRef<HTMLDialogElement>(null);
+  const viewerReadingDirection = buildDirection === "ltr" ? "ltr" : "rtl";
+  const viewerFirstPageSpread = getViewerFirstPageSpread(
+    buildCover,
+    buildSpread
+  );
+  const viewerSpreadStartIndex = useMemo(
+    () =>
+      getSpreadStartIndex({
+        firstPageSpread: viewerFirstPageSpread,
+        pageCount: imagePreviews.length,
+        readingDirection: viewerReadingDirection,
+      }),
+    [imagePreviews.length, viewerFirstPageSpread, viewerReadingDirection]
+  );
+  const viewerPages = useMemo(
+    () =>
+      imagePreviews.map((preview) => ({
+        id: preview.id,
+        mimeType: preview.mimeType,
+        src: preview.url,
+        title: preview.name,
+      })),
+    [imagePreviews]
+  );
+  const handleOpenPreviewViewer = useCallback(() => {
+    setIsPreviewViewerOpen(true);
+  }, []);
+  const handleClosePreviewViewer = useCallback(() => {
+    setIsPreviewViewerOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const dialog = previewViewerDialogRef.current;
+    if (isPreviewViewerOpen && dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  }, [isPreviewViewerOpen]);
+
+  const activePreview = useMemo(() => {
+    if (activeId === null) {
+      return null;
+    }
+
+    return imagePreviews.find((preview) => preview.id === activeId) ?? null;
+  }, [activeId, imagePreviews]);
+
+  const handleSubmit = useCallback<React.SubmitEventHandler<HTMLFormElement>>(
+    (e) => {
+      e.preventDefault();
+      form.handleSubmit();
+    },
+    [form]
+  );
+
+  const handleAddAuthorField = useCallback(() => {
+    const currentAuthors = form.state.values.authors;
+    form.setFieldValue("authors", [
+      ...currentAuthors,
+      createAuthorField(currentAuthors),
+    ]);
+  }, [form]);
+
+  const handleChangeAuthor = useCallback(
+    (authorId: string, value: string) => {
+      const currentAuthors = form.state.values.authors;
+      form.setFieldValue(
+        "authors",
+        currentAuthors.map((author) =>
+          author.id === authorId ? { ...author, value } : author
+        )
+      );
+    },
+    [form]
+  );
+
+  const handleRemoveAuthor = useCallback(
+    (authorId: string) => {
+      const currentAuthors = form.state.values.authors;
+      if (currentAuthors.length <= 1) {
+        form.setFieldValue("authors", [createAuthorField(currentAuthors)]);
+        return;
+      }
+      form.setFieldValue(
+        "authors",
+        currentAuthors.filter((author) => author.id !== authorId)
+      );
+    },
+    [form]
+  );
+
+  const handleReorderAuthors = useCallback(
+    (nextAuthors: SortableTextFieldItem[]) => {
+      form.setFieldValue("authors", nextAuthors);
+    },
+    [form]
+  );
+
+  const handleAddBuildFiles = useCallback(
+    async (files: File[]) => {
+      if (isSubmitting) {
+        return;
+      }
+
+      const imageFiles = files.filter(
+        (file) =>
+          file.type.startsWith("image/") ||
+          /\.(?<ext>png|jpe?g|gif|webp|avif|bmp|svg)$/iu.test(file.name)
+      );
+      if (imageFiles.length === 0) {
+        setError(() => localized("build.error.selectImages"));
+        setSuccess(null);
+        return;
+      }
+
+      // Another batch, or a language switch, may come while the limits are on
+      // the way, so the batch joins the draft as it is then.
+      const { maxPages } = await config;
+      const values = draft.read();
+      const nextFiles = [
+        ...values.buildFiles,
+        ...imageFiles.toSorted(compareFilesByName),
+      ];
+      if (maxPages > 0 && nextFiles.length > maxPages) {
+        setClientValidationError(
+          localized("error.pageLimit", { max: maxPages })
+        );
+        return;
+      }
+
+      clearClientValidationBlock();
+      setError(null);
+      setSuccess(null);
+      draft.write({ ...values, buildFiles: nextFiles });
+    },
+    [
+      clearClientValidationBlock,
+      config,
+      draft,
+      isSubmitting,
+      setClientValidationError,
+      setError,
+      setSuccess,
+    ]
+  );
+
+  const handleCardDropFiles = useCallback(
+    async (droppedFiles: readonly File[]) => {
+      if (isSubmitting) {
+        return;
+      }
+
+      const droppedImages = droppedFiles.filter(
+        (file) =>
+          file.type.startsWith("image/") ||
+          /\.(?<ext>png|jpe?g|gif|webp|avif|bmp|svg)$/iu.test(file.name)
+      );
+      if (droppedImages.length === 0) {
+        setClientValidationError(localized("build.dropImages"));
+        return;
+      }
+
+      // Another batch, or a language switch, may come while the limits are on
+      // the way, so the batch joins the draft as it is then.
+      const { maxPages } = await config;
+      const values = draft.read();
+      const nextFiles = [
+        ...values.buildFiles,
+        ...droppedImages.toSorted(compareFilesByName),
+      ];
+      if (maxPages > 0 && nextFiles.length > maxPages) {
+        setClientValidationError(
+          localized("error.pageLimit", { max: maxPages })
+        );
+        return;
+      }
+
+      clearClientValidationBlock();
+      setError(null);
+      setSuccess(null);
+      draft.write({ ...values, buildFiles: nextFiles });
+    },
+    [
+      clearClientValidationBlock,
+      config,
+      draft,
+      isSubmitting,
+      setClientValidationError,
+      setError,
+      setSuccess,
+    ]
+  );
+
+  const { isDragOver: isFormDragOver, dragProps } = useDrop(
+    handleCardDropFiles,
+    isSubmitting
+  );
+
+  const handleRemoveImage = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (isSubmitting) {
+        return;
+      }
+
+      const { index } = (e.currentTarget as HTMLButtonElement).dataset;
+      const indexNum = Math.trunc(Number(index || "0"));
+      setError(null);
+      setSuccess(null);
+      form.setFieldValue(
+        "buildFiles",
+        buildFiles.filter((_, fileIndex) => fileIndex !== indexNum)
+      );
+    },
+    [buildFiles, form, isSubmitting, setError, setSuccess]
+  );
+
+  const handleRemoveAllImages = useCallback(() => {
+    if (isSubmitting) {
+      return;
+    }
+
+    setError(null);
+    setSuccess(null);
+    form.setFieldValue("buildFiles", []);
+  }, [form, isSubmitting, setError, setSuccess]);
+
+  const handleSortByName = useCallback(() => {
+    if (isSubmitting || buildFiles.length === 0) {
+      return;
+    }
+
+    const sorted = buildFiles.toSorted(compareFilesByName);
+    form.setFieldValue("buildFiles", sorted);
+  }, [buildFiles, form, isSubmitting]);
+
+  const handleSortByDate = useCallback(() => {
+    if (isSubmitting || buildFiles.length === 0) {
+      return;
+    }
+
+    const sorted = buildFiles.toSorted(compareFilesByLastModified);
+    form.setFieldValue("buildFiles", sorted);
+  }, [buildFiles, form, isSubmitting]);
+
+  const handleCoverChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      form.setFieldValue("cover", e.target.checked);
+    },
+    [form]
+  );
+
+  const revalidateIfBlocked = useEffectEvent(
+    async (nextBuildFiles: File[], signal: AbortSignal) => {
+      if (!isClientValidationBlocked) {
+        return;
+      }
+
+      let compressedFiles: File[] = [];
+      try {
+        compressedFiles = await compressBuildFiles(nextBuildFiles);
+      } catch {
+        if (!signal.aborted) {
+          setError(() => localized("build.error.compressFailed"));
+        }
+        return;
+      }
+
+      if (signal.aborted) {
+        return;
+      }
+
+      const selectionError =
+        await getBuildClientValidationError(compressedFiles);
+      if (selectionError) {
+        if (!signal.aborted) {
+          setError(() => selectionError);
+        }
+        return;
+      }
+
+      const pixelsError = await getImagePixelsValidationError(compressedFiles);
+      if (signal.aborted) {
+        return;
+      }
+
+      if (pixelsError) {
+        setError(() => pixelsError);
+        return;
+      }
+
+      setIsClientValidationBlocked(false);
+      setError(null);
+    }
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void revalidateIfBlocked(buildFiles, controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [buildFiles]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 8,
+      },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+
+  const handleDragStart = useCallback(
+    ({ active }: DragStartEvent) => {
+      if (isSubmitting) {
+        return;
+      }
+      setActiveId(String(active.id));
+    },
+    [isSubmitting]
+  );
+
+  const handleDragEnd = useCallback(
+    ({ active, over }: DragEndEvent) => {
+      setActiveId(null);
+      if (isSubmitting || !over || active.id === over.id) {
+        return;
+      }
+
+      const oldIndex = imagePreviews.findIndex(
+        (preview) => preview.id === active.id
+      );
+      const newIndex = imagePreviews.findIndex(
+        (preview) => preview.id === over.id
+      );
+
+      if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
+        return;
+      }
+
+      setError(null);
+      setSuccess(null);
+      form.setFieldValue(
+        "buildFiles",
+        arrayMove(buildFiles, oldIndex, newIndex)
+      );
+    },
+    [buildFiles, form, imagePreviews, isSubmitting, setError, setSuccess]
+  );
+
+  return (
+    <Card className="relative min-w-0 space-y-2 p-fluid-sm" {...dragProps}>
+      {isFormDragOver && (
+        <DropOverlay
+          message={intl.formatMessage({ id: "build.dropOverlay" })}
+        />
+      )}
+
+      <LimitNotes
+        kinds={["requestSize", "pages", "assetSize", "imagePixels", "timeout"]}
+        title={intl.formatMessage({ id: "build.limits.title" })}
+      />
+
+      <form className="grid gap-4" onSubmit={handleSubmit}>
+        <form.Field name="title">
+          {(field) => (
+            <div className="grid gap-1.5">
+              <label className="font-medium" htmlFor={`${fieldId}-title`}>
+                <FormattedMessage id="build.title" />
+              </label>
+              <TextInput
+                id={`${fieldId}-title`}
+                type="text"
+                value={field.state.value}
+                onValueChange={field.handleChange}
+                placeholder="Untitled"
+                maxLength={120}
+                disabled={isSubmitting}
+              />
+            </div>
+          )}
+        </form.Field>
+
+        <form.Field name="authors">
+          {(field) => (
+            <AddableSortableTextFields
+              label={intl.formatMessage({ id: "build.authors" })}
+              items={field.state.value}
+              addButtonLabel={intl.formatMessage({ id: "build.addAuthor" })}
+              inputIdPrefix={`${fieldId}-author`}
+              placeholder={intl.formatMessage({
+                id: "build.authorPlaceholder",
+              })}
+              disabled={isSubmitting}
+              addDisabled={field.state.value.some(
+                (author) => author.value.trim().length === 0
+              )}
+              onAdd={handleAddAuthorField}
+              onChange={handleChangeAuthor}
+              onRemove={handleRemoveAuthor}
+              onReorder={handleReorderAuthors}
+            />
+          )}
+        </form.Field>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <form.Field name="direction">
+            {(field) => (
+              <div className="grid gap-1.5">
+                <label className="font-medium" htmlFor={`${fieldId}-direction`}>
+                  <FormattedMessage id="build.direction" />
+                </label>
+                <SelectInput
+                  id={`${fieldId}-direction`}
+                  value={field.state.value}
+                  onValueChange={field.handleChange}
+                  disabled={isSubmitting}
+                >
+                  <option value="rtl">
+                    {intl.formatMessage({ id: "build.direction.rtl" })}
+                  </option>
+                  <option value="ltr">
+                    {intl.formatMessage({ id: "build.direction.ltr" })}
+                  </option>
+                </SelectInput>
+              </div>
+            )}
+          </form.Field>
+
+          <form.Field name="spread">
+            {(field) => (
+              <div className="grid gap-1.5">
+                <label className="font-medium" htmlFor={`${fieldId}-spread`}>
+                  <FormattedMessage id="build.spread" />
+                </label>
+                <SelectInput
+                  id={`${fieldId}-spread`}
+                  value={field.state.value}
+                  onValueChange={field.handleChange}
+                  disabled={isSubmitting}
+                >
+                  <option value="right">
+                    {intl.formatMessage({ id: "build.spread.right" })}
+                  </option>
+                  <option value="left">
+                    {intl.formatMessage({ id: "build.spread.left" })}
+                  </option>
+                  <option value="center">
+                    {intl.formatMessage({ id: "build.spread.center" })}
+                  </option>
+                </SelectInput>
+              </div>
+            )}
+          </form.Field>
+
+          <form.Field name="language">
+            {(field) => (
+              <div className="grid gap-1.5">
+                <label className="font-medium" htmlFor={`${fieldId}-language`}>
+                  <FormattedMessage id="build.language" />
+                </label>
+                <Suspense
+                  fallback={<SelectInput disabled id={`${fieldId}-language`} />}
+                >
+                  <EpubLanguageSelect
+                    disabled={isSubmitting}
+                    id={`${fieldId}-language`}
+                    isPicked={isLanguagePicked}
+                    onDefault={(language) =>
+                      field.setValue(language, { dontUpdateMeta: true })
+                    }
+                    onPick={(language) => {
+                      setIsLanguagePicked(true);
+                      field.handleChange(language);
+                    }}
+                    value={field.state.value}
+                  />
+                </Suspense>
+              </div>
+            )}
+          </form.Field>
+        </div>
+
+        <form.Field
+          name="buildFiles"
+          validators={{
+            onSubmit: ({ value }) => {
+              if (value.length === 0) {
+                return localized("error.noImagesProvided");
+              }
+            },
+            onSubmitAsync: async ({ value }) => {
+              const { maxPages } = await config;
+              if (maxPages > 0 && value.length > maxPages) {
+                return localized("error.pageLimit", { max: maxPages });
+              }
+            },
+          }}
+        >
+          {(field) => (
+            <div className="grid gap-1.5 font-medium">
+              <label
+                id={`${fieldId}-images-label`}
+                className="m-0"
+                htmlFor={`${fieldId}-images`}
+              >
+                <FormattedMessage id="build.images" />{" "}
+                <span className="text-destructive" aria-hidden="true">
+                  *
+                </span>
+                <span className="sr-only">
+                  <FormattedMessage id="common.required" />
+                </span>
+              </label>
+              <FilePicker
+                id={`${fieldId}-images`}
+                accept="image/*"
+                multiple
+                ctaText={intl.formatMessage({ id: "build.imagePicker.cta" })}
+                helperText={intl.formatMessage({
+                  id: "build.imagePicker.helper",
+                })}
+                aria-labelledby={`${fieldId}-images-label`}
+                aria-required="true"
+                disabled={isSubmitting}
+                onFilesChange={handleAddBuildFiles}
+              />
+              {field.state.meta.errors.length > 0 && (
+                <p className="m-0 text-sm font-medium text-destructive">
+                  {field.state.meta.errors[0]?.(intl)}
+                </p>
+              )}
+            </div>
+          )}
+        </form.Field>
+
+        <p className="m-0 text-muted-foreground">
+          <FormattedMessage
+            id="build.selectedCount"
+            values={{ count: buildFilesCount }}
+          />
+        </p>
+
+        {imagePreviews.length > 0 && (
+          <div className="grid gap-3">
+            <div className="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={isSubmitting}
+                onClick={handleOpenPreviewViewer}
+              >
+                <FormattedMessage id="common.openInComicViewer" />
+              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={isSubmitting}
+                  onClick={handleRemoveAllImages}
+                >
+                  <FormattedMessage id="build.removeAll" />
+                </Button>
+                <div className="h-4 w-px bg-border" />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isSubmitting}
+                  onClick={handleSortByName}
+                >
+                  <FormattedMessage id="build.sortByName" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isSubmitting}
+                  onClick={handleSortByDate}
+                >
+                  <FormattedMessage id="build.sortByDate" />
+                </Button>
+              </div>
+            </div>
+            <p className="m-0 text-xs text-muted-foreground">
+              <FormattedMessage id="build.dragHint" />
+            </p>
+
+            <SortableImagePreviewList
+              sensors={sensors}
+              imagePreviews={imagePreviews}
+              activePreview={activePreview}
+              isSubmitting={isSubmitting}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onRemoveImage={handleRemoveImage}
+            />
+          </div>
+        )}
+
+        <form.Field name="cover">
+          {(field) => (
+            <label
+              className="inline-flex items-center gap-2 font-medium select-none"
+              htmlFor={`${fieldId}-cover`}
+            >
+              <input
+                id={`${fieldId}-cover`}
+                type="checkbox"
+                checked={field.state.value}
+                onChange={handleCoverChange}
+                disabled={isSubmitting}
+                className="size-4 rounded-control border-input accent-primary"
+              />
+              <FormattedMessage id="build.cover" />
+            </label>
+          )}
+        </form.Field>
+
+        <Button
+          size="lg"
+          type="submit"
+          disabled={isSubmitting || isClientValidationBlocked}
+        >
+          {isSubmitting && (
+            <span
+              aria-hidden="true"
+              className="size-4 animate-spin rounded-full border-2 border-primary-foreground/35 border-t-primary-foreground"
+            />
+          )}
+          <span>
+            <FormattedMessage
+              id={isSubmitting ? "build.submitting" : "build.submit"}
+            />
+          </span>
+        </Button>
+      </form>
+
+      {isPreviewViewerOpen && (
+        <ComicViewerDialog
+          dialogRef={previewViewerDialogRef}
+          onClose={handleClosePreviewViewer}
+          pages={viewerPages}
+          readingDirection={viewerReadingDirection}
+          spreadStartIndex={viewerSpreadStartIndex}
+          title={buildTitle.trim() || "Untitled"}
+        />
+      )}
+
+      {error && (
+        <p className="mb-0 font-medium text-destructive">{error(intl)}</p>
+      )}
+      {success && (
+        <p className="mb-0 font-medium text-success">{success(intl)}</p>
+      )}
+    </Card>
+  );
+};

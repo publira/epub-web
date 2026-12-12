@@ -1,4 +1,4 @@
 .git/
+.next/
 .pnpm-store/
-frontend/dist/
 node_modules/
