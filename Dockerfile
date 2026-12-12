@@ -3,6 +3,9 @@
 # rather than on $BUILDPLATFORM.
 FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS go
 
+# The pnpm that packageManager in package.json names.
+FROM ghcr.io/pnpm/pnpm:12.28.0@sha256:197e2c8e9860be69d4ce0f7dd1bc856673f1fa5419da3df474049daf2d74d024 AS pnpm
+
 FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS builder
 
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -11,14 +14,14 @@ ENV PATH="/usr/local/go/bin:${PATH}"
 COPY --from=go /usr/local/go /usr/local/go
 # The slim image has no CA bundle, which Go needs to download modules.
 COPY --from=go /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+# Node.js 26 ships without Corepack, so take pnpm from its official image.
+COPY --from=pnpm /opt/pnpm /opt/pnpm
+RUN for bin in pnpm pn pnpx pnx; do ln -s "/opt/pnpm/$bin" "/usr/local/bin/$bin"; done
 
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# Node.js 26 ships without corepack, so install the pnpm that packageManager
-# names.
-RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
-  && pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 # `next build` compiles the Go code offline, from the module cache.
 COPY go.mod go.sum ./
