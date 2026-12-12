@@ -329,6 +329,7 @@ export const BuildForm = () => {
     },
   });
 
+  // Restores the draft first, so a reset that waited for this page is saved.
   useFormDraft("build.values", form);
 
   useEffect(() => {

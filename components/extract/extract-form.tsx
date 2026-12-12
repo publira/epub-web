@@ -26,12 +26,15 @@ import { DropOverlay } from "../ui/drop-overlay";
 import { FilePicker } from "../ui/file-picker";
 import { ExtractedImagesGallery } from "./extracted-images-gallery";
 
+// Stable, since the form's effects depend on the images.
+const noImages: ExtractedImage[] = [];
+
 export const ExtractForm = () => {
   const fieldId = useId();
   const intl = useIntl();
   const [extractedImages, setExtractedImages] = useDraftState<ExtractedImage[]>(
     "extract.images",
-    []
+    noImages
   );
   const [extractResult, setExtractResult] = useDraftState<ExtractResult | null>(
     "extract.result",
@@ -172,6 +175,9 @@ export const ExtractForm = () => {
     },
   });
 
+  // Restores the draft first, so a reset that waited for this page is saved.
+  useFormDraft("extract.values", form);
+
   useEffect(() => {
     if (!shouldResetForm) {
       return;
@@ -180,8 +186,6 @@ export const ExtractForm = () => {
     form.reset({ extractFile: null });
     setShouldResetForm(false);
   }, [form, setShouldResetForm, shouldResetForm]);
-
-  useFormDraft("extract.values", form);
 
   const extractFilename = useStore(
     form.store,

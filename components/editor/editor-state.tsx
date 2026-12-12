@@ -68,18 +68,21 @@ const useDrafts = (): Drafts => {
   return local.current;
 };
 
+const unset = Symbol("unset");
+
 /** `useState`, shared by every instance of the form through the drafts. */
 export const useDraftState = <T,>(
   key: string,
   initialValue: T
 ): [T, (value: SetStateAction<T>) => void] => {
   const drafts = useDrafts();
-  const read = () => (drafts.has(key) ? (drafts.get(key) as T) : initialValue);
-  const value = useSyncExternalStore(
-    drafts.subscribe,
-    read,
-    () => initialValue
-  );
+  // The snapshot leaves out the initial value, which can be a new object on
+  // each render, such as `[]`, and would never settle.
+  const snapshot = () => (drafts.has(key) ? drafts.get(key) : unset);
+  const stored = useSyncExternalStore(drafts.subscribe, snapshot, () => unset);
+  const read = (): T =>
+    drafts.has(key) ? (drafts.get(key) as T) : initialValue;
+  const value = stored === unset ? initialValue : (stored as T);
 
   const setValue = (next: SetStateAction<T>) => {
     drafts.set(
