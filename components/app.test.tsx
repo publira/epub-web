@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AppConfig } from "#lib/config";
@@ -11,6 +17,7 @@ import { LocaleProvider } from "./i18n/locale-provider";
 
 vi.mock(import("./build/build-form"), () => ({
   BuildForm: () => <p>Build form</p>,
+  BuildFormSkeleton: () => <p>Build form loading</p>,
 }));
 
 vi.mock(import("./extract/extract-form"), () => ({
@@ -37,15 +44,22 @@ const config: AppConfig = {
   supportedLanguages: ["ja", "en"],
 };
 
-const renderApp = (
+// The mode and the limits stream in, so the render waits for them inside act.
+const renderApp = async (
   initialLocale: "en" | "ja" = "en",
   initialMode: Mode = "build"
-) =>
-  render(
-    <LocaleProvider initialLocale={initialLocale}>
-      <App config={config} initialMode={initialMode} />
-    </LocaleProvider>
-  );
+) => {
+  const configPromise = Promise.resolve(config);
+  const modePromise = Promise.resolve(initialMode);
+  await act(async () => {
+    render(
+      <LocaleProvider initialLocale={initialLocale}>
+        <App config={configPromise} mode={modePromise} />
+      </LocaleProvider>
+    );
+    await Promise.all([configPromise, modePromise]);
+  });
+};
 
 const clearLocaleCookie = () => {
   // oxlint-disable-next-line unicorn/no-document-cookie -- jsdom has no Cookie Store API.
@@ -85,8 +99,23 @@ describe("application shell", () => {
     clearLocaleCookie();
   });
 
-  it("shows build mode by default and updates the URL when switching modes", () => {
-    renderApp();
+  it("shows the header and a placeholder for the forms until the request's mode and limits arrive", () => {
+    render(
+      <LocaleProvider initialLocale="en">
+        <App
+          config={Promise.withResolvers<AppConfig>().promise}
+          mode={Promise.withResolvers<Mode>().promise}
+        />
+      </LocaleProvider>
+    );
+
+    expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+    expect(screen.getByText("Build form loading")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+  });
+
+  it("shows build mode by default and updates the URL when switching modes", async () => {
+    await renderApp();
 
     const buildTab = screen.getByRole("tab", { name: "Images to EPUB" });
     const extractTab = screen.getByRole("tab", { name: "EPUB to images" });
@@ -113,10 +142,10 @@ describe("application shell", () => {
     );
   });
 
-  it("starts from the mode the server read from the query string", () => {
+  it("starts from the mode the server read from the query string", async () => {
     window.history.replaceState(null, "", "/?mode=extract");
 
-    renderApp("en", "extract");
+    await renderApp("en", "extract");
 
     expect(
       screen
@@ -128,8 +157,8 @@ describe("application shell", () => {
     ).toBeTruthy();
   });
 
-  it("opens the corresponding policy dialog from the footer", () => {
-    renderApp();
+  it("opens the corresponding policy dialog from the footer", async () => {
+    await renderApp();
 
     fireEvent.click(screen.getByRole("button", { name: "Terms of Use" }));
     const termsDialog = document.querySelector(
@@ -146,7 +175,7 @@ describe("application shell", () => {
   });
 
   it("switches every string to Japanese without a reload", async () => {
-    renderApp();
+    await renderApp();
 
     expect(document.documentElement.lang).toBe("en");
 
@@ -162,7 +191,7 @@ describe("application shell", () => {
   });
 
   it("remembers the language picked in the switcher", async () => {
-    renderApp("ja");
+    await renderApp("ja");
 
     fireEvent.click(await screen.findByRole("button", { name: "表示言語" }));
     fireEvent.click(
@@ -180,10 +209,10 @@ describe("application shell", () => {
     expect(new URL(window.location.href).searchParams.get("lang")).toBe("en");
   });
 
-  it("moves a language stored by an earlier version into the cookie", () => {
+  it("moves a language stored by an earlier version into the cookie", async () => {
     window.localStorage.setItem(localeStorageKey, "ja");
 
-    renderApp("en");
+    await renderApp("en");
 
     expect(screen.getByRole("tab", { name: "画像からEPUB" })).toBeTruthy();
     expect(document.cookie).toContain(`${localeCookieName}=ja`);
@@ -192,12 +221,12 @@ describe("application shell", () => {
     expect(new URL(window.location.href).searchParams.has("lang")).toBeFalsy();
   });
 
-  it("keeps the language the server rendered from the cookie", () => {
+  it("keeps the language the server rendered from the cookie", async () => {
     // oxlint-disable-next-line unicorn/no-document-cookie -- jsdom has no Cookie Store API.
     document.cookie = `${localeCookieName}=en; Path=/`;
     window.localStorage.setItem(localeStorageKey, "ja");
 
-    renderApp("en");
+    await renderApp("en");
 
     expect(screen.getByRole("tab", { name: "Images to EPUB" })).toBeTruthy();
     expect(window.localStorage.getItem(localeStorageKey)).toBeNull();
@@ -205,7 +234,7 @@ describe("application shell", () => {
 
   it("offers each catalog's language as a link in a popover menu", async () => {
     window.history.replaceState(null, "", "/?mode=extract");
-    renderApp("en", "extract");
+    await renderApp("en", "extract");
 
     const trigger = await screen.findByRole("button", {
       name: "Display language",
@@ -220,7 +249,7 @@ describe("application shell", () => {
     expect([
       japanese.getAttribute("href"),
       japanese.getAttribute("hreflang"),
-    ]).toStrictEqual(["/?mode=extract&lang=ja", "ja"]);
+    ]).toStrictEqual(["?mode=extract&lang=ja", "ja"]);
 
     fireEvent.click(japanese);
 

@@ -94,14 +94,10 @@ describe("the page", () => {
     expect(html).toContain('<link rel="canonical" href="/"/>');
   });
 
-  it("ignores locale headers sent by the client", async () => {
-    const { html } = await getPage(server, "/", {
-      "X-Epub-Web-Locale": "ja",
-      "X-Epub-Web-Locale-Source": "query",
-    });
+  it("has no page for a language without a catalog", async () => {
+    const { response } = await getPage(server, "/xx");
 
-    expect(html).toContain('<html lang="en">');
-    expect(html).toContain('<link rel="canonical" href="/"/>');
+    expect(response.status).toBe(404);
   });
 
   it("passes the limits of the running environment to the UI", async () => {

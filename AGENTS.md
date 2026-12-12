@@ -30,7 +30,7 @@ Answer the user in the language of their own prose — quoted logs or UI strings
 
 ### Routing and middleware
 
-Upload handlers in `internal/api/handler.go` get `withLog(withFetchSiteCheck(withTimeout(withLimit(...))))`; give a new upload endpoint the same chain. The matcher in `proxy.go` leaves out the API, so uploads never pass through the proxy; keep it that way. The locale header the proxy sets is always overwritten, so the page can trust it.
+Upload handlers in `internal/api/handler.go` get `withLog(withFetchSiteCheck(withTimeout(withLimit(...))))`; give a new upload endpoint the same chain. The matcher in `proxy.go` leaves out the API, so uploads never pass through the proxy; keep it that way. Pages live under `app/[locale]`, which the proxy rewrites every other path into, and read the language with `next/root-params`.
 
 ### Errors and logging
 
@@ -43,6 +43,8 @@ Image work is bounded by `EPUB_WEB_WORKERS` and checked against the limits befor
 ## Frontend conventions
 
 ### React
+
+Cache Components is on: the page is prerendered per language, and request-time data (the environment, `searchParams`) is read inside `<Suspense>` with a skeleton, so the shell stays static.
 
 The React Compiler is enabled, so do not hand-write `useMemo`, `useCallback`, or `memo` for performance. Server code formats messages with `react-intl/server`, since the main `react-intl` entry is client-only.
 

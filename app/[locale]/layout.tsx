@@ -1,22 +1,20 @@
 import type { Viewport } from "next";
-import type { ReactNode } from "react";
 
 import { LocaleProvider } from "#components/i18n/locale-provider";
-import { getAppIntl } from "#lib/i18n";
-import { getRequestLocale } from "#lib/locale";
+import { getAppIntl, interfaceLocales } from "#lib/i18n";
+import { getPageLocale } from "#lib/locale";
 
-import "./globals.css";
+import "../globals.css";
 
 export const viewport: Viewport = {
   themeColor: "#f5f5f2",
 };
 
-interface RootLayoutProps {
-  children: ReactNode;
-}
+export const generateStaticParams = () =>
+  interfaceLocales.map((locale) => ({ locale }));
 
-const RootLayout = async ({ children }: RootLayoutProps) => {
-  const { locale } = await getRequestLocale();
+const RootLayout = async ({ children }: LayoutProps<"/[locale]">) => {
+  const locale = await getPageLocale();
   const intl = getAppIntl(locale);
 
   return (

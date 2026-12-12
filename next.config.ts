@@ -18,6 +18,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  cacheComponents: true,
   experimental: {
     // `app/api/*/route.go` and `proxy.go`.
     goRoutes: true,
@@ -29,6 +30,7 @@ const nextConfig: NextConfig = {
   images: { unoptimized: true },
   // One directory to copy into the image; the Go executables come with it.
   output: "standalone",
+  partialPrefetching: true,
   // Without the optimizer, sharp, which it would load, and its libvips
   // binaries stay out of the standalone output.
   outputFileTracingExcludes: {

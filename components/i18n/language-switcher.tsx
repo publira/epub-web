@@ -1,8 +1,8 @@
 "use client";
 
 import { Languages } from "lucide-react";
-import { usePathname, useSearchParams } from "next/navigation";
-import { useId, useRef } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useId, useRef } from "react";
 import { useIntl } from "react-intl";
 
 import { interfaceLocales, localeQueryParam, persistLocale } from "#lib/i18n";
@@ -15,23 +15,26 @@ import { useLocale, useSetLocale } from "./locale-provider";
 const getEndonym = (locale: Locale): string =>
   new Intl.DisplayNames([locale], { type: "language" }).of(locale) ?? locale;
 
-// The link keeps the other parameters, such as the mode.
-const useLocaleHref = (): ((locale: Locale) => string) => {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
-  return (locale) => {
-    const params = new URLSearchParams(searchParams);
-    params.set(localeQueryParam, locale);
-    return `${pathname}?${params}`;
-  };
+// The link stays on the current path and keeps the other parameters, such as
+// the mode.
+const getLocaleHref = (
+  query: URLSearchParams | null,
+  locale: Locale
+): string => {
+  const params = new URLSearchParams(query ?? undefined);
+  params.set(localeQueryParam, locale);
+  return `?${params}`;
 };
 
-export const LanguageSwitcher = () => {
+interface LanguageMenuProps {
+  /** The request's query, or null in the prerendered shell. */
+  query: URLSearchParams | null;
+}
+
+const LanguageMenu = ({ query }: LanguageMenuProps) => {
   const intl = useIntl();
   const locale = useLocale();
   const setLocale = useSetLocale();
-  const getLocaleHref = useLocaleHref();
   const menuId = useId();
   const menuRef = useRef<HTMLUListElement>(null);
   const label = intl.formatMessage({ id: "app.languageSwitcher.label" });
@@ -78,7 +81,7 @@ export const LanguageSwitcher = () => {
             <a
               aria-current={option === locale ? "true" : undefined}
               className="block rounded-control px-3 py-2 text-sm text-foreground no-underline transition-colors duration-state ease-state hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=true]:font-medium aria-[current=true]:text-primary"
-              href={getLocaleHref(option)}
+              href={getLocaleHref(query, option)}
               hrefLang={option}
               lang={option}
               onClick={(event) => handleSelect(event, option)}
@@ -91,3 +94,12 @@ export const LanguageSwitcher = () => {
     </>
   );
 };
+
+const LanguageMenuWithQuery = () => <LanguageMenu query={useSearchParams()} />;
+
+/** A menu of links to the page in each interface language. */
+export const LanguageSwitcher = () => (
+  <Suspense fallback={<LanguageMenu query={null} />}>
+    <LanguageMenuWithQuery />
+  </Suspense>
+);

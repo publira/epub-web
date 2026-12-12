@@ -106,8 +106,8 @@ func matchAcceptLanguage(header string) (string, bool) {
 	return "", false
 }
 
-// localeSource says where resolveLocale found the language. lib/locale.ts
-// reads it: only a query names the language in the canonical URL.
+// localeSource says where resolveLocale found the language. Proxy remembers a
+// language named by the query.
 type localeSource string
 
 const (

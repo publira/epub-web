@@ -52,9 +52,32 @@ import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { FilePicker } from "../ui/file-picker";
 import { SelectInput } from "../ui/select-input";
+import { Skeleton } from "../ui/skeleton";
 import { TextInput } from "../ui/text-input";
 import { SortableImagePreviewList } from "./sortable-image-preview-list";
 import { useBuildImagePreviews } from "./use-build-image-previews";
+
+/** Stands in for the form until the limits of the running server arrive. */
+export const BuildFormSkeleton = () => (
+  <Card className="min-w-0 p-fluid-sm">
+    <div className="mb-4">
+      <Skeleton className="mb-1.5 h-4 w-16" />
+      <Skeleton className="h-10" />
+    </div>
+    <div className="mb-4 grid gap-3 md:grid-cols-2">
+      <div>
+        <Skeleton className="mb-1.5 h-4 w-20" />
+        <Skeleton className="h-10" />
+      </div>
+      <div>
+        <Skeleton className="mb-1.5 h-4 w-20" />
+        <Skeleton className="h-10" />
+      </div>
+    </div>
+    <Skeleton className="mb-4 h-28" />
+    <Skeleton className="h-10" />
+  </Card>
+);
 
 const getViewerFirstPageSpread = (
   cover: boolean,
