@@ -1,12 +1,11 @@
 "use client";
 
 import { Suspense } from "react";
-import type { IntlShape } from "react-intl";
-import { useIntl } from "react-intl";
 
 import type { AppConfig } from "#lib/config";
 import { formatMiBFromBytes, formatSecondsFromMs } from "#lib/format";
-import { useAppConfig } from "#lib/hooks";
+import { useAppConfig, useAppIntl } from "#lib/hooks";
+import type { AppIntl } from "#lib/i18n";
 
 import { Skeleton } from "./ui/skeleton";
 
@@ -19,49 +18,39 @@ export type LimitKind =
   | "timeout";
 
 const formatLimit = (
-  intl: IntlShape,
+  { format, t }: AppIntl,
   config: AppConfig,
   kind: LimitKind
 ): string | null => {
   switch (kind) {
     case "requestSize": {
       return config.maxUploadMB > 0
-        ? intl.formatMessage(
-            { id: "limits.requestSize" },
-            { size: config.maxUploadMB }
-          )
+        ? t("limits.requestSize", { size: config.maxUploadMB })
         : null;
     }
     case "pages": {
       return config.maxPages > 0
-        ? intl.formatMessage({ id: "limits.pages" }, { max: config.maxPages })
+        ? t("limits.pages", { max: config.maxPages })
         : null;
     }
     case "assetSize": {
       return config.maxAssetBytes > 0
-        ? intl.formatMessage(
-            { id: "limits.assetSize" },
-            { size: formatMiBFromBytes(intl, config.maxAssetBytes) }
-          )
+        ? t("limits.assetSize", {
+            size: formatMiBFromBytes(format, config.maxAssetBytes),
+          })
         : null;
     }
     case "imagePixels": {
       return config.maxImagePixels > 0
-        ? intl.formatMessage(
-            { id: "limits.imagePixels" },
-            { max: config.maxImagePixels }
-          )
+        ? t("limits.imagePixels", { max: config.maxImagePixels })
         : null;
     }
     case "timeout": {
       return config.requestTimeoutMs > 0
-        ? intl.formatMessage(
-            { id: "limits.timeout" },
-            {
-              label: formatSecondsFromMs(intl, config.requestTimeoutMs),
-              seconds: config.requestTimeoutMs / 1000,
-            }
-          )
+        ? t("limits.timeout", {
+            label: formatSecondsFromMs(format, config.requestTimeoutMs),
+            seconds: config.requestTimeoutMs / 1000,
+          })
         : null;
     }
     default: {
@@ -89,7 +78,7 @@ const LimitNotesSection = ({
 );
 
 const ConfiguredLimitNotes = ({ kinds, title }: LimitNotesProps) => {
-  const intl = useIntl();
+  const intl = useAppIntl();
   const config = useAppConfig();
   const items = kinds
     .map((kind) => formatLimit(intl, config, kind))

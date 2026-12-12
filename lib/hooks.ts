@@ -1,3 +1,4 @@
+import { useFormatter, useTranslations } from "next-intl";
 import {
   createContext,
   use,
@@ -8,6 +9,7 @@ import {
 } from "react";
 
 import type { AppConfig } from "./config";
+import type { AppIntl } from "./i18n";
 
 export type { AppConfig } from "./config";
 
@@ -31,6 +33,12 @@ export const useAppConfigPromise = (): Promise<AppConfig> => {
 
 /** The limits for rendering, which suspends until they arrive. */
 export const useAppConfig = (): AppConfig => use(useAppConfigPromise());
+
+/** The page's translator and formatter, which a `LocalizedText` takes. */
+export const useAppIntl = (): AppIntl => ({
+  format: useFormatter(),
+  t: useTranslations(),
+});
 
 let scrollLockCount = 0;
 

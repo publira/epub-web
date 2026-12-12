@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import type { Locale } from "next-intl";
+import { getTranslations } from "next-intl/server";
 
-import { getAppIntl, interfaceLocales } from "./i18n";
-import type { Locale } from "./i18n";
+import { interfaceLocales } from "./i18n";
 
 interface PageMetadataOptions {
   /** True when `?lang=` named the language, which the canonical URL then keeps. */
@@ -20,15 +21,24 @@ const withLang = (pageURL: string, locale: Locale) =>
  * The localized title, description, and Open Graph tags of a page, with its
  * canonical URL and an hreflang alternate for every interface language.
  */
-export const getPageMetadata = ({
+export const getPageMetadata = async ({
   explicit,
   locale,
   path,
   publicURL,
-}: PageMetadataOptions): Metadata => {
-  const intl = getAppIntl(locale);
-  const title = intl.formatMessage({ id: "document.title" });
-  const description = intl.formatMessage({ id: "document.description" });
+}: PageMetadataOptions): Promise<Metadata> => {
+  const [t, alternateLocale] = await Promise.all([
+    getTranslations({ locale }),
+    Promise.all(
+      interfaceLocales
+        .filter((option) => option !== locale)
+        .map(async (option) =>
+          (await getTranslations({ locale: option }))("document.ogLocale")
+        )
+    ),
+  ]);
+  const title = t("document.title");
+  const description = t("document.description");
   const pageURL = `${publicURL}${path}`;
 
   return {
@@ -44,13 +54,9 @@ export const getPageMetadata = ({
     },
     description,
     openGraph: {
-      alternateLocale: interfaceLocales
-        .filter((option) => option !== locale)
-        .map((option) =>
-          getAppIntl(option).formatMessage({ id: "document.ogLocale" })
-        ),
+      alternateLocale,
       description,
-      locale: intl.formatMessage({ id: "document.ogLocale" }),
+      locale: t("document.ogLocale"),
       title,
       type: "website",
     },

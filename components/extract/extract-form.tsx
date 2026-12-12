@@ -4,10 +4,14 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
 
 import { formatSizeLabel } from "#lib/format";
-import { useAppConfigPromise, useDrop, useImageDimensions } from "#lib/hooks";
+import {
+  useAppConfigPromise,
+  useAppIntl,
+  useDrop,
+  useImageDimensions,
+} from "#lib/hooks";
 import { localized } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import type { ExtractedImage, ExtractResult } from "#lib/mutations";
@@ -32,7 +36,8 @@ const noImages: ExtractedImage[] = [];
 
 export const ExtractForm = () => {
   const fieldId = useId();
-  const intl = useIntl();
+  const intl = useAppIntl();
+  const { format, t } = intl;
   const [extractedImages, setExtractedImages] = useDraftState<ExtractedImage[]>(
     "extract.images",
     noImages
@@ -79,7 +84,7 @@ export const ExtractForm = () => {
       if (maxUploadMB > 0) {
         const maxUploadBytes = maxUploadMB * 1024 * 1024;
         if (file.size > maxUploadBytes) {
-          return localized("error.requestTooLarge", {
+          return localized("error.requestTooLarge.known", {
             size: maxUploadMB,
           });
         }
@@ -118,7 +123,7 @@ export const ExtractForm = () => {
       const limits = await config;
       setError(() =>
         getApiErrorMessage(caughtError, {
-          defaultMessageId: "error.extractFailed",
+          defaultMessageKey: "error.extractFailed",
           maxAssetBytes: limits.maxAssetBytes,
           maxImageLongEdge: limits.maxImageLongEdge,
           maxImagePixels: limits.maxImagePixels,
@@ -288,9 +293,9 @@ export const ExtractForm = () => {
       extractedImages.map((image) => ({
         ...image,
         key: `${image.name}:${image.blob.size}`,
-        sizeLabel: formatSizeLabel(intl, image.blob.size),
+        sizeLabel: formatSizeLabel(format, image.blob.size),
       })),
-    [extractedImages, intl]
+    [extractedImages, format]
   );
 
   const revalidateIfBlocked = useEffectEvent(async (signal: AbortSignal) => {
@@ -345,15 +350,11 @@ export const ExtractForm = () => {
 
   return (
     <Card className="relative min-w-0 space-y-2 p-fluid-sm" {...dragProps}>
-      {isFormDragOver && (
-        <DropOverlay
-          message={intl.formatMessage({ id: "extract.dropOverlay" })}
-        />
-      )}
+      {isFormDragOver && <DropOverlay message={t("extract.dropOverlay")} />}
 
       <LimitNotes
         kinds={["requestSize", "assetSize", "imagePixels", "timeout"]}
-        title={intl.formatMessage({ id: "extract.limits.title" })}
+        title={t("extract.limits.title")}
       />
 
       <form className="grid gap-4" onSubmit={handleSubmit}>
@@ -371,21 +372,17 @@ export const ExtractForm = () => {
                 className="m-0"
                 htmlFor={`${fieldId}-epub`}
               >
-                <FormattedMessage id="extract.epub" />{" "}
+                {t("extract.epub")}{" "}
                 <span className="text-destructive" aria-hidden="true">
                   *
                 </span>
-                <span className="sr-only">
-                  <FormattedMessage id="common.required" />
-                </span>
+                <span className="sr-only">{t("common.required")}</span>
               </label>
               <FilePicker
                 id={`${fieldId}-epub`}
                 accept=".epub,application/epub+zip"
-                ctaText={intl.formatMessage({ id: "extract.epubPicker.cta" })}
-                helperText={intl.formatMessage({
-                  id: "extract.epubPicker.helper",
-                })}
+                ctaText={t("extract.epubPicker.cta")}
+                helperText={t("extract.epubPicker.helper")}
                 aria-labelledby={`${fieldId}-epub-label`}
                 aria-required="true"
                 disabled={isSubmitting}
@@ -401,14 +398,9 @@ export const ExtractForm = () => {
         </form.Field>
 
         <p className="m-0 text-muted-foreground">
-          <FormattedMessage
-            id="extract.selected"
-            values={{
-              name:
-                extractFilename ??
-                intl.formatMessage({ id: "extract.selectedNone" }),
-            }}
-          />
+          {t("extract.selected", {
+            name: extractFilename ?? t("extract.selectedNone"),
+          })}
         </p>
 
         <Button
@@ -423,9 +415,7 @@ export const ExtractForm = () => {
             />
           )}
           <span>
-            <FormattedMessage
-              id={isSubmitting ? "extract.submitting" : "extract.submit"}
-            />
+            {t(isSubmitting ? "extract.submitting" : "extract.submit")}
           </span>
         </Button>
       </form>

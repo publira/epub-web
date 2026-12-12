@@ -9,16 +9,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { Locale } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 import type { AppConfig } from "#lib/config";
 import { AppConfigContext } from "#lib/hooks";
 import { localeCookieName } from "#lib/i18n";
-import type { Locale } from "#lib/i18n";
 
 import { createDrafts, EditorStateProvider } from "../editor/editor-state";
 import type { Drafts } from "../editor/editor-state";
-import { LocaleProvider } from "../i18n/locale-provider";
 import { BuildForm } from "./build-form";
 
 vi.mock(import("next/navigation"), async (importOriginal) => ({
@@ -49,9 +49,9 @@ const buildFormTree = (
   <QueryClientProvider client={queryClient}>
     <EditorStateProvider drafts={drafts}>
       <AppConfigContext value={limits}>
-        <LocaleProvider locale={locale}>
+        <TestIntlProvider locale={locale}>
           <BuildForm key={locale} />
-        </LocaleProvider>
+        </TestIntlProvider>
       </AppConfigContext>
     </EditorStateProvider>
   </QueryClientProvider>

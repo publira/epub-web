@@ -1,5 +1,7 @@
 import { vi, describe, expect, it } from "vitest";
 
+import { loadMessages } from "#locales";
+
 import {
   buildFileKey,
   compareFilesByLastModified,
@@ -7,9 +9,9 @@ import {
   getFileImagePixels,
   validateSelectedBuildFiles,
 } from "./build";
-import { getAppIntl } from "./i18n";
+import { createAppIntl } from "./i18n";
 
-const en = getAppIntl("en");
+const en = createAppIntl("en", await loadMessages("en"));
 
 const createMockFile = (name: string, size: number, lastModified = 1): File =>
   ({ lastModified, name, size }) as File;

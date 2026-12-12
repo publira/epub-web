@@ -16,8 +16,8 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useCallback, useId, useMemo } from "react";
-import { useIntl } from "react-intl";
 
 import { Button } from "./button";
 import { TextInput } from "./text-input";
@@ -54,10 +54,8 @@ const SortableTextFieldRow = ({
   onChange,
   onRemove,
 }: SortableTextFieldRowProps) => {
-  const intl = useIntl();
-  const itemName =
-    item.value ||
-    intl.formatMessage({ id: "sortableFields.item" }, { index: index + 1 });
+  const t = useTranslations();
+  const itemName = item.value || t("sortableFields.item", { index: index + 1 });
   const dragDisabled = disabled || item.value.trim().length === 0;
   const { attributes, listeners, setNodeRef, transform, transition } =
     useSortable({ disabled: dragDisabled, id: item.id });
@@ -84,10 +82,7 @@ const SortableTextFieldRow = ({
         type="button"
         className="inline-flex h-10 w-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-control text-muted-foreground transition-colors duration-state ease-state hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
         disabled={dragDisabled}
-        aria-label={intl.formatMessage(
-          { id: "sortableFields.reorder" },
-          { name: itemName }
-        )}
+        aria-label={t("sortableFields.reorder", { name: itemName })}
         {...attributes}
         {...listeners}
       >
@@ -113,10 +108,7 @@ const SortableTextFieldRow = ({
         variant="destructive"
         onClick={handleRemoveClick}
         disabled={disabled || !canRemove}
-        aria-label={intl.formatMessage(
-          { id: "sortableFields.remove" },
-          { name: itemName }
-        )}
+        aria-label={t("sortableFields.remove", { name: itemName })}
       >
         <X aria-hidden="true" size={18} strokeWidth={2.25} />
       </Button>

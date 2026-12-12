@@ -1,7 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useRef } from "react";
-import { FormattedMessage } from "react-intl";
 
 import { PrivacyDialog } from "./privacy-dialog";
 import { TermsDialog } from "./terms-dialog";
@@ -14,6 +14,7 @@ const showModal = (dialog: HTMLDialogElement | null) => {
 
 /** The footer buttons that open the terms and the privacy policy. */
 export const PolicyLinks = () => {
+  const t = useTranslations();
   const termsDialogRef = useRef<HTMLDialogElement>(null);
   const privacyDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -24,14 +25,14 @@ export const PolicyLinks = () => {
         onClick={() => showModal(termsDialogRef.current)}
         type="button"
       >
-        <FormattedMessage id="terms.title" />
+        {t("terms.title")}
       </button>
       <button
         className="cursor-pointer text-sm font-medium text-primary underline underline-offset-4"
         onClick={() => showModal(privacyDialogRef.current)}
         type="button"
       >
-        <FormattedMessage id="privacy.title" />
+        {t("privacy.title")}
       </button>
       <TermsDialog dialogRef={termsDialogRef} />
       <PrivacyDialog dialogRef={privacyDialogRef} />

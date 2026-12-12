@@ -1,3 +1,8 @@
+allowBuilds:
+  # next-intl's message extractor, which the app does not use.
+  "@parcel/watcher": false
+  "@swc/core": false
+
 savePrefix: ""
 
 minimumReleaseAgeExclude:

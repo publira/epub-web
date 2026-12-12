@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LanguageSwitcher } from "./language-switcher";
-import { LocaleProvider } from "./locale-provider";
+import { TestIntlProvider } from "./test-intl-provider";
 
 const links = vi.hoisted(() => ({
   props: [] as { hrefLang?: string; prefetch?: unknown }[],
@@ -57,9 +57,9 @@ describe("language switcher", () => {
 
   it("never prefetches a language, since proxy.go remembers the ?lang= of each request", () => {
     render(
-      <LocaleProvider locale="en">
+      <TestIntlProvider locale="en">
         <LanguageSwitcher />
-      </LocaleProvider>
+      </TestIntlProvider>
     );
 
     const languageLinks = links.props.filter(
@@ -75,9 +75,9 @@ describe("language switcher", () => {
     window.history.replaceState(null, "", "/?mode=extract");
 
     render(
-      <LocaleProvider locale="en">
+      <TestIntlProvider locale="en">
         <LanguageSwitcher />
-      </LocaleProvider>
+      </TestIntlProvider>
     );
 
     const trigger = screen.getByRole("button", { name: "Display language" });

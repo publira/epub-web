@@ -18,7 +18,7 @@ After a TypeScript change, run `pnpm check`, `pnpm typecheck`, and `pnpm test`; 
 
 ## Language
 
-Everything in the repository is **English** apart from the translated UI copy and the test data that exercises non-ASCII text: `README.md`, `CONTRIBUTING.md`, code comments, test labels (`describe` / `it`, `t.Run`), commit messages, Issues, and pull requests. The UI catalogs are `locales/*.json`: `en.json` defines the message IDs, every file carries the same keys, and a new language also needs its entry in `locales/index.ts`. `EPUB_WEB_SUPPORTED_LANGUAGES` selects EPUB metadata languages, not the interface language.
+Everything in the repository is **English** apart from the translated UI copy and the test data that exercises non-ASCII text: `README.md`, `CONTRIBUTING.md`, code comments, test labels (`describe` / `it`, `t.Run`), commit messages, Issues, and pull requests. The UI catalogs are `locales/*.json`: `en.json` defines the message keys, every file carries the same nested keys, and a new language also needs its entry in `locales/index.ts`. `EPUB_WEB_SUPPORTED_LANGUAGES` selects EPUB metadata languages, not the interface language.
 
 Answer the user in the language of their own prose — quoted logs or UI strings do not decide it — and in English when no user prose settles it, such as a scheduled or CI-started run.
 
@@ -46,11 +46,11 @@ Image work is bounded by `EPUB_WEB_WORKERS` and checked against the limits befor
 
 Cache Components is on: each language and mode is prerendered with its layout and forms. The limits from the environment reach the client as a promise: only what shows them waits inside `<Suspense>` with a skeleton, and event handlers await it, so keep request-time reads out of the shell. Switching the language or the mode is a `<Link replace>` navigation, and the forms keep their state in `components/editor/editor-state.tsx`, since Next.js mounts them again under another `[locale]` or shows a page it kept hidden.
 
-The React Compiler is enabled, so do not hand-write `useMemo`, `useCallback`, or `memo` for performance. Server code formats messages with `react-intl/server`, since the main `react-intl` entry is client-only.
+The React Compiler is enabled, so do not hand-write `useMemo`, `useCallback`, or `memo` for performance.
 
 ### Localization
 
-UI copy goes through react-intl, never as a literal in a component. A message kept in state is a `LocalizedText` formatter rather than a string, so it re-renders in the new language after a switch; set it through an updater (`setError(() => message)`), since React would call a bare function. Tests assert the English copy unless switching language is what they test.
+UI copy goes through next-intl, never as a literal in a component: `getTranslations` from `next-intl/server` in Server Components, `useTranslations` in Client Components. `i18n/request.ts` loads the catalog of the `[locale]` root param, and `NextIntlClientProvider` passes only that catalog to the client. A message kept in state is a `LocalizedText` formatter rather than a string, so it re-renders in the new language after a switch; set it through an updater (`setError(() => message)`), since React would call a bare function. A component test renders under `TestIntlProvider` and asserts the English copy unless switching language is what it tests.
 
 ### Imports and tests
 

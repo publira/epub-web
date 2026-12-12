@@ -1,8 +1,8 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { X } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
 import type { MouseEventHandler } from "react";
-import { useIntl } from "react-intl";
 
 import { formatLastModified } from "#lib/format";
 
@@ -22,7 +22,7 @@ interface SortableImagePreviewCardProps {
 }
 
 export const ImagePreviewCard = ({ preview }: { preview: ImagePreview }) => {
-  const intl = useIntl();
+  const format = useFormatter();
 
   return (
     <div className="w-32 shrink-0">
@@ -40,7 +40,7 @@ export const ImagePreviewCard = ({ preview }: { preview: ImagePreview }) => {
         {preview.name}
       </p>
       <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
-        {formatLastModified(intl, preview.lastModified)}
+        {formatLastModified(format, preview.lastModified)}
       </p>
     </div>
   );
@@ -51,7 +51,8 @@ export const SortableImagePreviewCard = ({
   disabled,
   onRemove,
 }: SortableImagePreviewCardProps) => {
-  const intl = useIntl();
+  const format = useFormatter();
+  const t = useTranslations();
   const {
     attributes,
     listeners,
@@ -94,10 +95,7 @@ export const SortableImagePreviewCard = ({
           className="absolute top-1.5 right-1.5 inline-flex size-7 cursor-pointer touch-none items-center justify-center rounded-control border border-border bg-card/90 text-foreground transition-colors duration-state ease-state hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
           onClick={onRemove}
-          aria-label={intl.formatMessage(
-            { id: "build.removeImage" },
-            { name: preview.name }
-          )}
+          aria-label={t("build.removeImage", { name: preview.name })}
         >
           <X aria-hidden="true" size={14} strokeWidth={2.25} />
         </button>
@@ -109,7 +107,7 @@ export const SortableImagePreviewCard = ({
         {preview.name}
       </p>
       <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
-        {formatLastModified(intl, preview.lastModified)}
+        {formatLastModified(format, preview.lastModified)}
       </p>
     </div>
   );

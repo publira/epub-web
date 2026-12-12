@@ -1,10 +1,10 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useId } from "react";
 import type { ReactNode } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
 
 import { getModeHref, modeOfSegment, modes } from "#lib/mode";
 
@@ -20,14 +20,14 @@ interface ModeTabsProps {
 // Each tab links to the page's public URL with its `?mode=`, which proxy.go
 // routes to app/[locale]/(editor).
 const ModeTabs = ({ idPrefix, query }: ModeTabsProps) => {
-  const intl = useIntl();
+  const t = useTranslations();
   const mode = modeOfSegment(useSelectedLayoutSegment());
 
   return (
     <div
       className="grid grid-cols-2 gap-2"
       role="tablist"
-      aria-label={intl.formatMessage({ id: "app.modeTabs.label" })}
+      aria-label={t("app.modeTabs.label")}
     >
       {modes.map((option) => (
         <Link
@@ -45,7 +45,7 @@ const ModeTabs = ({ idPrefix, query }: ModeTabsProps) => {
           scroll={false}
           tabIndex={mode === option ? 0 : -1}
         >
-          <FormattedMessage id={`app.modeTabs.${option}`} />
+          {t(`app.modeTabs.${option}`)}
         </Link>
       ))}
     </div>

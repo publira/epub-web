@@ -4,7 +4,7 @@
 
 - [Next.js](https://nextjs.org/) App Router with Turbopack, serving the page from React Server Components
 - Go for the API, as [Go Route Handlers](https://nextjs.org/docs/app/api-reference/file-conventions/route-go), and for locale negotiation, as a [Go Proxy](https://nextjs.org/docs/app/api-reference/file-conventions/proxy-go)
-- React, TypeScript, Tailwind CSS, React Intl, TanStack Query and TanStack Form
+- React, TypeScript, Tailwind CSS, next-intl, TanStack Query and TanStack Form
 
 ## Setup
 

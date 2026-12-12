@@ -1,5 +1,5 @@
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FormattedMessage } from "react-intl";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import { Button } from "../ui/button";
@@ -34,6 +34,7 @@ export const ExtractedImagesGallery = ({
   spreadStartIndex,
   viewerTitle,
 }: ExtractedImagesGalleryProps) => {
+  const t = useTranslations();
   const viewerDialogRef = useRef<HTMLDialogElement>(null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
   const viewerPages = useMemo(
@@ -63,18 +64,15 @@ export const ExtractedImagesGallery = ({
   return (
     <div className="mt-6 min-w-0 border-t border-border pt-6">
       <h3 className="mb-3 text-sm font-medium">
-        <FormattedMessage
-          id="gallery.heading"
-          values={{ count: extractedCount }}
-        />
+        {t("gallery.heading", { count: extractedCount })}
       </h3>
       <div className="mb-3 flex flex-row-reverse flex-wrap items-center justify-between gap-2">
         <Button size="sm" variant="ghost" onClick={handleOpenViewer}>
-          <FormattedMessage id="common.openInComicViewer" />
+          {t("common.openInComicViewer")}
         </Button>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={onDownloadAllImages}>
-            <FormattedMessage id="gallery.downloadAll" />
+            {t("gallery.downloadAll")}
           </Button>
         </div>
       </div>
@@ -104,7 +102,7 @@ export const ExtractedImagesGallery = ({
               variant="outline"
               onClick={onDownloadImage}
             >
-              <FormattedMessage id="gallery.download" />
+              {t("gallery.download")}
             </Button>
           </div>
         ))}

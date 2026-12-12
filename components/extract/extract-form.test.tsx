@@ -9,11 +9,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 import type { AppConfig } from "#lib/config";
 import { AppConfigContext } from "#lib/hooks";
 
 import { createDrafts, EditorStateProvider } from "../editor/editor-state";
-import { LocaleProvider } from "../i18n/locale-provider";
 import { ExtractForm } from "./extract-form";
 
 vi.mock(import("next/navigation"), async (importOriginal) => ({
@@ -42,9 +42,9 @@ const extractFormTree = (
   <QueryClientProvider client={new QueryClient()}>
     <EditorStateProvider drafts={drafts}>
       <AppConfigContext value={config}>
-        <LocaleProvider locale={locale}>
+        <TestIntlProvider locale={locale}>
           <ExtractForm key={locale} />
-        </LocaleProvider>
+        </TestIntlProvider>
       </AppConfigContext>
     </EditorStateProvider>
   </QueryClientProvider>
@@ -70,9 +70,9 @@ describe("extract form", () => {
         <QueryClientProvider client={new QueryClient()}>
           <EditorStateProvider drafts={drafts}>
             <AppConfigContext value={limits}>
-              <LocaleProvider locale="en">
+              <TestIntlProvider locale="en">
                 <ExtractForm />
-              </LocaleProvider>
+              </TestIntlProvider>
             </AppConfigContext>
           </EditorStateProvider>
         </QueryClientProvider>

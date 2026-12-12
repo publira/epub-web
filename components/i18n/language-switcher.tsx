@@ -1,16 +1,14 @@
 "use client";
 
 import { Languages } from "lucide-react";
+import type { Locale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useId, useRef } from "react";
-import { useIntl } from "react-intl";
 
 import { interfaceLocales, localeQueryParam } from "#lib/i18n";
-import type { Locale } from "#lib/i18n";
 import { getQueryHref } from "#lib/utils";
-
-import { useLocale } from "./locale-provider";
 
 // Each entry names its language in that language, so it stays recognisable
 // whichever locale is active.
@@ -23,11 +21,11 @@ interface LanguageMenuProps {
 }
 
 const LanguageMenu = ({ query }: LanguageMenuProps) => {
-  const intl = useIntl();
+  const t = useTranslations();
   const locale = useLocale();
   const menuId = useId();
   const menuRef = useRef<HTMLUListElement>(null);
-  const label = intl.formatMessage({ id: "app.languageSwitcher.label" });
+  const label = t("app.languageSwitcher.label");
 
   // proxy.go remembers the language the link names.
   const handleSelect = () => {

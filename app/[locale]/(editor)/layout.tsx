@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
@@ -8,10 +9,8 @@ import { PolicyLinks } from "#components/policy-links";
 import { Badge } from "#components/ui/badge";
 import { Card } from "#components/ui/card";
 import { getAppConfig } from "#lib/config";
-import { getAppIntl } from "#lib/i18n";
-import { getPageLocale } from "#lib/locale";
 
-const renderEpubLibraryLink = (chunks: ReactNode[]) => (
+const renderEpubLibraryLink = (chunks: ReactNode) => (
   <a
     className="font-medium text-primary underline underline-offset-4"
     href="https://pkg.go.dev/github.com/publira/epub"
@@ -25,7 +24,7 @@ const renderEpubLibraryLink = (chunks: ReactNode[]) => (
 // The limits come from the environment of the running server. The page is
 // prerendered without them, and only the parts that show them wait.
 const EditorLayout = async ({ children }: LayoutProps<"/[locale]">) => {
-  const intl = getAppIntl(await getPageLocale());
+  const t = await getTranslations();
 
   return (
     <EditorProviders config={connection().then(() => getAppConfig())}>
@@ -38,11 +37,9 @@ const EditorLayout = async ({ children }: LayoutProps<"/[locale]">) => {
                 <LanguageSwitcher />
               </div>
               <h1 className="mt-2 mb-3 text-hero font-medium">
-                {intl.formatMessage({ id: "app.heading" })}
+                {t("app.heading")}
               </h1>
-              <p className="m-0 leading-7">
-                {intl.formatMessage({ id: "app.description" })}
-              </p>
+              <p className="m-0 leading-7">{t("app.description")}</p>
             </Card>
           </header>
 
@@ -52,14 +49,9 @@ const EditorLayout = async ({ children }: LayoutProps<"/[locale]">) => {
         <footer className="pb-4">
           <div className="mx-auto w-content border border-border bg-surface px-4 py-4 text-sm text-muted-foreground max-md:w-content-sm">
             <p className="m-0 leading-6">
-              {intl.formatMessage(
-                { id: "app.footer.about" },
-                { link: renderEpubLibraryLink }
-              )}
+              {t.rich("app.footer.about", { link: renderEpubLibraryLink })}
             </p>
-            <p className="mt-2 mb-0 leading-6">
-              {intl.formatMessage({ id: "app.footer.consent" })}
-            </p>
+            <p className="mt-2 mb-0 leading-6">{t("app.footer.consent")}</p>
             <div className="mt-3 flex flex-wrap justify-end gap-3">
               <a
                 className="cursor-pointer text-sm font-medium text-primary underline underline-offset-4"
@@ -67,7 +59,7 @@ const EditorLayout = async ({ children }: LayoutProps<"/[locale]">) => {
                 rel="noopener noreferrer"
                 target="_blank"
               >
-                {intl.formatMessage({ id: "app.footer.source" })}
+                {t("app.footer.source")}
               </a>
               <PolicyLinks />
             </div>

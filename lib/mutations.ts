@@ -1,10 +1,7 @@
-import type { IntlShape } from "react-intl";
 import * as z from "zod";
 
-import type { MessageId } from "#locales";
-
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
-import type { LocalizedText } from "./i18n";
+import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
 import { parseFilename } from "./utils";
 import { unzipAsync } from "./zip";
 
@@ -96,7 +93,7 @@ interface BuildMutationParams {
 }
 
 interface ErrorMessageOptions {
-  defaultMessageId: MessageId;
+  defaultMessageKey: MessageKey;
   maxPages?: number;
   maxUploadMB?: number;
   maxAssetBytes?: number;
@@ -110,69 +107,51 @@ const isPositive = (value: number | undefined): value is number =>
 
 const apiErrorMessageResolvers: Record<
   string,
-  (intl: IntlShape, options: ErrorMessageOptions) => string
+  (intl: AppIntl, options: ErrorMessageOptions) => string
 > = {
   asset_size_limit_exceeded: (intl, { maxAssetBytes }) =>
     isPositive(maxAssetBytes)
-      ? intl.formatMessage(
-          { id: "error.assetSizeLimit" },
-          { size: formatMiBFromBytes(intl, maxAssetBytes) }
-        )
-      : intl.formatMessage({ id: "error.assetSizeLimit.unknown" }),
-  build_failed: (intl) => intl.formatMessage({ id: "error.buildFailed" }),
-  extract_failed: (intl) => intl.formatMessage({ id: "error.extractFailed" }),
-  extract_images_failed: (intl) =>
-    intl.formatMessage({ id: "error.extractFailed" }),
+      ? intl.t("error.assetSizeLimit.known", {
+          size: formatMiBFromBytes(intl.format, maxAssetBytes),
+        })
+      : intl.t("error.assetSizeLimit.unknown"),
+  build_failed: (intl) => intl.t("error.buildFailed"),
+  extract_failed: (intl) => intl.t("error.extractFailed"),
+  extract_images_failed: (intl) => intl.t("error.extractFailed"),
   image_long_edge_limit_exceeded: (intl, { maxImageLongEdge }) =>
     isPositive(maxImageLongEdge)
-      ? intl.formatMessage(
-          { id: "error.imageLongEdgeLimit" },
-          { max: maxImageLongEdge }
-        )
-      : intl.formatMessage({ id: "error.imageLongEdgeLimit.unknown" }),
+      ? intl.t("error.imageLongEdgeLimit.known", { max: maxImageLongEdge })
+      : intl.t("error.imageLongEdgeLimit.unknown"),
   image_pixels_limit_exceeded: (intl, { maxImagePixels }) =>
     isPositive(maxImagePixels)
-      ? intl.formatMessage(
-          { id: "error.imagePixelsLimit" },
-          { max: maxImagePixels }
-        )
-      : intl.formatMessage({ id: "error.imagePixelsLimit.unknown" }),
-  invalid_epub: (intl) => intl.formatMessage({ id: "error.invalidEpub" }),
-  invalid_image: (intl) => intl.formatMessage({ id: "error.invalidImage" }),
-  invalid_layout: (intl) => intl.formatMessage({ id: "error.invalidLayout" }),
-  invalid_spread: (intl) => intl.formatMessage({ id: "error.invalidSpread" }),
-  missing_epub_file: (intl) =>
-    intl.formatMessage({ id: "error.missingEpubFile" }),
-  network_error: (intl) => intl.formatMessage({ id: "error.network" }),
-  no_images_found: (intl) => intl.formatMessage({ id: "error.noImagesFound" }),
-  no_images_provided: (intl) =>
-    intl.formatMessage({ id: "error.noImagesProvided" }),
-  open_image_failed: (intl) =>
-    intl.formatMessage({ id: "error.openImageFailed" }),
+      ? intl.t("error.imagePixelsLimit.known", { max: maxImagePixels })
+      : intl.t("error.imagePixelsLimit.unknown"),
+  invalid_epub: (intl) => intl.t("error.invalidEpub"),
+  invalid_image: (intl) => intl.t("error.invalidImage"),
+  invalid_layout: (intl) => intl.t("error.invalidLayout"),
+  invalid_spread: (intl) => intl.t("error.invalidSpread"),
+  missing_epub_file: (intl) => intl.t("error.missingEpubFile"),
+  network_error: (intl) => intl.t("error.network"),
+  no_images_found: (intl) => intl.t("error.noImagesFound"),
+  no_images_provided: (intl) => intl.t("error.noImagesProvided"),
+  open_image_failed: (intl) => intl.t("error.openImageFailed"),
   page_limit_exceeded: (intl, { maxPages }) =>
     isPositive(maxPages)
-      ? intl.formatMessage({ id: "error.pageLimit" }, { max: maxPages })
-      : intl.formatMessage({ id: "error.pageLimit.unknown" }),
-  read_epub_size_failed: (intl) =>
-    intl.formatMessage({ id: "error.readEpubSizeFailed" }),
+      ? intl.t("error.pageLimit.known", { max: maxPages })
+      : intl.t("error.pageLimit.unknown"),
+  read_epub_size_failed: (intl) => intl.t("error.readEpubSizeFailed"),
   request_timeout: (intl, { requestTimeoutMs }) =>
     isPositive(requestTimeoutMs)
-      ? intl.formatMessage(
-          { id: "error.requestTimeout" },
-          {
-            label: formatSecondsFromMs(intl, requestTimeoutMs),
-            seconds: requestTimeoutMs / 1000,
-          }
-        )
-      : intl.formatMessage({ id: "error.requestTimeout.unknown" }),
+      ? intl.t("error.requestTimeout.known", {
+          label: formatSecondsFromMs(intl.format, requestTimeoutMs),
+          seconds: requestTimeoutMs / 1000,
+        })
+      : intl.t("error.requestTimeout.unknown"),
   request_too_large: (intl, { maxUploadMB }) =>
     isPositive(maxUploadMB)
-      ? intl.formatMessage(
-          { id: "error.requestTooLarge" },
-          { size: maxUploadMB }
-        )
-      : intl.formatMessage({ id: "error.requestTooLarge.unknown" }),
-  unzip_failed: (intl) => intl.formatMessage({ id: "error.unzipFailed" }),
+      ? intl.t("error.requestTooLarge.known", { size: maxUploadMB })
+      : intl.t("error.requestTooLarge.unknown"),
+  unzip_failed: (intl) => intl.t("error.unzipFailed"),
 };
 
 const toApiError = async (
@@ -197,16 +176,14 @@ export const getApiErrorMessage =
         return resolver(intl, options);
       }
 
-      return (
-        error.message || intl.formatMessage({ id: options.defaultMessageId })
-      );
+      return error.message || intl.t(options.defaultMessageKey);
     }
 
     if (error instanceof Error && error.message) {
       return error.message;
     }
 
-    return intl.formatMessage({ id: options.defaultMessageId });
+    return intl.t(options.defaultMessageKey);
   };
 
 export const buildMutationFn = async (

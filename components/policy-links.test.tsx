@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LocaleProvider } from "./i18n/locale-provider";
+import { TestIntlProvider } from "#components/i18n/test-intl-provider";
+
 import { PolicyLinks } from "./policy-links";
 
 vi.mock(import("next/navigation"), async (importOriginal) => ({
@@ -36,9 +37,9 @@ describe("policy links", () => {
 
   it("opens the corresponding policy dialog", () => {
     render(
-      <LocaleProvider locale="en">
+      <TestIntlProvider locale="en">
         <PolicyLinks />
-      </LocaleProvider>
+      </TestIntlProvider>
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Terms of Use" }));

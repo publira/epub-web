@@ -1,5 +1,5 @@
+import { useTranslations } from "next-intl";
 import { useId } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
 
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 
@@ -9,39 +9,31 @@ interface PrivacyDialogProps {
 
 export const PrivacyDialog = ({ dialogRef }: PrivacyDialogProps) => {
   const dialogId = useId();
-  const intl = useIntl();
+  const t = useTranslations();
 
   return (
     <Dialog aria-labelledby={`${dialogId}-title`} dialogRef={dialogRef}>
       <DialogContent>
-        <DialogClose aria-label={intl.formatMessage({ id: "privacy.close" })} />
+        <DialogClose aria-label={t("privacy.close")} />
         <h2 className="m-0 text-xl" id={`${dialogId}-title`}>
-          <FormattedMessage id="privacy.title" />
+          {t("privacy.title")}
         </h2>
         <h3 className="mt-4 mb-0 text-sm font-medium">
-          <FormattedMessage id="privacy.section1.title" />
+          {t("privacy.section1.title")}
         </h3>
-        <p className="mt-4 mb-0 leading-7">
-          <FormattedMessage id="privacy.section1.body" />
-        </p>
+        <p className="mt-4 mb-0 leading-7">{t("privacy.section1.body")}</p>
         <h3 className="mt-5 mb-0 text-sm font-medium">
-          <FormattedMessage id="privacy.section2.title" />
+          {t("privacy.section2.title")}
         </h3>
-        <p className="mt-2 mb-0 leading-7">
-          <FormattedMessage id="privacy.section2.body" />
-        </p>
+        <p className="mt-2 mb-0 leading-7">{t("privacy.section2.body")}</p>
         <h3 className="mt-5 mb-0 text-sm font-medium">
-          <FormattedMessage id="privacy.section3.title" />
+          {t("privacy.section3.title")}
         </h3>
-        <p className="mt-2 mb-0 leading-7">
-          <FormattedMessage id="privacy.section3.body" />
-        </p>
+        <p className="mt-2 mb-0 leading-7">{t("privacy.section3.body")}</p>
         <h3 className="mt-5 mb-0 text-sm font-medium">
-          <FormattedMessage id="privacy.section4.title" />
+          {t("privacy.section4.title")}
         </h3>
-        <p className="mt-2 mb-0 leading-7">
-          <FormattedMessage id="privacy.section4.body" />
-        </p>
+        <p className="mt-2 mb-0 leading-7">{t("privacy.section4.body")}</p>
       </DialogContent>
     </Dialog>
   );

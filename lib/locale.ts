@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
+import type { Locale } from "next-intl";
 import { notFound } from "next/navigation";
 import { locale as localeParam } from "next/root-params";
 
 import { getPublicURL } from "./config";
 import { interfaceLocales, matchLocale } from "./i18n";
-import type { Locale } from "./i18n";
 import { getPageMetadata } from "./metadata";
 
 /** The page's interface language, from the `[locale]` segment `proxy.go` rewrites to. */
