@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useId, useRef } from "react";
 import { useIntl } from "react-intl";
 
-import { interfaceLocales, localeQueryParam, persistLocale } from "#lib/i18n";
+import { interfaceLocales, localeQueryParam } from "#lib/i18n";
 import type { Locale } from "#lib/i18n";
 import { getQueryHref } from "#lib/utils";
 
@@ -29,10 +29,8 @@ const LanguageMenu = ({ query }: LanguageMenuProps) => {
   const menuRef = useRef<HTMLUListElement>(null);
   const label = intl.formatMessage({ id: "app.languageSwitcher.label" });
 
-  // Remembered here, since proxy.go only remembers ?lang= on a page load, not
-  // on the fetches, prefetches included, that the links make.
-  const handleSelect = (option: string) => {
-    persistLocale(option);
+  // proxy.go remembers the language the link names.
+  const handleSelect = () => {
     menuRef.current?.hidePopover();
   };
 
@@ -70,7 +68,10 @@ const LanguageMenu = ({ query }: LanguageMenuProps) => {
               href={getQueryHref(query, localeQueryParam, option)}
               hrefLang={option}
               lang={option}
-              onClick={() => handleSelect(option)}
+              onClick={handleSelect}
+              // proxy.go remembers the ?lang= of a request, so only a click
+              // may send one.
+              prefetch={false}
               replace
               scroll={false}
             >

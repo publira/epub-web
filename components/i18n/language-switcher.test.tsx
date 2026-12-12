@@ -1,11 +1,26 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { localeCookieName } from "#lib/i18n";
 
 import { LanguageSwitcher } from "./language-switcher";
 import { LocaleProvider } from "./locale-provider";
+
+const links = vi.hoisted(() => ({
+  props: [] as { hrefLang?: string; prefetch?: unknown }[],
+}));
+
+// Records the props of each link, then renders the real one.
+vi.mock(import("next/link"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const RealLink = actual.default;
+  const RecordingLink = ((props: Parameters<typeof RealLink>[0]) => {
+    links.props.push(props);
+    return createElement(RealLink, props);
+  }) as typeof RealLink;
+
+  return { ...actual, default: RecordingLink };
+});
 
 // Outside the Next.js router, the URL is the window's.
 vi.mock(import("next/navigation"), async (importOriginal) => ({
@@ -37,11 +52,26 @@ describe("language switcher", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-    // oxlint-disable-next-line unicorn/no-document-cookie -- jsdom has no Cookie Store API.
-    document.cookie = `${localeCookieName}=; Path=/; Max-Age=0`;
+    links.props = [];
   });
 
-  it("offers each catalog's language as a link in a popover menu and remembers the one picked", () => {
+  it("never prefetches a language, since proxy.go remembers the ?lang= of each request", () => {
+    render(
+      <LocaleProvider locale="en">
+        <LanguageSwitcher />
+      </LocaleProvider>
+    );
+
+    const languageLinks = links.props.filter(
+      (props) => props.hrefLang !== undefined
+    );
+    expect(languageLinks.length).toBeGreaterThan(0);
+    expect(
+      languageLinks.every((props) => props.prefetch === false)
+    ).toBeTruthy();
+  });
+
+  it("offers each catalog's language as a link in a popover menu", () => {
     window.history.replaceState(null, "", "/?mode=extract");
 
     render(
@@ -68,6 +98,5 @@ describe("language switcher", () => {
     fireEvent.click(japanese);
 
     expect(hidePopover).toHaveBeenCalledOnce();
-    expect(document.cookie).toContain(`${localeCookieName}=ja`);
   });
 });

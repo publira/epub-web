@@ -40,7 +40,6 @@ func TestProxy_RewritesToTheNegotiatedLocale(t *testing.T) {
 
 func TestProxy_RemembersTheQueryLanguage(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/?lang=ja", nil)
-	req.Header.Set("Sec-Fetch-Dest", "document")
 	rec := httptest.NewRecorder()
 
 	Proxy(rec, req)
@@ -56,22 +55,6 @@ func TestProxy_RemembersTheQueryLanguage(t *testing.T) {
 	if cookie.Name != localeCookieName || cookie.Value != "ja" || cookie.Path != "/" ||
 		cookie.MaxAge != localeCookieMaxAge || cookie.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("unexpected cookie %+v", cookie)
-	}
-}
-
-func TestProxy_LeavesTheCookieAloneOnClientRequests(t *testing.T) {
-	// A prefetch of a link in the language menu is not a selection.
-	req := httptest.NewRequest(http.MethodGet, "/?lang=ja", nil)
-	req.Header.Set("Sec-Fetch-Dest", "empty")
-	rec := httptest.NewRecorder()
-
-	Proxy(rec, req)
-
-	if got := rec.Header().Get("x-middleware-rewrite"); got != "/ja?lang=ja" {
-		t.Fatalf("expected a rewrite to /ja?lang=ja, got %q", got)
-	}
-	if cookies := rec.Result().Cookies(); len(cookies) != 0 {
-		t.Fatalf("expected no cookie, got %v", cookies)
 	}
 }
 

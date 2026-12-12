@@ -36,8 +36,8 @@ var Config = proxy.Config{
 
 // Proxy serves each public URL from app/[locale] in the negotiated language,
 // keeping the URL: /?mode=extract renders /ja/extract, and /about would render
-// /ja/about. It remembers the ?lang= of a page load in a cookie, and redirects
-// a request for an internal path, such as /ja/extract, to its public URL.
+// /ja/about. It remembers a ?lang= choice in a cookie, and redirects a request
+// for an internal path, such as /ja/extract, to its public URL.
 func Proxy(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get(rewrittenHeader) != "" {
 		proxy.Next(w)
@@ -52,7 +52,7 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	lang, source := resolveLocale(r)
-	if source == sourceQuery && isPageLoad(r) {
+	if source == sourceQuery {
 		http.SetCookie(w, &http.Cookie{
 			Name:     localeCookieName,
 			Value:    lang,
@@ -67,16 +67,6 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 	headers.Set(rewrittenHeader, "1")
 	destination := url.URL{Path: internalPath(lang, r.URL), RawQuery: r.URL.RawQuery}
 	proxy.Rewrite(w, destination.String(), proxy.WithRequestHeaders(headers))
-}
-
-// isPageLoad reports whether the browser loads r as a document, rather than
-// fetching it for the client router, as a prefetch of a link in the language
-// menu does; the menu remembers a selection itself. Next.js strips the router's
-// own headers, such as RSC, before Proxy runs.
-func isPageLoad(r *http.Request) bool {
-	dest := r.Header.Get("Sec-Fetch-Dest")
-
-	return dest == "" || dest == "document"
 }
 
 // internalPath is the app/[locale] path that renders a public URL in lang.
