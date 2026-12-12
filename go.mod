@@ -8,4 +8,9 @@ require (
 	golang.org/x/sync v0.25.0
 )
 
-require github.com/google/uuid v1.6.0 // indirect
+require (
+	github.com/google/uuid v1.6.0 // indirect
+	nextjs.org/go v0.0.0
+)
+
+replace nextjs.org/go => ./node_modules/next/go

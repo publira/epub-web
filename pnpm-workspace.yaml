@@ -1,11 +1,8 @@
-packages:
-  - frontend
-  - locales
-
 savePrefix: ""
-
-overrides:
-  "@vitejs/plugin-react>oxc-transform-react": 0.158.0
 
 minimumReleaseAgeExclude:
   - "@publira/*"
+
+# Keeps the real path of next, which go.mod's replace of nextjs.org/go names,
+# at ./node_modules/next across upgrades.
+nodeLinker: hoisted

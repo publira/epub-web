@@ -1,0 +1,73 @@
+{
+  "EPUB_WEB_MAX_UPLOAD_SIZE": [
+    { "env": null, "want": 64 },
+    { "env": "", "want": 64 },
+    { "env": "8", "want": 8 },
+    { "env": "+8", "want": 8 },
+    { "env": "0", "want": 0 },
+    { "env": "-1", "want": 64 },
+    { "env": " 8", "want": 64 },
+    { "env": "8.5", "want": 64 },
+    { "env": "0x10", "want": 64 },
+    { "env": "1e3", "want": 64 },
+    { "env": "invalid", "want": 64 }
+  ],
+  "EPUB_WEB_MAX_PAGES": [
+    { "env": null, "want": 100 },
+    { "env": "12", "want": 12 },
+    { "env": "0", "want": 0 },
+    { "env": "-1", "want": 100 },
+    { "env": "12 ", "want": 100 },
+    { "env": "invalid", "want": 100 }
+  ],
+  "EPUB_WEB_MAX_ASSET_BYTES": [
+    { "env": null, "want": 16777216 },
+    { "env": "1024", "want": 1024 },
+    { "env": "0", "want": 0 },
+    { "env": "-5", "want": 16777216 },
+    { "env": "9223372036854775808", "want": 16777216 },
+    { "env": "invalid", "want": 16777216 }
+  ],
+  "EPUB_WEB_MAX_IMAGE_PIXELS": [
+    { "env": null, "want": 4000000 },
+    { "env": "1000", "want": 1000 },
+    { "env": "0", "want": 0 },
+    { "env": "-1", "want": 4000000 },
+    { "env": "4_000_000", "want": 4000000 }
+  ],
+  "EPUB_WEB_MAX_IMAGE_LONG_EDGE": [
+    { "env": null, "want": 2048 },
+    { "env": "1024", "want": 1024 },
+    { "env": "0", "want": 0 },
+    { "env": "-1", "want": 2048 },
+    { "env": "invalid", "want": 2048 }
+  ],
+  "EPUB_WEB_REQUEST_TIMEOUT": [
+    { "env": null, "want": 60000 },
+    { "env": "", "want": 60000 },
+    { "env": "45s", "want": 45000 },
+    { "env": "1m30s", "want": 90000 },
+    { "env": "1.5h", "want": 5400000 },
+    { "env": "250ms", "want": 250 },
+    { "env": "1500us", "want": 1 },
+    { "env": "1500µs", "want": 1 },
+    { "env": "2000000ns", "want": 2 },
+    { "env": ".5s", "want": 500 },
+    { "env": "+2s", "want": 2000 },
+    { "env": "0", "want": 0 },
+    { "env": "0s", "want": 0 },
+    { "env": "-1s", "want": 60000 },
+    { "env": "30", "want": 60000 },
+    { "env": "1d", "want": 60000 },
+    { "env": "s", "want": 60000 },
+    { "env": " 5s", "want": 60000 },
+    { "env": "invalid", "want": 60000 }
+  ],
+  "EPUB_WEB_SUPPORTED_LANGUAGES": [
+    { "env": null, "want": ["ja", "en"] },
+    { "env": "en,fr", "want": ["en", "fr"] },
+    { "env": " en , fr ", "want": ["en", "fr"] },
+    { "env": "en,,fr,", "want": ["en", "fr"] },
+    { "env": " , ", "want": ["ja", "en"] }
+  ]
+}

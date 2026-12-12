@@ -1,0 +1,248 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { unzipSync } from "fflate";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { png, readJSONError, sameOrigin } from "./fixtures";
+import { startServer } from "./server";
+import type { RunningServer } from "./server";
+
+const buildForm = (count: number) => {
+  const form = new FormData();
+  form.set("title", "テスト本");
+  form.set("language", "ja");
+  for (let index = 0; index < count; index += 1) {
+    form.append(
+      "images",
+      new Blob([png(60, 80)], { type: "image/png" }),
+      `page-${index}.png`
+    );
+  }
+  return form;
+};
+
+const post = (server: RunningServer, endpoint: string, body: FormData) =>
+  fetch(`${server.url}${endpoint}`, {
+    body,
+    headers: sameOrigin,
+    method: "POST",
+  });
+
+const jsonError = (status: number, code: string) => ({
+  body: expect.objectContaining({ code, message: expect.any(String) }),
+  contentType: "application/json",
+  status,
+});
+
+const isMultipartTempFile = (name: string) => name.startsWith("multipart-");
+
+// Waits until `ready` holds, for at most five seconds.
+const waitFor = async (ready: () => boolean, what: string) => {
+  const deadline = Date.now() + 5000;
+  while (!ready()) {
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for ${what}`);
+    }
+    await delay(20);
+  }
+};
+
+describe("the API", () => {
+  let server: RunningServer;
+  let tempDir: string;
+  const hasTempFiles = () => readdirSync(tempDir).some(isMultipartTempFile);
+
+  beforeAll(async () => {
+    tempDir = mkdtempSync(path.join(tmpdir(), "epub-web-integration-"));
+    // TMPDIR is where Go spills multipart uploads.
+    server = await startServer({ TMPDIR: tempDir });
+  });
+
+  afterAll(async () => {
+    await server.stop();
+    rmSync(tempDir, { force: true, recursive: true });
+  });
+
+  it("builds an EPUB", async () => {
+    const response = await post(server, "/api/build", buildForm(3));
+
+    expect(response.status).toBe(200);
+    expect({
+      "content-disposition": response.headers.get("content-disposition"),
+      "content-type": response.headers.get("content-type"),
+      "x-content-type-options": response.headers.get("x-content-type-options"),
+    }).toStrictEqual({
+      "content-disposition":
+        "attachment; filename=\"____.epub\"; filename*=UTF-8''%E3%83%86%E3%82%B9%E3%83%88%E6%9C%AC.epub",
+      "content-type": "application/epub+zip",
+      "x-content-type-options": "nosniff",
+    });
+  });
+
+  it("extracts the images of an EPUB with its reading metadata", async () => {
+    const built = await post(server, "/api/build", buildForm(3));
+    const form = new FormData();
+    form.set("epub", await built.blob(), "テスト本.epub");
+
+    const response = await post(server, "/api/extract", form);
+
+    expect(response.status).toBe(200);
+    expect({
+      "content-disposition": response.headers.get("content-disposition"),
+      "content-type": response.headers.get("content-type"),
+      "x-epub-image-mime-types": JSON.parse(
+        decodeURIComponent(
+          response.headers.get("x-epub-image-mime-types") ?? "{}"
+        )
+      ),
+      "x-epub-reading-direction": response.headers.get(
+        "x-epub-reading-direction"
+      ),
+      "x-epub-spread-start": response.headers.get("x-epub-spread-start"),
+      "x-epub-title": decodeURIComponent(
+        response.headers.get("x-epub-title") ?? ""
+      ),
+    }).toStrictEqual({
+      "content-disposition":
+        "attachment; filename=\"____.zip\"; filename*=UTF-8''%E3%83%86%E3%82%B9%E3%83%88%E6%9C%AC.zip",
+      "content-type": "application/zip",
+      "x-epub-image-mime-types": {
+        "item/image/p-001.png": "image/png",
+        "item/image/p-002.png": "image/png",
+        "item/image/p-003.png": "image/png",
+      },
+      "x-epub-reading-direction": "rtl",
+      "x-epub-spread-start": "1",
+      "x-epub-title": "テスト本",
+    });
+    const archive = new Uint8Array(await response.arrayBuffer());
+    expect(Object.keys(unzipSync(archive))).toHaveLength(3);
+  });
+
+  it("rejects a request from another site", async () => {
+    const response = await fetch(`${server.url}/api/build`, {
+      body: buildForm(1),
+      headers: { "Sec-Fetch-Site": "cross-site" },
+      method: "POST",
+    });
+
+    await expect(readJSONError(response)).resolves.toStrictEqual(
+      jsonError(403, "forbidden")
+    );
+  });
+
+  it("answers an error as JSON", async () => {
+    const response = await post(server, "/api/extract", new FormData());
+
+    await expect(readJSONError(response)).resolves.toStrictEqual(
+      jsonError(400, "missing_epub_file")
+    );
+  });
+
+  it("takes an upload larger than 32 MiB and removes its temporary file", async () => {
+    // Past the 10 MiB Go keeps in memory, so the file spills to TMPDIR.
+    const form = new FormData();
+    form.set(
+      "epub",
+      new Blob([new Uint8Array(40 * 1024 * 1024)]),
+      "large.epub"
+    );
+
+    const response = await post(server, "/api/extract", form);
+
+    // The whole body reached Go, which then found it is not an EPUB.
+    await expect(readJSONError(response)).resolves.toStrictEqual(
+      jsonError(400, "invalid_epub")
+    );
+    await waitFor(() => !hasTempFiles(), "the temporary file to go");
+    expect(hasTempFiles()).toBeFalsy();
+  });
+
+  it("removes the temporary file of an upload the client abandons", async () => {
+    const boundary = "epub-web-integration";
+    const url = new URL(`${server.url}/api/extract`);
+    const upload = request({
+      headers: {
+        "Content-Type": `multipart/form-data; boundary=${boundary}`,
+        ...sameOrigin,
+      },
+      hostname: url.hostname,
+      method: "POST",
+      path: url.pathname,
+      port: url.port,
+    });
+    upload.on("error", () => {
+      // The abort below ends the request.
+    });
+    upload.write(
+      `--${boundary}\r\nContent-Disposition: form-data; name="epub"; filename="a.epub"\r\nContent-Type: application/epub+zip\r\n\r\n`
+    );
+    // Enough to spill to disk, then the client goes away mid-upload.
+    upload.write(Buffer.alloc(12 * 1024 * 1024));
+    await waitFor(hasTempFiles, "the upload to reach a temporary file");
+    upload.destroy();
+
+    await waitFor(() => !hasTempFiles(), "the temporary file to go");
+    expect(hasTempFiles()).toBeFalsy();
+    const live = await fetch(`${server.url}/livez`);
+    expect(live.status).toBe(200);
+  });
+});
+
+describe("the API limits", () => {
+  let server: RunningServer;
+
+  beforeAll(async () => {
+    server = await startServer({
+      EPUB_WEB_MAX_PAGES: "2",
+      EPUB_WEB_MAX_UPLOAD_SIZE: "1",
+    });
+  });
+
+  afterAll(async () => {
+    await server.stop();
+  });
+
+  it("rejects a request over EPUB_WEB_MAX_UPLOAD_SIZE", async () => {
+    const form = new FormData();
+    form.set("epub", new Blob([new Uint8Array(2 * 1024 * 1024)]), "a.epub");
+
+    const response = await post(server, "/api/extract", form);
+
+    await expect(readJSONError(response)).resolves.toStrictEqual(
+      jsonError(413, "request_too_large")
+    );
+  });
+
+  it("rejects more pages than EPUB_WEB_MAX_PAGES", async () => {
+    const response = await post(server, "/api/build", buildForm(3));
+
+    await expect(readJSONError(response)).resolves.toStrictEqual(
+      jsonError(400, "page_limit_exceeded")
+    );
+  });
+});
+
+describe("the API timeout", () => {
+  let server: RunningServer;
+
+  beforeAll(async () => {
+    server = await startServer({ EPUB_WEB_REQUEST_TIMEOUT: "1ns" });
+  });
+
+  afterAll(async () => {
+    await server.stop();
+  });
+
+  it("answers 504 past EPUB_WEB_REQUEST_TIMEOUT", async () => {
+    const response = await post(server, "/api/build", buildForm(1));
+
+    await expect(readJSONError(response)).resolves.toStrictEqual(
+      jsonError(504, "request_timeout")
+    );
+  });
+});

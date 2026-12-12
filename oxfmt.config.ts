@@ -9,11 +9,12 @@ export default defineConfig({
       (pattern) => pattern !== "**/build"
     ),
     ".agents/skills/**",
-    "**/dist/**",
+    ".next/**",
+    "next-env.d.ts",
     "pnpm-lock.yaml",
   ],
   sortTailwindcss: {
     functions: ["cva"],
-    stylesheet: "./frontend/src/style.css",
+    stylesheet: "./app/globals.css",
   },
 });
