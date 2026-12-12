@@ -1,7 +1,7 @@
 # Go Route Handlers compile only for the platform `next build` runs on, so
 # the builder runs on the target platform (under emulation for a foreign one)
 # rather than on $BUILDPLATFORM.
-FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS go
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS go
 
 # The pnpm that packageManager in package.json names.
 FROM ghcr.io/pnpm/pnpm:12.28.0@sha256:197e2c8e9860be69d4ce0f7dd1bc856673f1fa5419da3df474049daf2d74d024 AS pnpm
