@@ -80,8 +80,10 @@ describe("the page", () => {
     expect(response.headers.get("set-cookie")).toBe(
       "epub-web-locale=ja; Path=/; Max-Age=31536000; SameSite=Lax"
     );
-    // The mode is rendered on the server, so hydration starts from it.
-    expect(html).toMatch(/id="tab-extract"[^>]*aria-selected="true"/u);
+    // ?mode=extract is the prerendered extract page.
+    expect(html.match(/<a[^>]*aria-selected="true"[^>]*>/u)?.[0]).toMatch(
+      /href="\?[^"]*mode=extract"/u
+    );
   });
 
   it("takes the remembered language over Accept-Language", async () => {
@@ -92,6 +94,17 @@ describe("the page", () => {
 
     expect(html).toContain('<html lang="ja">');
     expect(html).toContain('<link rel="canonical" href="/"/>');
+  });
+
+  it("redirects an internal path to the public URL that renders it", async () => {
+    const response = await fetch(`${server.url}/ja/extract`, {
+      redirect: "manual",
+    });
+
+    expect([response.status, response.headers.get("location")]).toStrictEqual([
+      308,
+      "/?lang=ja&mode=extract",
+    ]);
   });
 
   it("has no page for a language without a catalog", async () => {

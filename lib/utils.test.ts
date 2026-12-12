@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, describe, it, vi } from "vitest";
 
-import { parseFilename, triggerDownload } from "./utils";
+import { getQueryHref, parseFilename, triggerDownload } from "./utils";
 
 describe("parseFilename()", () => {
   afterEach(() => {
@@ -39,4 +39,12 @@ describe("parseFilename()", () => {
     expect(document.body.querySelector("a")).toBeNull();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:book");
   }, 1000);
+});
+
+describe(getQueryHref, () => {
+  it("stays on the current path without parameters", () => {
+    expect(
+      getQueryHref(new URLSearchParams("mode=extract"), "mode", null)
+    ).toBe("?");
+  });
 });

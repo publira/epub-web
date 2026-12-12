@@ -48,6 +48,8 @@ export const useBuildImagePreviews = (buildFiles: File[]): ImagePreview[] => {
       for (const url of cache.values()) {
         URL.revokeObjectURL(url);
       }
+      // A page shown again creates them anew.
+      cache.clear();
     };
   }, []);
 

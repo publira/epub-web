@@ -6,15 +6,10 @@ import {
   waitFor,
 } from "@testing-library/react";
 // @vitest-environment jsdom
-import { createElement, useEffect, useRef } from "react";
+import { createElement, useRef } from "react";
 import { afterEach, beforeEach, vi, expect, describe, it } from "vitest";
 
-import {
-  useDialogScrollLock,
-  useDrop,
-  useImageDimensions,
-  useSearchParamsState,
-} from "./hooks";
+import { useDialogScrollLock, useDrop, useImageDimensions } from "./hooks";
 
 interface ImageDimensionTarget {
   key: string;
@@ -31,42 +26,6 @@ const ImageDimensionsProbe = ({ targets }: ImageDimensionsProbeProps) => {
     "output",
     { "data-testid": "dimensions" },
     JSON.stringify(dimensions)
-  );
-};
-
-interface SearchParamsProbeProps {
-  initialValue?: "build" | "extract";
-  onValue?: (value: string) => void;
-}
-
-const SearchParamsProbe = ({
-  initialValue = "build",
-  onValue,
-}: SearchParamsProbeProps) => {
-  const [value, setValue] = useSearchParamsState<"build" | "extract">(
-    "mode",
-    initialValue,
-    "build"
-  );
-
-  useEffect(() => {
-    onValue?.(value);
-  }, [onValue, value]);
-
-  return createElement(
-    "div",
-    null,
-    createElement("output", { "data-testid": "mode" }, value),
-    createElement(
-      "button",
-      { onClick: () => setValue("extract"), type: "button" },
-      "set-extract"
-    ),
-    createElement(
-      "button",
-      { onClick: () => setValue("build"), type: "button" },
-      "set-build"
-    )
   );
 };
 
@@ -201,34 +160,6 @@ describe("hooks", () => {
       const text = screen.getByTestId("dimensions").textContent;
       expect(text).toBe('{"bad":"-"}');
     });
-  }, 1000);
-
-  it("useSearchParamsState() starts from the value the server read", () => {
-    window.history.replaceState(null, "", "/?mode=extract");
-
-    render(createElement(SearchParamsProbe, { initialValue: "extract" }));
-
-    expect(screen.getByTestId("mode").textContent).toBe("extract");
-  }, 1000);
-
-  it("useSearchParamsState() updates and removes search param", () => {
-    const replaceStateSpy = vi.spyOn(window.history, "replaceState");
-
-    render(createElement(SearchParamsProbe));
-
-    fireEvent.click(screen.getByText("set-extract"));
-    expect(screen.getByTestId("mode").textContent).toBe("extract");
-    expect(new URL(window.location.href).searchParams.get("mode")).toBe(
-      "extract"
-    );
-
-    fireEvent.click(screen.getByText("set-build"));
-    expect(screen.getByTestId("mode").textContent).toBe("build");
-    expect(new URL(window.location.href).searchParams.get("mode")).toBeNull();
-    expect(replaceStateSpy.mock.calls).toStrictEqual([
-      [null, "", "http://localhost:3000/?mode=extract"],
-      [null, "", "http://localhost:3000/"],
-    ]);
   }, 1000);
 
   it("useDrop() toggles drag state and passes dropped files", () => {

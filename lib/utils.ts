@@ -28,3 +28,22 @@ export const triggerDownload = (blob: Blob, filename: string): void => {
 
   URL.revokeObjectURL(url);
 };
+
+/**
+ * A link to the current path with `name` set to `value`, or left out for
+ * null, keeping the other parameters of `query`.
+ */
+export const getQueryHref = (
+  query: URLSearchParams | null,
+  name: string,
+  value: string | null
+): string => {
+  const params = new URLSearchParams(query ?? undefined);
+  if (value === null) {
+    params.delete(name);
+  } else {
+    params.set(name, value);
+  }
+
+  return `?${params}`;
+};

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
@@ -7,13 +8,14 @@ interface TermsDialogProps {
 }
 
 export const TermsDialog = ({ dialogRef }: TermsDialogProps) => {
+  const dialogId = useId();
   const intl = useIntl();
 
   return (
-    <Dialog aria-labelledby="terms-dialog-title" dialogRef={dialogRef}>
+    <Dialog aria-labelledby={`${dialogId}-title`} dialogRef={dialogRef}>
       <DialogContent>
         <DialogClose aria-label={intl.formatMessage({ id: "terms.close" })} />
-        <h2 className="m-0 text-xl" id="terms-dialog-title">
+        <h2 className="m-0 text-xl" id={`${dialogId}-title`}>
           <FormattedMessage id="terms.title" />
         </h2>
         <h3 className="mt-4 mb-0 text-sm font-medium">

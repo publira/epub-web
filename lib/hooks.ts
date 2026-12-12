@@ -39,38 +39,6 @@ const unlockScroll = () => {
   syncBodyScroll();
 };
 
-/**
- * Keeps a value in the query parameter `key`, which is left out while the
- * value is the default. The page reads the parameter on the server and passes
- * it as `initialValue`, so the server and the browser render the same value.
- */
-export const useSearchParamsState = <T extends string>(
-  key: string,
-  initialValue: T,
-  defaultValue: T
-): [T, (newValue: T) => void] => {
-  const [state, setState] = useState<T>(initialValue);
-
-  const setParamState = useCallback(
-    (newValue: T) => {
-      setState(newValue);
-
-      const url = new URL(window.location.href);
-
-      if (newValue === defaultValue) {
-        url.searchParams.delete(key);
-      } else {
-        url.searchParams.set(key, newValue);
-      }
-
-      window.history.replaceState(window.history.state, "", url.toString());
-    },
-    [key, defaultValue]
-  );
-
-  return [state, setParamState];
-};
-
 export const useDrop = (
   onDropFiles: (files: readonly File[]) => void,
   disabled = false

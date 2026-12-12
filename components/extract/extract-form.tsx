@@ -4,9 +4,10 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
 import {
-  useEffectEvent,
   useCallback,
   useEffect,
+  useEffectEvent,
+  useId,
   useMemo,
   useState,
 } from "react";
@@ -24,26 +25,47 @@ import type { ExtractedImage, ExtractResult } from "#lib/mutations";
 import { extractMutationFn, getApiErrorMessage } from "#lib/mutations";
 import { triggerDownload } from "#lib/utils";
 
+import { useDraftState, useFormDraft } from "../editor/editor-state";
 import { LimitNotes } from "../limit-notes";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { FilePicker } from "../ui/file-picker";
+import { Skeleton } from "../ui/skeleton";
 import { ExtractedImagesGallery } from "./extracted-images-gallery";
 
+/** Stands in for the form until the limits of the running server arrive. */
+export const ExtractFormSkeleton = () => (
+  <Card className="min-w-0 p-fluid-sm">
+    <Skeleton className="mb-4 h-28" />
+    <Skeleton className="h-10" />
+  </Card>
+);
+
 export const ExtractForm = () => {
+  const fieldId = useId();
   const intl = useIntl();
-  const [extractedImages, setExtractedImages] = useState<ExtractedImage[]>([]);
-  const [extractResult, setExtractResult] = useState<ExtractResult | null>(
+  const [extractedImages, setExtractedImages] = useDraftState<ExtractedImage[]>(
+    "extract.images",
+    []
+  );
+  const [extractResult, setExtractResult] = useDraftState<ExtractResult | null>(
+    "extract.result",
     null
   );
   // Messages are kept as formatters, so they are set through an updater
   // function and re-rendered in the current locale.
-  const [error, setError] = useState<LocalizedText | null>(null);
+  const [error, setError] = useDraftState<LocalizedText | null>(
+    "extract.error",
+    null
+  );
   const [isClientValidationBlocked, setIsClientValidationBlocked] =
-    useState(false);
+    useDraftState("extract.isClientValidationBlocked", false);
   const [shouldResetForm, setShouldResetForm] = useState(false);
-  const [success, setSuccess] = useState<LocalizedText | null>(null);
+  const [success, setSuccess] = useDraftState<LocalizedText | null>(
+    "extract.success",
+    null
+  );
 
   const config = useAppConfig();
 
@@ -73,17 +95,26 @@ export const ExtractForm = () => {
     [config.maxUploadMB]
   );
 
-  const setClientValidationError = useCallback((message: LocalizedText) => {
-    setError(() => message);
-    setSuccess(null);
-    setExtractedImages([]);
-    setExtractResult(null);
-    setIsClientValidationBlocked(true);
-  }, []);
+  const setClientValidationError = useCallback(
+    (message: LocalizedText) => {
+      setError(() => message);
+      setSuccess(null);
+      setExtractedImages([]);
+      setExtractResult(null);
+      setIsClientValidationBlocked(true);
+    },
+    [
+      setError,
+      setExtractResult,
+      setExtractedImages,
+      setIsClientValidationBlocked,
+      setSuccess,
+    ]
+  );
 
   const clearClientValidationBlock = useCallback(() => {
     setIsClientValidationBlocked(false);
-  }, []);
+  }, [setIsClientValidationBlocked]);
 
   const mutation = useMutation({
     mutationFn: extractMutationFn,
@@ -148,9 +179,11 @@ export const ExtractForm = () => {
       return;
     }
 
-    form.reset();
+    form.reset({ extractFile: null });
     setShouldResetForm(false);
   }, [form, shouldResetForm]);
+
+  useFormDraft("extract.values", form);
 
   const extractFilename = useStore(
     form.store,
@@ -188,6 +221,10 @@ export const ExtractForm = () => {
       form,
       getExtractClientValidationError,
       setClientValidationError,
+      setError,
+      setExtractResult,
+      setExtractedImages,
+      setSuccess,
     ]
   );
 
@@ -219,6 +256,10 @@ export const ExtractForm = () => {
       form,
       getExtractClientValidationError,
       setClientValidationError,
+      setError,
+      setExtractResult,
+      setExtractedImages,
+      setSuccess,
     ]
   );
 
@@ -338,9 +379,9 @@ export const ExtractForm = () => {
           {(field) => (
             <div className="grid gap-1.5 font-medium">
               <label
-                id="extract-epub-label"
+                id={`${fieldId}-epub-label`}
                 className="m-0"
-                htmlFor="extract-epub"
+                htmlFor={`${fieldId}-epub`}
               >
                 <FormattedMessage id="extract.epub" />{" "}
                 <span className="text-destructive" aria-hidden="true">
@@ -351,13 +392,13 @@ export const ExtractForm = () => {
                 </span>
               </label>
               <FilePicker
-                id="extract-epub"
+                id={`${fieldId}-epub`}
                 accept=".epub,application/epub+zip"
                 ctaText={intl.formatMessage({ id: "extract.epubPicker.cta" })}
                 helperText={intl.formatMessage({
                   id: "extract.epubPicker.helper",
                 })}
-                aria-labelledby="extract-epub-label"
+                aria-labelledby={`${fieldId}-epub-label`}
                 aria-required="true"
                 disabled={isSubmitting}
                 onFileChange={handleExtractFileChange}

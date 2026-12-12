@@ -7,23 +7,23 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AppConfig } from "#lib/config";
 import { AppConfigContext } from "#lib/hooks";
 import { localeCookieName } from "#lib/i18n";
 import type { Locale } from "#lib/i18n";
 
-import { LanguageSwitcher } from "../i18n/language-switcher";
+import { createDrafts, EditorStateProvider } from "../editor/editor-state";
+import type { Drafts } from "../editor/editor-state";
 import { LocaleProvider } from "../i18n/locale-provider";
 import { BuildForm } from "./build-form";
 
 vi.mock(import("next/navigation"), async (importOriginal) => ({
   ...(await importOriginal()),
-  usePathname: () => window.location.pathname,
-  useSearchParams: () =>
-    new URLSearchParams(window.location.search) as ReturnType<
-      typeof import("next/navigation").useSearchParams
+  useRouter: () =>
+    ({ refresh: vi.fn<() => void>() }) as unknown as ReturnType<
+      typeof import("next/navigation").useRouter
     >,
 }));
 
@@ -37,49 +37,45 @@ const config: AppConfig = {
   supportedLanguages: ["ja", "en"],
 };
 
+// A language switch navigates to another app/[locale] segment, which mounts
+// the form again under the same editor state.
+const buildFormTree = (
+  locale: Locale,
+  supportedLanguages: string[],
+  drafts: Drafts
+) => (
+  <QueryClientProvider client={queryClient}>
+    <EditorStateProvider drafts={drafts}>
+      <AppConfigContext value={{ ...config, supportedLanguages }}>
+        <LocaleProvider locale={locale}>
+          <BuildForm key={locale} />
+        </LocaleProvider>
+      </AppConfigContext>
+    </EditorStateProvider>
+  </QueryClientProvider>
+);
+
+const queryClient = new QueryClient();
+
 const renderBuildForm = (
   initialLocale: Locale,
   supportedLanguages = config.supportedLanguages
 ) => {
-  const queryClient = new QueryClient();
-
-  render(
-    <QueryClientProvider client={queryClient}>
-      <AppConfigContext value={{ ...config, supportedLanguages }}>
-        <LocaleProvider initialLocale={initialLocale}>
-          <LanguageSwitcher />
-          <BuildForm />
-        </LocaleProvider>
-      </AppConfigContext>
-    </QueryClientProvider>
+  const drafts = createDrafts();
+  const { rerender } = render(
+    buildFormTree(initialLocale, supportedLanguages, drafts)
   );
+
+  return (locale: Locale) =>
+    rerender(buildFormTree(locale, supportedLanguages, drafts));
 };
 
-const switchLocale = (locale: Locale) => {
-  fireEvent.click(
-    screen.getByRole("button", { name: /^(?:Display language|表示言語)$/u })
-  );
-  fireEvent.click(
-    screen.getByRole("link", {
-      hidden: true,
-      name: locale === "ja" ? "日本語" : "English",
-    })
-  );
-};
+const getLanguageSelect = () =>
+  screen.getByRole("combobox", { name: /^(?:Language|言語)$/u }) as HTMLSelectElement;
 
-const getEpubLanguage = () =>
-  (document.querySelector("#build-language") as HTMLSelectElement).value;
+const getEpubLanguage = () => getLanguageSelect().value;
 
 describe("build form EPUB language", () => {
-  beforeEach(() => {
-    // jsdom has no Popover API.
-    Object.defineProperty(HTMLElement.prototype, "hidePopover", {
-      configurable: true,
-      value: vi.fn<() => void>(),
-      writable: true,
-    });
-  });
-
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -88,7 +84,7 @@ describe("build form EPUB language", () => {
   });
 
   it("defaults to the interface language and follows a later switch", () => {
-    renderBuildForm("en");
+    const switchLocale = renderBuildForm("en");
 
     expect(getEpubLanguage()).toBe("en");
     expect(
@@ -116,14 +112,28 @@ describe("build form EPUB language", () => {
   });
 
   it("keeps a language the user picked when the interface language changes", () => {
-    renderBuildForm("en");
+    const switchLocale = renderBuildForm("en");
 
-    fireEvent.change(document.querySelector("#build-language") as Element, {
+    fireEvent.change(getLanguageSelect(), {
       target: { value: "ja" },
     });
     switchLocale("ja");
     switchLocale("en");
 
     expect(getEpubLanguage()).toBe("ja");
+  });
+
+  it("keeps the title entered before a language switch", () => {
+    const switchLocale = renderBuildForm("en");
+
+    fireEvent.change(screen.getByRole("textbox", { name: /^Title/u }), {
+      target: { value: "Draft" },
+    });
+    switchLocale("ja");
+
+    expect(
+      (screen.getByRole("textbox", { name: /^タイトル/u }) as HTMLInputElement)
+        .value
+    ).toBe("Draft");
   });
 });

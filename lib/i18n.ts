@@ -84,13 +84,6 @@ export const migrateStoredLocale = (): Locale | null => {
   return locale;
 };
 
-/** Reflects a locale chosen in the page in `?lang=`, keeping the other parameters. */
-export const replaceLocaleQueryParam = (locale: Locale) => {
-  const url = new URL(window.location.href);
-  url.searchParams.set(localeQueryParam, locale);
-  window.history.replaceState(window.history.state, "", url);
-};
-
 const intlCache = createIntlCache();
 const intls = new Map<Locale, IntlShape>();
 
@@ -106,18 +99,6 @@ export const getAppIntl = (locale: Locale): IntlShape => {
   }
 
   return intl;
-};
-
-/** Keeps the document's language, title, and description in the current locale. */
-export const applyDocumentLocale = (intl: IntlShape) => {
-  document.documentElement.lang = intl.locale;
-  document.title = intl.formatMessage({ id: "document.title" });
-  document
-    .querySelector('meta[name="description"]')
-    ?.setAttribute(
-      "content",
-      intl.formatMessage({ id: "document.description" })
-    );
 };
 
 /**

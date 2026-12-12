@@ -11,14 +11,7 @@ import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
-import {
-  useEffectEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { getSafeImageConcurrency, mapConcurrent } from "#lib/async";
@@ -43,6 +36,7 @@ import { buildMutationFn, getApiErrorMessage } from "#lib/mutations";
 import { triggerDownload } from "#lib/utils";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
+import { useDraftState, useFormDraft } from "../editor/editor-state";
 import { useLocale } from "../i18n/locale-provider";
 import { LimitNotes } from "../limit-notes";
 import { AddableSortableTextFields } from "../ui/addable-sortable-text-fields";
@@ -90,31 +84,51 @@ const getViewerFirstPageSpread = (
   return spread === "left" ? "left" : "right";
 };
 
+const defaultAuthorFields: SortableTextFieldItem[] = [
+  { id: "author-1", value: "" },
+];
+
+// A new field takes an ID none of the current ones has, including those of a
+// form taken back from its draft.
+const createAuthorField = (
+  authors: readonly SortableTextFieldItem[]
+): SortableTextFieldItem => {
+  const last = Math.max(
+    0,
+    ...authors.map(({ id }) => Number(id.replace("author-", "")) || 0)
+  );
+  return { id: `author-${last + 1}`, value: "" };
+};
+
+const getEmptyValues = (language: string) => ({
+  authors: defaultAuthorFields,
+  buildFiles: [] as File[],
+  cover: true,
+  direction: "rtl",
+  language,
+  spread: "right",
+  title: "",
+});
+
 export const BuildForm = () => {
+  const fieldId = useId();
   const intl = useIntl();
   const locale = useLocale();
   // Messages are kept as formatters, so they are set through an updater
   // function and re-rendered in the current locale.
-  const [error, setError] = useState<LocalizedText | null>(null);
+  const [error, setError] = useDraftState<LocalizedText | null>(
+    "build.error",
+    null
+  );
   const [isClientValidationBlocked, setIsClientValidationBlocked] =
-    useState(false);
+    useDraftState("build.isClientValidationBlocked", false);
   const [shouldResetForm, setShouldResetForm] = useState(false);
-  const [success, setSuccess] = useState<LocalizedText | null>(null);
-  const authorIdRef = useRef(0);
-
-  const createAuthorField = useCallback((name = ""): SortableTextFieldItem => {
-    authorIdRef.current += 1;
-    return { id: `author-${authorIdRef.current}`, value: name };
-  }, []);
-
-  const defaultAuthorFields = useMemo<SortableTextFieldItem[]>(
-    () => [{ id: "author-1", value: "" }],
-    []
+  const [success, setSuccess] = useDraftState<LocalizedText | null>(
+    "build.success",
+    null
   );
 
-  useEffect(() => {
-    authorIdRef.current = 1;
-  }, []);
+
 
   const config = useAppConfig();
 
@@ -177,11 +191,11 @@ export const BuildForm = () => {
     setError(() => message);
     setSuccess(null);
     setIsClientValidationBlocked(true);
-  }, []);
+  }, [setError, setIsClientValidationBlocked, setSuccess]);
 
   const clearClientValidationBlock = useCallback(() => {
     setIsClientValidationBlocked(false);
-  }, []);
+  }, [setIsClientValidationBlocked]);
 
   const mutation = useMutation({
     mutationFn: buildMutationFn,
@@ -213,18 +227,15 @@ export const BuildForm = () => {
     locale,
     config.supportedLanguages
   );
-  const isLanguagePickedRef = useRef(false);
+  const [isLanguagePicked, setIsLanguagePicked] = useDraftState(
+    "build.isLanguagePicked",
+    false
+  );
+
+
 
   const form = useForm({
-    defaultValues: {
-      authors: defaultAuthorFields,
-      buildFiles: [] as File[],
-      cover: true,
-      direction: "rtl",
-      language: defaultLanguage,
-      spread: "right",
-      title: "",
-    },
+    defaultValues: getEmptyValues(defaultLanguage),
     onSubmit: async ({ value }) => {
       setError(null);
       setSuccess(null);
@@ -268,21 +279,26 @@ export const BuildForm = () => {
     },
   });
 
+  // Taken back before the language below follows the interface.
+  useFormDraft("build.values", form);
+
   useEffect(() => {
     if (!shouldResetForm) {
       return;
     }
 
-    form.reset();
-    isLanguagePickedRef.current = false;
+    form.reset(getEmptyValues(defaultLanguage));
+    setIsLanguagePicked(false);
     setShouldResetForm(false);
-  }, [form, shouldResetForm]);
+  }, [defaultLanguage, form, setIsLanguagePicked, shouldResetForm]);
 
   useEffect(() => {
-    if (!isLanguagePickedRef.current) {
+    if (!isLanguagePicked) {
       form.setFieldValue("language", defaultLanguage, { dontUpdateMeta: true });
     }
-  }, [defaultLanguage, form]);
+  }, [defaultLanguage, form, isLanguagePicked]);
+
+
 
   const buildFilesCount = useStore(
     form.store,
@@ -355,8 +371,11 @@ export const BuildForm = () => {
 
   const handleAddAuthorField = useCallback(() => {
     const currentAuthors = form.state.values.authors;
-    form.setFieldValue("authors", [...currentAuthors, createAuthorField("")]);
-  }, [createAuthorField, form]);
+    form.setFieldValue("authors", [
+      ...currentAuthors,
+      createAuthorField(currentAuthors),
+    ]);
+  }, [form]);
 
   const handleChangeAuthor = useCallback(
     (authorId: string, value: string) => {
@@ -375,7 +394,7 @@ export const BuildForm = () => {
     (authorId: string) => {
       const currentAuthors = form.state.values.authors;
       if (currentAuthors.length <= 1) {
-        form.setFieldValue("authors", [createAuthorField("")]);
+        form.setFieldValue("authors", [createAuthorField(currentAuthors)]);
         return;
       }
       form.setFieldValue(
@@ -383,7 +402,7 @@ export const BuildForm = () => {
         currentAuthors.filter((author) => author.id !== authorId)
       );
     },
-    [createAuthorField, form]
+    [form]
   );
 
   const handleReorderAuthors = useCallback(
@@ -424,14 +443,7 @@ export const BuildForm = () => {
       setSuccess(null);
       form.setFieldValue("buildFiles", nextFiles);
     },
-    [
-      buildFiles,
-      clearClientValidationBlock,
-      config.maxPages,
-      form,
-      isSubmitting,
-      setClientValidationError,
-    ]
+    [buildFiles, clearClientValidationBlock, config.maxPages, form, isSubmitting, setClientValidationError, setError, setSuccess]
   );
 
   const handleCardDropFiles = useCallback(
@@ -465,14 +477,7 @@ export const BuildForm = () => {
       setSuccess(null);
       form.setFieldValue("buildFiles", nextFiles);
     },
-    [
-      buildFiles,
-      clearClientValidationBlock,
-      config.maxPages,
-      form,
-      isSubmitting,
-      setClientValidationError,
-    ]
+    [buildFiles, clearClientValidationBlock, config.maxPages, form, isSubmitting, setClientValidationError, setError, setSuccess]
   );
 
   const { isDragOver: isFormDragOver, dragProps } = useDrop(
@@ -495,7 +500,7 @@ export const BuildForm = () => {
         buildFiles.filter((_, fileIndex) => fileIndex !== indexNum)
       );
     },
-    [buildFiles, form, isSubmitting]
+    [buildFiles, form, isSubmitting, setError, setSuccess]
   );
 
   const handleRemoveAllImages = useCallback(() => {
@@ -506,7 +511,7 @@ export const BuildForm = () => {
     setError(null);
     setSuccess(null);
     form.setFieldValue("buildFiles", []);
-  }, [form, isSubmitting]);
+  }, [form, isSubmitting, setError, setSuccess]);
 
   const handleSortByName = useCallback(() => {
     if (isSubmitting || buildFiles.length === 0) {
@@ -630,7 +635,7 @@ export const BuildForm = () => {
         arrayMove(buildFiles, oldIndex, newIndex)
       );
     },
-    [buildFiles, form, imagePreviews, isSubmitting]
+    [buildFiles, form, imagePreviews, isSubmitting, setError, setSuccess]
   );
 
   const limitItems: string[] = [];
@@ -692,11 +697,11 @@ export const BuildForm = () => {
         <form.Field name="title">
           {(field) => (
             <div className="grid gap-1.5">
-              <label className="font-medium" htmlFor="build-title">
+              <label className="font-medium" htmlFor={`${fieldId}-title`}>
                 <FormattedMessage id="build.title" />
               </label>
               <TextInput
-                id="build-title"
+                id={`${fieldId}-title`}
                 type="text"
                 value={field.state.value}
                 onValueChange={field.handleChange}
@@ -714,7 +719,7 @@ export const BuildForm = () => {
               label={intl.formatMessage({ id: "build.authors" })}
               items={field.state.value}
               addButtonLabel={intl.formatMessage({ id: "build.addAuthor" })}
-              inputIdPrefix="build-author"
+              inputIdPrefix={`${fieldId}-author`}
               placeholder={intl.formatMessage({
                 id: "build.authorPlaceholder",
               })}
@@ -734,11 +739,11 @@ export const BuildForm = () => {
           <form.Field name="direction">
             {(field) => (
               <div className="grid gap-1.5">
-                <label className="font-medium" htmlFor="build-direction">
+                <label className="font-medium" htmlFor={`${fieldId}-direction`}>
                   <FormattedMessage id="build.direction" />
                 </label>
                 <SelectInput
-                  id="build-direction"
+                  id={`${fieldId}-direction`}
                   value={field.state.value}
                   onValueChange={field.handleChange}
                   disabled={isSubmitting}
@@ -757,11 +762,11 @@ export const BuildForm = () => {
           <form.Field name="spread">
             {(field) => (
               <div className="grid gap-1.5">
-                <label className="font-medium" htmlFor="build-spread">
+                <label className="font-medium" htmlFor={`${fieldId}-spread`}>
                   <FormattedMessage id="build.spread" />
                 </label>
                 <SelectInput
-                  id="build-spread"
+                  id={`${fieldId}-spread`}
                   value={field.state.value}
                   onValueChange={field.handleChange}
                   disabled={isSubmitting}
@@ -783,14 +788,14 @@ export const BuildForm = () => {
           <form.Field name="language">
             {(field) => (
               <div className="grid gap-1.5">
-                <label className="font-medium" htmlFor="build-language">
+                <label className="font-medium" htmlFor={`${fieldId}-language`}>
                   <FormattedMessage id="build.language" />
                 </label>
                 <SelectInput
-                  id="build-language"
+                  id={`${fieldId}-language`}
                   value={field.state.value}
                   onValueChange={(value) => {
-                    isLanguagePickedRef.current = true;
+                    setIsLanguagePicked(true);
                     field.handleChange(value);
                   }}
                   disabled={isSubmitting}
@@ -822,9 +827,9 @@ export const BuildForm = () => {
           {(field) => (
             <div className="grid gap-1.5 font-medium">
               <label
-                id="build-images-label"
+                id={`${fieldId}-images-label`}
                 className="m-0"
-                htmlFor="build-images"
+                htmlFor={`${fieldId}-images`}
               >
                 <FormattedMessage id="build.images" />{" "}
                 <span className="text-destructive" aria-hidden="true">
@@ -835,14 +840,14 @@ export const BuildForm = () => {
                 </span>
               </label>
               <FilePicker
-                id="build-images"
+                id={`${fieldId}-images`}
                 accept="image/*"
                 multiple
                 ctaText={intl.formatMessage({ id: "build.imagePicker.cta" })}
                 helperText={intl.formatMessage({
                   id: "build.imagePicker.helper",
                 })}
-                aria-labelledby="build-images-label"
+                aria-labelledby={`${fieldId}-images-label`}
                 aria-required="true"
                 disabled={isSubmitting}
                 onFilesChange={handleAddBuildFiles}
@@ -922,10 +927,10 @@ export const BuildForm = () => {
           {(field) => (
             <label
               className="inline-flex items-center gap-2 font-medium select-none"
-              htmlFor="build-cover"
+              htmlFor={`${fieldId}-cover`}
             >
               <input
-                id="build-cover"
+                id={`${fieldId}-cover`}
                 type="checkbox"
                 checked={field.state.value}
                 onChange={handleCoverChange}

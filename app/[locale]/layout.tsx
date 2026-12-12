@@ -30,7 +30,7 @@ const RootLayout = async ({ children }: LayoutProps<"/[locale]">) => {
             </p>
           </div>
         </noscript>
-        <LocaleProvider initialLocale={locale}>{children}</LocaleProvider>
+        <LocaleProvider locale={locale}>{children}</LocaleProvider>
       </body>
     </html>
   );

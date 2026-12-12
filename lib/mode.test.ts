@@ -1,16 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { parseMode } from "./mode";
+import { getModeHref, modeOfSegment } from "./mode";
 
-describe(parseMode, () => {
-  it("reads a known mode", () => {
-    expect(parseMode("extract")).toBe("extract");
-    expect(parseMode("build")).toBe("build");
+describe(modeOfSegment, () => {
+  it("reads the extract page from its segment and the build page otherwise", () => {
+    expect([modeOfSegment("extract"), modeOfSegment(null)]).toStrictEqual([
+      "extract",
+      "build",
+    ]);
   });
+});
 
-  it("falls back to build for a missing, unknown, or repeated value", () => {
-    expect(parseMode(undefined)).toBe("build");
-    expect(parseMode("invalid")).toBe("build");
-    expect(parseMode(["extract", "build"])).toBe("build");
+describe(getModeHref, () => {
+  it("names the extract mode and leaves the default out, keeping the other parameters", () => {
+    const query = new URLSearchParams("lang=ja&mode=extract");
+
+    expect([
+      getModeHref(query, "build"),
+      getModeHref(new URLSearchParams("lang=ja"), "extract"),
+      getModeHref(null, "extract"),
+    ]).toStrictEqual(["?lang=ja", "?lang=ja&mode=extract", "?mode=extract"]);
   });
 });

@@ -10,7 +10,6 @@ import {
   matchLocale,
   migrateStoredLocale,
   persistLocale,
-  replaceLocaleQueryParam,
   resolveEpubLanguage,
 } from "./i18n";
 
@@ -79,14 +78,6 @@ describe("locale helpers", () => {
     });
 
     expect(migrateStoredLocale()).toBeNull();
-  }, 1000);
-
-  it("sets ?lang= while keeping the other parameters", () => {
-    window.history.replaceState(null, "", "/?mode=extract");
-
-    replaceLocaleQueryParam("en");
-
-    expect(window.location.search).toBe("?mode=extract&lang=en");
   }, 1000);
 });
 

@@ -11,14 +11,19 @@ import (
 	"nextjs.org/go/proxy"
 )
 
-// These names are shared with lib/i18n.ts.
+// These names are shared with lib/i18n.ts and lib/mode.ts.
 const (
 	localeQueryParam = "lang"
 	localeCookieName = "epub-web-locale"
+	modeQueryParam   = "mode"
+	extractMode      = "extract"
 )
 
-// localeCookieMaxAge keeps an explicit choice for a year, as lib/i18n.ts does
-// when the visitor picks a language in the page.
+// rewrittenHeader marks a request Proxy has rewritten. Next.js can call Proxy
+// again with the rewritten path (vercel/next.js#102491), which must go on.
+const rewrittenHeader = "X-Epub-Web-Rewritten"
+
+// localeCookieMaxAge keeps an explicit choice for a year.
 const localeCookieMaxAge = 365 * 24 * 60 * 60
 
 // Config skips the Route Handlers, the health checks, and the static assets,
@@ -29,15 +34,19 @@ var Config = proxy.Config{
 	},
 }
 
-// Proxy serves every page from app/[locale] in the negotiated language,
-// keeping the URL: / renders /ja, and /about would render /ja/about. It
-// remembers a ?lang= choice in a cookie. A path that already starts with an
-// interface language goes on unchanged, which also covers the rewritten path
-// Next.js calls Proxy with again.
+// Proxy serves each public URL from app/[locale] in the negotiated language,
+// keeping the URL: /?mode=extract renders /ja/extract, and /about would render
+// /ja/about. It remembers a ?lang= choice in a cookie, and redirects a request
+// for an internal path, such as /ja/extract, to its public URL.
 func Proxy(w http.ResponseWriter, r *http.Request) {
-	first, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	if slices.Contains(interfaceLanguages, first) {
+	if r.Header.Get(rewrittenHeader) != "" {
 		proxy.Next(w)
+
+		return
+	}
+
+	if public, ok := publicURL(r.URL); ok {
+		http.Redirect(w, r, public, http.StatusPermanentRedirect)
 
 		return
 	}
@@ -53,9 +62,45 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	destination := "/" + lang
-	if r.URL.Path != "/" {
-		destination += r.URL.Path
+	headers := r.Header.Clone()
+	headers.Set("Host", r.Host)
+	headers.Set(rewrittenHeader, "1")
+	destination := url.URL{Path: internalPath(lang, r.URL), RawQuery: r.URL.RawQuery}
+	proxy.Rewrite(w, destination.String(), proxy.WithRequestHeaders(headers))
+}
+
+// internalPath is the app/[locale] path that renders a public URL in lang.
+func internalPath(lang string, u *url.URL) string {
+	if u.Path != "/" {
+		return "/" + lang + u.Path
 	}
-	proxy.Rewrite(w, (&url.URL{Path: destination, RawQuery: r.URL.RawQuery}).String())
+	if u.Query().Get(modeQueryParam) == extractMode {
+		return "/" + lang + "/" + extractMode
+	}
+
+	return "/" + lang
+}
+
+// publicURL maps an internal path back to the public URL that renders it,
+// reporting false for a path that is already public.
+func publicURL(u *url.URL) (string, bool) {
+	rest := u.Path
+	query := u.Query()
+	first, after, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
+	isInternal := false
+	if slices.Contains(interfaceLanguages, first) {
+		query.Set(localeQueryParam, first)
+		rest = "/" + after
+		isInternal = true
+	}
+	if rest == "/"+extractMode {
+		query.Set(modeQueryParam, extractMode)
+		rest = "/"
+		isInternal = true
+	}
+	if !isInternal {
+		return "", false
+	}
+
+	return (&url.URL{Path: rest, RawQuery: query.Encode()}).String(), true
 }

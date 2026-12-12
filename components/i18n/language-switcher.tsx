@@ -1,30 +1,21 @@
 "use client";
 
 import { Languages } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useId, useRef } from "react";
 import { useIntl } from "react-intl";
 
-import { interfaceLocales, localeQueryParam, persistLocale } from "#lib/i18n";
+import { interfaceLocales, localeQueryParam } from "#lib/i18n";
 import type { Locale } from "#lib/i18n";
+import { getQueryHref } from "#lib/utils";
 
-import { useLocale, useSetLocale } from "./locale-provider";
+import { useLocale } from "./locale-provider";
 
 // Each entry names its language in that language, so it stays recognisable
 // whichever locale is active.
 const getEndonym = (locale: Locale): string =>
   new Intl.DisplayNames([locale], { type: "language" }).of(locale) ?? locale;
-
-// The link stays on the current path and keeps the other parameters, such as
-// the mode.
-const getLocaleHref = (
-  query: URLSearchParams | null,
-  locale: Locale
-): string => {
-  const params = new URLSearchParams(query ?? undefined);
-  params.set(localeQueryParam, locale);
-  return `?${params}`;
-};
 
 interface LanguageMenuProps {
   /** The request's query, or null in the prerendered shell. */
@@ -34,19 +25,12 @@ interface LanguageMenuProps {
 const LanguageMenu = ({ query }: LanguageMenuProps) => {
   const intl = useIntl();
   const locale = useLocale();
-  const setLocale = useSetLocale();
   const menuId = useId();
   const menuRef = useRef<HTMLUListElement>(null);
   const label = intl.formatMessage({ id: "app.languageSwitcher.label" });
 
-  const handleSelect = (
-    event: React.MouseEvent<HTMLAnchorElement>,
-    option: Locale
-  ) => {
-    // The link works on its own; with JavaScript the switch happens in place.
-    event.preventDefault();
-    persistLocale(option);
-    setLocale(option);
+  // proxy.go remembers the language the link names.
+  const handleSelect = () => {
     menuRef.current?.hidePopover();
   };
 
@@ -78,16 +62,18 @@ const LanguageMenu = ({ query }: LanguageMenuProps) => {
       >
         {locales.map((option) => (
           <li key={option}>
-            <a
+            <Link
               aria-current={option === locale ? "true" : undefined}
               className="block rounded-control px-3 py-2 text-sm text-foreground no-underline transition-colors duration-state ease-state hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=true]:font-medium aria-[current=true]:text-primary"
-              href={getLocaleHref(query, option)}
+              href={getQueryHref(query, localeQueryParam, option)}
               hrefLang={option}
               lang={option}
-              onClick={(event) => handleSelect(event, option)}
+              onClick={handleSelect}
+              replace
+              scroll={false}
             >
               {getEndonym(option)}
-            </a>
+            </Link>
           </li>
         ))}
       </ul>

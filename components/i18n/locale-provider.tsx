@@ -1,66 +1,39 @@
 "use client";
 
-import { createContext, use, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { RawIntlProvider, useIntl } from "react-intl";
 
 import {
-  applyDocumentLocale,
   defaultLocale,
   getAppIntl,
   matchLocale,
   migrateStoredLocale,
-  replaceLocaleQueryParam,
 } from "#lib/i18n";
 import type { Locale } from "#lib/i18n";
 
-const SetLocaleContext = createContext<((locale: Locale) => void) | null>(null);
-
 interface LocaleProviderProps {
   children: ReactNode;
-  /** The language `proxy.go` negotiated, which the server rendered. */
-  initialLocale: Locale;
+  /** The language of the app/[locale] segment the page renders. */
+  locale: Locale;
 }
 
-export const LocaleProvider = ({
-  children,
-  initialLocale,
-}: LocaleProviderProps) => {
-  const [locale, setLocale] = useState(initialLocale);
-  const intl = getAppIntl(locale);
+export const LocaleProvider = ({ children, locale }: LocaleProviderProps) => {
+  const router = useRouter();
 
-  // A choice found in localStorage moves into the cookie, and the page
-  // follows it.
+  // A choice found in localStorage moves into the cookie, and the page is
+  // fetched again, which proxy.go then renders in it.
   useEffect(() => {
-    const stored = migrateStoredLocale();
-    if (stored !== null) {
-      setLocale(stored);
+    if (migrateStoredLocale() !== null) {
+      router.refresh();
     }
-  }, []);
-
-  useEffect(() => {
-    applyDocumentLocale(intl);
-  }, [intl]);
+  }, [router]);
 
   return (
-    <SetLocaleContext value={setLocale}>
-      <RawIntlProvider value={intl}>{children}</RawIntlProvider>
-    </SetLocaleContext>
+    <RawIntlProvider value={getAppIntl(locale)}>{children}</RawIntlProvider>
   );
 };
 
 export const useLocale = (): Locale =>
   matchLocale(useIntl().locale) ?? defaultLocale;
-
-/** Returns a function that switches the interface locale in place and shows it in `?lang=`. */
-export const useSetLocale = (): ((locale: Locale) => void) => {
-  const setLocale = use(SetLocaleContext);
-  if (!setLocale) {
-    throw new Error("useSetLocale must be used within a LocaleProvider.");
-  }
-
-  return (locale) => {
-    replaceLocaleQueryParam(locale);
-    setLocale(locale);
-  };
-};

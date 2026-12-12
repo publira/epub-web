@@ -1,14 +1,20 @@
-import * as z from "zod";
+import { getQueryHref } from "./utils";
 
 /** The page's two panels, named by `?mode=`. */
-export const modeSchema = z.enum(["build", "extract"]);
+export const modes = ["build", "extract"] as const;
 
-export type Mode = z.infer<typeof modeSchema>;
+export type Mode = (typeof modes)[number];
 
-export const defaultMode: Mode = "build";
+const modeQueryParam = "mode";
 
-/** Reads `?mode=`, falling back to the default for a missing or unknown value. */
-export const parseMode = (value: unknown): Mode => {
-  const result = modeSchema.safeParse(value);
-  return result.success ? result.data : defaultMode;
-};
+/**
+ * The mode of the page under app/[locale]/(editor), from its child segment:
+ * proxy.go routes `?mode=extract` to `extract` and every other value to the
+ * page itself.
+ */
+export const modeOfSegment = (segment: string | null): Mode =>
+  segment === "extract" ? "extract" : "build";
+
+/** A link to the page in `mode`, which leaves `?mode=` out for the default. */
+export const getModeHref = (query: URLSearchParams | null, mode: Mode) =>
+  getQueryHref(query, modeQueryParam, mode === "build" ? null : mode);
