@@ -13,12 +13,8 @@ import {
 } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
-import {
-  formatMiBFromBytes,
-  formatSecondsFromMs,
-  formatSizeLabel,
-} from "#lib/format";
-import { useAppConfig, useDrop, useImageDimensions } from "#lib/hooks";
+import { formatSizeLabel } from "#lib/format";
+import { useAppConfigPromise, useDrop, useImageDimensions } from "#lib/hooks";
 import { localized } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import type { ExtractedImage, ExtractResult } from "#lib/mutations";
@@ -31,16 +27,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { FilePicker } from "../ui/file-picker";
-import { Skeleton } from "../ui/skeleton";
 import { ExtractedImagesGallery } from "./extracted-images-gallery";
-
-/** Stands in for the form until the limits of the running server arrive. */
-export const ExtractFormSkeleton = () => (
-  <Card className="min-w-0 p-fluid-sm">
-    <Skeleton className="mb-4 h-28" />
-    <Skeleton className="h-10" />
-  </Card>
-);
 
 export const ExtractForm = () => {
   const fieldId = useId();
@@ -67,10 +54,10 @@ export const ExtractForm = () => {
     null
   );
 
-  const config = useAppConfig();
+  const config = useAppConfigPromise();
 
   const getExtractClientValidationError = useCallback(
-    (file: File | null): LocalizedText | null => {
+    async (file: File | null): Promise<LocalizedText | null> => {
       if (!file) {
         return localized("extract.error.selectEpub");
       }
@@ -81,18 +68,19 @@ export const ExtractForm = () => {
         return localized("error.missingEpubFile");
       }
 
-      if (config.maxUploadMB > 0) {
-        const maxUploadBytes = config.maxUploadMB * 1024 * 1024;
+      const { maxUploadMB } = await config;
+      if (maxUploadMB > 0) {
+        const maxUploadBytes = maxUploadMB * 1024 * 1024;
         if (file.size > maxUploadBytes) {
           return localized("error.requestTooLarge", {
-            size: config.maxUploadMB,
+            size: maxUploadMB,
           });
         }
       }
 
       return null;
     },
-    [config.maxUploadMB]
+    [config]
   );
 
   const setClientValidationError = useCallback(
@@ -118,17 +106,18 @@ export const ExtractForm = () => {
 
   const mutation = useMutation({
     mutationFn: extractMutationFn,
-    onError: (caughtError) => {
+    onError: async (caughtError) => {
       clearClientValidationBlock();
+      const limits = await config;
       setError(() =>
         getApiErrorMessage(caughtError, {
           defaultMessageId: "error.extractFailed",
-          maxAssetBytes: config.maxAssetBytes,
-          maxImageLongEdge: config.maxImageLongEdge,
-          maxImagePixels: config.maxImagePixels,
-          maxPages: config.maxPages,
-          maxUploadMB: config.maxUploadMB,
-          requestTimeoutMs: config.requestTimeoutMs,
+          maxAssetBytes: limits.maxAssetBytes,
+          maxImageLongEdge: limits.maxImageLongEdge,
+          maxImagePixels: limits.maxImagePixels,
+          maxPages: limits.maxPages,
+          maxUploadMB: limits.maxUploadMB,
+          requestTimeoutMs: limits.requestTimeoutMs,
         })
       );
       setSuccess(null);
@@ -151,7 +140,7 @@ export const ExtractForm = () => {
       extractFile: null as File | null,
     },
     onSubmit: async ({ value }) => {
-      const validationError = getExtractClientValidationError(
+      const validationError = await getExtractClientValidationError(
         value.extractFile
       );
       if (validationError) {
@@ -201,10 +190,10 @@ export const ExtractForm = () => {
   );
 
   const handleExtractFileChange = useCallback(
-    (file: File | null) => {
+    async (file: File | null) => {
       form.setFieldValue("extractFile", file);
 
-      const validationError = getExtractClientValidationError(file);
+      const validationError = await getExtractClientValidationError(file);
       if (validationError) {
         setClientValidationError(validationError);
         return;
@@ -229,7 +218,7 @@ export const ExtractForm = () => {
   );
 
   const handleCardDropFiles = useCallback(
-    (droppedFiles: readonly File[]) => {
+    async (droppedFiles: readonly File[]) => {
       const droppedEpub = droppedFiles.find((file) =>
         /\.epub$/iu.test(file.name)
       );
@@ -238,7 +227,8 @@ export const ExtractForm = () => {
         return;
       }
 
-      const validationError = getExtractClientValidationError(droppedEpub);
+      const validationError =
+        await getExtractClientValidationError(droppedEpub);
       if (validationError) {
         setClientValidationError(validationError);
         return;
@@ -276,12 +266,16 @@ export const ExtractForm = () => {
     [extractedImages, intl]
   );
 
-  const revalidateIfBlocked = useEffectEvent(() => {
+  const revalidateIfBlocked = useEffectEvent(async (signal: AbortSignal) => {
     if (!isClientValidationBlocked) {
       return;
     }
 
-    const validationError = getExtractClientValidationError(extractFile);
+    const validationError = await getExtractClientValidationError(extractFile);
+    if (signal.aborted) {
+      return;
+    }
+
     if (validationError) {
       setError(() => validationError);
       return;
@@ -292,7 +286,11 @@ export const ExtractForm = () => {
   });
 
   useEffect(() => {
-    revalidateIfBlocked();
+    const controller = new AbortController();
+    void revalidateIfBlocked(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [extractFile]);
   const dimensionTargets = useMemo(
     () =>
@@ -318,43 +316,6 @@ export const ExtractForm = () => {
     }
   }, [extractResult]);
 
-  const limitItems: string[] = [];
-  if (config.maxUploadMB > 0) {
-    limitItems.push(
-      intl.formatMessage(
-        { id: "limits.requestSize" },
-        { size: config.maxUploadMB }
-      )
-    );
-  }
-  if (config.maxAssetBytes > 0) {
-    limitItems.push(
-      intl.formatMessage(
-        { id: "limits.extractAssetSize" },
-        { size: formatMiBFromBytes(intl, config.maxAssetBytes) }
-      )
-    );
-  }
-  if (config.maxImagePixels > 0) {
-    limitItems.push(
-      intl.formatMessage(
-        { id: "limits.extractImagePixels" },
-        { max: config.maxImagePixels }
-      )
-    );
-  }
-  if (config.requestTimeoutMs > 0) {
-    limitItems.push(
-      intl.formatMessage(
-        { id: "limits.timeout" },
-        {
-          label: formatSecondsFromMs(intl, config.requestTimeoutMs),
-          seconds: config.requestTimeoutMs / 1000,
-        }
-      )
-    );
-  }
-
   return (
     <Card className="relative min-w-0 space-y-2 p-fluid-sm" {...dragProps}>
       {isFormDragOver && (
@@ -364,8 +325,8 @@ export const ExtractForm = () => {
       )}
 
       <LimitNotes
+        kinds={["requestSize", "assetSize", "imagePixels", "timeout"]}
         title={intl.formatMessage({ id: "extract.limits.title" })}
-        items={limitItems}
       />
 
       <form className="grid gap-4" onSubmit={handleSubmit}>

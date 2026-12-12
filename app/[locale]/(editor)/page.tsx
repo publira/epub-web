@@ -1,10 +1,7 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
-import { Suspense } from "react";
 
-import { BuildForm, BuildFormSkeleton } from "#components/build/build-form";
-import { ConfigProvider } from "#components/config-provider";
-import { getAppConfig } from "#lib/config";
+import { BuildForm } from "#components/build/build-form";
+import { RequestTime } from "#components/request-time";
 import { getEditorMetadata } from "#lib/locale";
 
 export const generateMetadata = ({
@@ -12,14 +9,12 @@ export const generateMetadata = ({
 }: PageProps<"/[locale]">): Promise<Metadata> =>
   getEditorMetadata(searchParams);
 
-// The limits come from the environment of the running server, so they stream
-// in after the prerendered shell.
+// The metadata reads ?lang= for the canonical URL.
 const BuildPage = () => (
-  <Suspense fallback={<BuildFormSkeleton />}>
-    <ConfigProvider config={connection().then(() => getAppConfig())}>
-      <BuildForm />
-    </ConfigProvider>
-  </Suspense>
+  <>
+    <BuildForm />
+    <RequestTime />
+  </>
 );
 
 export default BuildPage;

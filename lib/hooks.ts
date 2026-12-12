@@ -11,17 +11,26 @@ import type { AppConfig } from "./config";
 
 export type { AppConfig } from "./config";
 
-/** The limits the server read from its environment for this page. */
-export const AppConfigContext = createContext<AppConfig | null>(null);
+/**
+ * The limits the server reads from its environment for each request, which
+ * arrive after the prerendered page.
+ */
+export const AppConfigContext = createContext<Promise<AppConfig> | null>(null);
 
-export const useAppConfig = (): AppConfig => {
+/** The limits for event handlers and callbacks, which await them. */
+export const useAppConfigPromise = (): Promise<AppConfig> => {
   const config = use(AppConfigContext);
   if (!config) {
-    throw new Error("useAppConfig must be used within an AppConfigContext.");
+    throw new Error(
+      "useAppConfigPromise must be used within an AppConfigContext."
+    );
   }
 
   return config;
 };
+
+/** The limits for rendering, which suspends until they arrive. */
+export const useAppConfig = (): AppConfig => use(useAppConfigPromise());
 
 let scrollLockCount = 0;
 

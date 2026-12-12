@@ -1,13 +1,7 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
-import { Suspense } from "react";
 
-import { ConfigProvider } from "#components/config-provider";
-import {
-  ExtractForm,
-  ExtractFormSkeleton,
-} from "#components/extract/extract-form";
-import { getAppConfig } from "#lib/config";
+import { ExtractForm } from "#components/extract/extract-form";
+import { RequestTime } from "#components/request-time";
 import { getEditorMetadata } from "#lib/locale";
 
 export const generateMetadata = ({
@@ -15,14 +9,12 @@ export const generateMetadata = ({
 }: PageProps<"/[locale]/extract">): Promise<Metadata> =>
   getEditorMetadata(searchParams);
 
-// The limits come from the environment of the running server, so they stream
-// in after the prerendered shell.
+// The metadata reads ?lang= for the canonical URL.
 const ExtractPage = () => (
-  <Suspense fallback={<ExtractFormSkeleton />}>
-    <ConfigProvider config={connection().then(() => getAppConfig())}>
-      <ExtractForm />
-    </ConfigProvider>
-  </Suspense>
+  <>
+    <ExtractForm />
+    <RequestTime />
+  </>
 );
 
 export default ExtractPage;

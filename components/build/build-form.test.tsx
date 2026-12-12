@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -41,12 +42,12 @@ const config: AppConfig = {
 // the form again under the same editor state.
 const buildFormTree = (
   locale: Locale,
-  supportedLanguages: string[],
+  limits: Promise<AppConfig>,
   drafts: Drafts
 ) => (
   <QueryClientProvider client={queryClient}>
     <EditorStateProvider drafts={drafts}>
-      <AppConfigContext value={{ ...config, supportedLanguages }}>
+      <AppConfigContext value={limits}>
         <LocaleProvider locale={locale}>
           <BuildForm key={locale} />
         </LocaleProvider>
@@ -57,21 +58,31 @@ const buildFormTree = (
 
 const queryClient = new QueryClient();
 
-const renderBuildForm = (
+const getLanguageSelect = () =>
+  screen.getByRole("combobox", {
+    name: /^(?:Language|言語)$/u,
+  }) as HTMLSelectElement;
+
+const renderBuildForm = async (
   initialLocale: Locale,
   supportedLanguages = config.supportedLanguages
 ) => {
   const drafts = createDrafts();
-  const { rerender } = render(
-    buildFormTree(initialLocale, supportedLanguages, drafts)
-  );
+  const limits = Promise.resolve({ ...config, supportedLanguages });
+  // The limits arrive inside act, so the parts waiting for them render.
+  const { rerender } = await act(async () => {
+    const result = render(buildFormTree(initialLocale, limits, drafts));
+    await limits;
+    return result;
+  });
 
-  return (locale: Locale) =>
-    rerender(buildFormTree(locale, supportedLanguages, drafts));
+  return async (locale: Locale) => {
+    await act(async () => {
+      rerender(buildFormTree(locale, limits, drafts));
+      await limits;
+    });
+  };
 };
-
-const getLanguageSelect = () =>
-  screen.getByRole("combobox", { name: /^(?:Language|言語)$/u }) as HTMLSelectElement;
 
 const getEpubLanguage = () => getLanguageSelect().value;
 
@@ -83,8 +94,8 @@ describe("build form EPUB language", () => {
     document.cookie = `${localeCookieName}=; Path=/; Max-Age=0`;
   });
 
-  it("defaults to the interface language and follows a later switch", () => {
-    const switchLocale = renderBuildForm("en");
+  it("defaults to the interface language and follows a later switch", async () => {
+    const switchLocale = await renderBuildForm("en");
 
     expect(getEpubLanguage()).toBe("en");
     expect(
@@ -94,7 +105,7 @@ describe("build form EPUB language", () => {
       )
     ).toBeTruthy();
 
-    switchLocale("ja");
+    await switchLocale("ja");
 
     expect(getEpubLanguage()).toBe("ja");
     expect(
@@ -105,31 +116,46 @@ describe("build form EPUB language", () => {
     ).toBeTruthy();
   });
 
-  it("defaults to the first supported language when the interface language is not offered", () => {
-    renderBuildForm("en", ["ja", "fr"]);
+  it("defaults to the first supported language when the interface language is not offered", async () => {
+    await renderBuildForm("en", ["ja", "fr"]);
 
     expect(getEpubLanguage()).toBe("ja");
   });
 
-  it("keeps a language the user picked when the interface language changes", () => {
-    const switchLocale = renderBuildForm("en");
+  it("keeps a language the user picked when the interface language changes", async () => {
+    const switchLocale = await renderBuildForm("en");
 
     fireEvent.change(getLanguageSelect(), {
       target: { value: "ja" },
     });
-    switchLocale("ja");
-    switchLocale("en");
+    await switchLocale("ja");
+    await switchLocale("en");
 
     expect(getEpubLanguage()).toBe("ja");
   });
 
-  it("keeps the title entered before a language switch", () => {
-    const switchLocale = renderBuildForm("en");
+  it("shows the form before the limits arrive", () => {
+    render(
+      buildFormTree(
+        "en",
+        // oxlint-disable-next-line promise/avoid-new -- A promise that never settles stands for limits still on the way.
+        new Promise<AppConfig>(() => {}),
+        createDrafts()
+      )
+    );
+
+    expect(screen.getByRole("textbox", { name: /^Title/u })).toBeTruthy();
+    expect(getLanguageSelect().disabled).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Generate and download EPUB" })).toBeTruthy();
+  });
+
+  it("keeps the title entered before a language switch", async () => {
+    const switchLocale = await renderBuildForm("en");
 
     fireEvent.change(screen.getByRole("textbox", { name: /^Title/u }), {
       target: { value: "Draft" },
     });
-    switchLocale("ja");
+    await switchLocale("ja");
 
     expect(
       (screen.getByRole("textbox", { name: /^タイトル/u }) as HTMLInputElement)

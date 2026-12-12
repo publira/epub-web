@@ -44,7 +44,7 @@ Image work is bounded by `EPUB_WEB_WORKERS` and checked against the limits befor
 
 ### React
 
-Cache Components is on: each language and mode is prerendered, and request-time data (the environment, `searchParams`) is read inside `<Suspense>` with a skeleton, so the shell stays static. Switching the language or the mode is a `<Link replace>` navigation, and the forms keep their state in `components/editor/editor-state.tsx`, since Next.js mounts them again under another `[locale]` or shows a page it kept hidden.
+Cache Components is on: each language and mode is prerendered with its layout and forms. The limits from the environment reach the client as a promise: only what shows them waits inside `<Suspense>` with a skeleton, and event handlers await it, so keep request-time reads out of the shell. Switching the language or the mode is a `<Link replace>` navigation, and the forms keep their state in `components/editor/editor-state.tsx`, since Next.js mounts them again under another `[locale]` or shows a page it kept hidden.
 
 The React Compiler is enabled, so do not hand-write `useMemo`, `useCallback`, or `memo` for performance. Server code formats messages with `react-intl/server`, since the main `react-intl` entry is client-only.
 
