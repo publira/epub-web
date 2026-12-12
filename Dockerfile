@@ -1,15 +1,14 @@
 FROM --platform=$BUILDPLATFORM node:26.14.0-alpine3.23@sha256:b8c56f4bf34a261b6f580d6b0bc56cee3bd0271208a8457935d47d5778b411cc AS frontend-builder
 
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-
 WORKDIR /app
-
-RUN corepack enable
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY frontend/package.json ./frontend/
 COPY locales/package.json ./locales/
-RUN pnpm install --frozen-lockfile --filter @publira/epub-web
+# Node.js 26 ships without corepack, so install the pnpm that packageManager
+# names.
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
+  && pnpm install --frozen-lockfile --filter @publira/epub-web
 
 COPY locales/ ./locales/
 COPY frontend/ ./frontend/
