@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AppConfig } from "#lib/config";
@@ -27,6 +33,22 @@ const limits = Promise.resolve<AppConfig>({
   requestTimeoutMs: 0,
   supportedLanguages: ["ja", "en"],
 });
+
+const extractFormTree = (
+  locale: "en" | "ja",
+  config: Promise<AppConfig>,
+  drafts: ReturnType<typeof createDrafts>
+) => (
+  <QueryClientProvider client={new QueryClient()}>
+    <EditorStateProvider drafts={drafts}>
+      <AppConfigContext value={config}>
+        <LocaleProvider locale={locale}>
+          <ExtractForm key={locale} />
+        </LocaleProvider>
+      </AppConfigContext>
+    </EditorStateProvider>
+  </QueryClientProvider>
+);
 
 describe("extract form", () => {
   afterEach(() => {
@@ -60,5 +82,31 @@ describe("extract form", () => {
 
     expect(screen.getByText("Selected: None")).toBeTruthy();
     expect(drafts.get("extract.values")).toStrictEqual({ extractFile: null });
+  });
+
+  it("keeps an EPUB dropped before the limits arrive across a language switch", async () => {
+    // Each language's page reads the limits anew, and the first page's may
+    // arrive after the switch.
+    const pending = Promise.withResolvers<AppConfig>();
+    const drafts = createDrafts();
+    const { rerender } = render(extractFormTree("en", pending.promise, drafts));
+
+    fireEvent.drop(screen.getByText("Selected: None"), {
+      dataTransfer: {
+        files: [
+          new File(["epub"], "book.epub", { type: "application/epub+zip" }),
+        ],
+      },
+    });
+    await act(async () => {
+      rerender(extractFormTree("ja", limits, drafts));
+      await limits;
+    });
+    await act(async () => {
+      pending.resolve(await limits);
+      await pending.promise;
+    });
+
+    expect(screen.getByText(/book\.epub/u)).toBeTruthy();
   });
 });

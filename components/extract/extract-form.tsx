@@ -176,7 +176,7 @@ export const ExtractForm = () => {
   });
 
   // Restores the draft first, so a reset that waited for this page is saved.
-  useFormDraft("extract.values", form);
+  const draft = useFormDraft("extract.values", form);
 
   useEffect(() => {
     if (!shouldResetForm) {
@@ -252,11 +252,12 @@ export const ExtractForm = () => {
       setSuccess(null);
       setExtractedImages([]);
       setExtractResult(null);
-      form.setFieldValue("extractFile", droppedEpub);
+      // A language switch may come while the limits are on the way.
+      draft.write({ ...draft.read(), extractFile: droppedEpub });
     },
     [
       clearClientValidationBlock,
-      form,
+      draft,
       getExtractClientValidationError,
       setClientValidationError,
       setError,

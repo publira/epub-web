@@ -330,7 +330,7 @@ export const BuildForm = () => {
   });
 
   // Restores the draft first, so a reset that waited for this page is saved.
-  useFormDraft("build.values", form);
+  const draft = useFormDraft("build.values", form);
 
   useEffect(() => {
     if (!shouldResetForm) {
@@ -471,10 +471,12 @@ export const BuildForm = () => {
         return;
       }
 
-      // Another batch may land while the limits are on the way.
+      // Another batch, or a language switch, may come while the limits are on
+      // the way, so the batch joins the draft as it is then.
       const { maxPages } = await config;
+      const values = draft.read();
       const nextFiles = [
-        ...form.state.values.buildFiles,
+        ...values.buildFiles,
         ...imageFiles.toSorted(compareFilesByName),
       ];
       if (maxPages > 0 && nextFiles.length > maxPages) {
@@ -487,12 +489,12 @@ export const BuildForm = () => {
       clearClientValidationBlock();
       setError(null);
       setSuccess(null);
-      form.setFieldValue("buildFiles", nextFiles);
+      draft.write({ ...values, buildFiles: nextFiles });
     },
     [
       clearClientValidationBlock,
       config,
-      form,
+      draft,
       isSubmitting,
       setClientValidationError,
       setError,
@@ -516,10 +518,12 @@ export const BuildForm = () => {
         return;
       }
 
-      // Another batch may land while the limits are on the way.
+      // Another batch, or a language switch, may come while the limits are on
+      // the way, so the batch joins the draft as it is then.
       const { maxPages } = await config;
+      const values = draft.read();
       const nextFiles = [
-        ...form.state.values.buildFiles,
+        ...values.buildFiles,
         ...droppedImages.toSorted(compareFilesByName),
       ];
       if (maxPages > 0 && nextFiles.length > maxPages) {
@@ -532,12 +536,12 @@ export const BuildForm = () => {
       clearClientValidationBlock();
       setError(null);
       setSuccess(null);
-      form.setFieldValue("buildFiles", nextFiles);
+      draft.write({ ...values, buildFiles: nextFiles });
     },
     [
       clearClientValidationBlock,
       config,
-      form,
+      draft,
       isSubmitting,
       setClientValidationError,
       setError,

@@ -175,6 +175,36 @@ describe("build form EPUB language", () => {
     expect(screen.getByText("Selected: 2 files")).toBeTruthy();
   });
 
+  it("keeps images added before the limits arrive across a language switch", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    // Each language's page reads the limits anew, and the first page's may
+    // arrive after the switch.
+    const limits = Promise.withResolvers<AppConfig>();
+    const nextLimits = Promise.resolve(config);
+    const drafts = createDrafts();
+    const { rerender } = render(buildFormTree("en", limits.promise, drafts));
+
+    fireEvent.change(
+      document.querySelector(
+        "input[type=file][accept^=image]"
+      ) as HTMLInputElement,
+      {
+        target: { files: [new File(["1"], "1.png", { type: "image/png" })] },
+      }
+    );
+    await act(async () => {
+      rerender(buildFormTree("ja", nextLimits, drafts));
+      await nextLimits;
+    });
+    await act(async () => {
+      limits.resolve(config);
+      await limits.promise;
+    });
+
+    expect(screen.getByText(/^選択中/u).textContent).toBe("選択中: 1 ファイル");
+  });
+
   it("stays busy across a language switch while its request runs", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue();

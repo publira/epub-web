@@ -100,11 +100,23 @@ interface DraftForm<T> {
   store: { subscribe: (listener: () => void) => { unsubscribe: () => void } };
 }
 
+/** The values of a form, wherever it is shown. */
+export interface FormDraft<T> {
+  read: () => T;
+  /** Writes values that the form shown at the time takes on. */
+  write: (values: T) => void;
+}
+
 /**
- * Keeps a TanStack form's values in the drafts while it is shown, and takes
- * them back whenever it is shown again.
+ * Keeps a TanStack form's values in the drafts while it is shown, takes them
+ * back whenever it is shown again, and follows values written to the drafts
+ * meanwhile, such as those a handler of an earlier instance writes after a
+ * language switch.
  */
-export const useFormDraft = <T,>(key: string, form: DraftForm<T>) => {
+export const useFormDraft = <T,>(
+  key: string,
+  form: DraftForm<T>
+): FormDraft<T> => {
   const drafts = useDrafts();
 
   useEffect(() => {
@@ -114,8 +126,24 @@ export const useFormDraft = <T,>(key: string, form: DraftForm<T>) => {
     const subscription = form.store.subscribe(() => {
       drafts.set(key, form.state.values);
     });
-    return () => subscription.unsubscribe();
+    // The form's own values come back as the same object and are skipped.
+    const unsubscribe = drafts.subscribe(() => {
+      if (drafts.has(key) && drafts.get(key) !== form.state.values) {
+        form.reset(drafts.get(key) as T, { keepDefaultValues: true });
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+      unsubscribe();
+    };
   }, [drafts, form, key]);
+
+  return {
+    read: () => (drafts.has(key) ? (drafts.get(key) as T) : form.state.values),
+    write: (values) => {
+      drafts.set(key, values);
+    },
+  };
 };
 
 /**
