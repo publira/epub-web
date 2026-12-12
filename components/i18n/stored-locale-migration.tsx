@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 import { migrateStoredLocale } from "#lib/i18n";
 
@@ -11,12 +11,16 @@ import { migrateStoredLocale } from "#lib/i18n";
  */
 export const StoredLocaleMigration = () => {
   const router = useRouter();
-
-  useEffect(() => {
+  const migrate = useEffectEvent(() => {
     if (migrateStoredLocale() !== null) {
       router.refresh();
     }
-  }, [router]);
+  });
+
+  // Once on mount: the router is read when it runs, not a reason to run again.
+  useEffect(() => {
+    migrate();
+  }, []);
 
   return null;
 };
