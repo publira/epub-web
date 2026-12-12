@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://chachamaru.publira.dev/schemas/regenerate/v1.json
+#
+# Renovate cannot update go.sum without node_modules, where go.mod resolves
+# nextjs.org/go from, so Chachamaru tidies its Go module updates.
+triggers:
+  - go.mod
+# Go switches to the toolchain go.mod asks for, verified by its checksum database.
+setup:
+  - sudo apt-get update -qq && sudo apt-get install -y -qq golang-go
+command: pnpm install --frozen-lockfile && go mod tidy
+timeout: 300
+paths:
+  - go.mod
+  - go.sum
