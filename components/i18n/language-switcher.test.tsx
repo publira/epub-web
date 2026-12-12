@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { localeCookieName } from "#lib/i18n";
+
 import { LanguageSwitcher } from "./language-switcher";
 import { LocaleProvider } from "./locale-provider";
 
@@ -35,9 +37,11 @@ describe("language switcher", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    // oxlint-disable-next-line unicorn/no-document-cookie -- jsdom has no Cookie Store API.
+    document.cookie = `${localeCookieName}=; Path=/; Max-Age=0`;
   });
 
-  it("offers each catalog's language as a link in a popover menu", () => {
+  it("offers each catalog's language as a link in a popover menu and remembers the one picked", () => {
     window.history.replaceState(null, "", "/?mode=extract");
 
     render(
@@ -64,5 +68,6 @@ describe("language switcher", () => {
     fireEvent.click(japanese);
 
     expect(hidePopover).toHaveBeenCalledOnce();
+    expect(document.cookie).toContain(`${localeCookieName}=ja`);
   });
 });
