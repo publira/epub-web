@@ -49,7 +49,10 @@ const switchLocale = (locale: Locale) => {
     screen.getByRole("button", { name: /^(?:Display language|表示言語)$/u })
   );
   fireEvent.click(
-    screen.getByRole("link", { hidden: true, name: locale === "ja" ? "日本語" : "English" })
+    screen.getByRole("link", {
+      hidden: true,
+      name: locale === "ja" ? "日本語" : "English",
+    })
   );
 };
 

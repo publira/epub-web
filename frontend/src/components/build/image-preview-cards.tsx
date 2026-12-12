@@ -25,21 +25,24 @@ export const ImagePreviewCard = ({ preview }: { preview: ImagePreview }) => {
   const intl = useIntl();
 
   return (
-  <div className="w-32 shrink-0">
-    <div className="mb-2 aspect-square flex cursor-grabbing items-center justify-center overflow-hidden rounded-control bg-muted shadow-floating ring-2 ring-ring">
-      <img
-        src={preview.url}
-        alt={preview.name}
-        className="h-full w-full object-cover"
-      />
+    <div className="w-32 shrink-0">
+      <div className="mb-2 flex aspect-square cursor-grabbing items-center justify-center overflow-hidden rounded-control bg-muted shadow-floating ring-2 ring-ring">
+        <img
+          src={preview.url}
+          alt={preview.name}
+          className="h-full w-full object-cover"
+        />
+      </div>
+      <p
+        className="truncate text-xs text-muted-foreground"
+        title={preview.name}
+      >
+        {preview.name}
+      </p>
+      <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
+        {formatLastModified(intl, preview.lastModified)}
+      </p>
     </div>
-    <p className="truncate text-xs text-muted-foreground" title={preview.name}>
-      {preview.name}
-    </p>
-    <p className="mt-1 m-0 text-[11px] text-muted-foreground/70">
-      {formatLastModified(intl, preview.lastModified)}
-    </p>
-  </div>
   );
 };
 
@@ -69,7 +72,7 @@ export const SortableImagePreviewCard = ({
       className="group w-32 shrink-0 snap-start"
     >
       <div
-        className="relative mb-2 aspect-square flex cursor-grab items-center justify-center overflow-hidden rounded-control bg-muted active:cursor-grabbing"
+        className="relative mb-2 flex aspect-square cursor-grab items-center justify-center overflow-hidden rounded-control bg-muted active:cursor-grabbing"
         style={{ opacity: isDragging ? 0.3 : 1 }}
         {...attributes}
         {...listeners}
@@ -88,7 +91,7 @@ export const SortableImagePreviewCard = ({
         <button
           type="button"
           data-index={preview.index}
-          className="absolute top-1.5 right-1.5 inline-flex size-7 cursor-pointer touch-none items-center justify-center rounded-control border border-border bg-card/90 text-foreground transition-colors duration-state ease-state hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+          className="absolute top-1.5 right-1.5 inline-flex size-7 cursor-pointer touch-none items-center justify-center rounded-control border border-border bg-card/90 text-foreground transition-colors duration-state ease-state hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
           onClick={onRemove}
           aria-label={intl.formatMessage(
@@ -105,7 +108,7 @@ export const SortableImagePreviewCard = ({
       >
         {preview.name}
       </p>
-      <p className="mt-1 m-0 text-[11px] text-muted-foreground/70">
+      <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
         {formatLastModified(intl, preview.lastModified)}
       </p>
     </div>

@@ -26,19 +26,20 @@ import {
   getFileImagePixels,
   validateSelectedBuildFiles,
 } from "#lib/build";
+import { getSpreadStartIndex } from "#lib/comic-viewer";
+import type { ComicViewerSpreadPosition } from "#lib/comic-viewer";
 import {
   formatLanguageName,
   formatMiBFromBytes,
   formatSecondsFromMs,
 } from "#lib/format";
-import { getSpreadStartIndex } from "#lib/comic-viewer";
-import type { ComicViewerSpreadPosition } from "#lib/comic-viewer";
 import { useAppConfig, useDrop } from "#lib/hooks";
 import { localized, resolveEpubLanguage } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import { compressImageFile } from "#lib/image";
 import { buildMutationFn, getApiErrorMessage } from "#lib/mutations";
 import { triggerDownload } from "#lib/utils";
+
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import { useLocale } from "../i18n/locale-provider";
 import { LimitNotes } from "../limit-notes";
@@ -672,12 +673,11 @@ export const BuildForm = () => {
   }
 
   return (
-    <Card
-      className="relative min-w-0 space-y-2 p-fluid-sm"
-      {...dragProps}
-    >
+    <Card className="relative min-w-0 space-y-2 p-fluid-sm" {...dragProps}>
       {isFormDragOver && (
-        <DropOverlay message={intl.formatMessage({ id: "build.dropOverlay" })} />
+        <DropOverlay
+          message={intl.formatMessage({ id: "build.dropOverlay" })}
+        />
       )}
 
       <LimitNotes
@@ -863,7 +863,7 @@ export const BuildForm = () => {
         {imagePreviews.length > 0 && (
           <div className="grid gap-3">
             <div className="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
-<Button
+              <Button
                 size="sm"
                 variant="ghost"
                 disabled={isSubmitting}
@@ -872,36 +872,36 @@ export const BuildForm = () => {
                 <FormattedMessage id="common.openInComicViewer" />
               </Button>
               <div className="flex flex-wrap items-center gap-2">
-<Button
-                size="sm"
-                variant="destructive"
-                disabled={isSubmitting}
-                onClick={handleRemoveAllImages}
-              >
-                <FormattedMessage id="build.removeAll" />
-              </Button>
-              <div className="h-4 w-px bg-border" />
-<Button
-                size="sm"
-                variant="outline"
-                disabled={isSubmitting}
-                onClick={handleSortByName}
-              >
-                <FormattedMessage id="build.sortByName" />
-              </Button>
-<Button
-                size="sm"
-                variant="outline"
-                disabled={isSubmitting}
-                onClick={handleSortByDate}
-              >
-                <FormattedMessage id="build.sortByDate" />
-              </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={isSubmitting}
+                  onClick={handleRemoveAllImages}
+                >
+                  <FormattedMessage id="build.removeAll" />
+                </Button>
+                <div className="h-4 w-px bg-border" />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isSubmitting}
+                  onClick={handleSortByName}
+                >
+                  <FormattedMessage id="build.sortByName" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isSubmitting}
+                  onClick={handleSortByDate}
+                >
+                  <FormattedMessage id="build.sortByDate" />
+                </Button>
               </div>
             </div>
             <p className="m-0 text-xs text-muted-foreground">
               <FormattedMessage id="build.dragHint" />
-              </p>
+            </p>
 
             <SortableImagePreviewList
               sensors={sensors}
