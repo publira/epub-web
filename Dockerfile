@@ -1,10 +1,13 @@
+# The pnpm that packageManager in package.json names.
+FROM --platform=$BUILDPLATFORM ghcr.io/pnpm/pnpm:12.28.0-alpine@sha256:ceebfda2c66b380934ae83c2be6a20a9e04df1cace9da4005178d65f60ddb36e AS pnpm
+
 FROM --platform=$BUILDPLATFORM node:26.14.0-alpine3.23@sha256:b8c56f4bf34a261b6f580d6b0bc56cee3bd0271208a8457935d47d5778b411cc AS frontend-builder
 
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# Node.js 26 ships without Corepack, so take pnpm from its official image.
+COPY --from=pnpm /opt/pnpm /opt/pnpm
+RUN for bin in pnpm pn pnpx pnx; do ln -s "/opt/pnpm/$bin" "/usr/local/bin/$bin"; done
 
 WORKDIR /app
-
-RUN corepack enable
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY frontend/package.json ./frontend/
