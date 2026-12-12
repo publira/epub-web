@@ -32,9 +32,9 @@
     "fflate": "0.8.4",
     "lucide-react": "1.87.0",
     "next": "16.5.1",
+    "next-intl": "4.17.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-intl": "12.2.3",
     "tailwind-merge": "3.7.3",
     "zod": "4.6.7"
   },

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // @vitest-environment jsdom
-import { catalogs } from "#locales";
+import { loadMessages, locales } from "#locales";
 
 import {
   interfaceLocales,
@@ -36,9 +36,7 @@ describe("locale helpers", () => {
 
   it("offers every catalog, the default first", () => {
     expect(interfaceLocales[0]).toBe("en");
-    expect(interfaceLocales.toSorted()).toStrictEqual(
-      Object.keys(catalogs).toSorted()
-    );
+    expect(interfaceLocales.toSorted()).toStrictEqual(locales.toSorted());
   }, 1000);
 
   it("remembers a choice in the cookie proxy.go reads", () => {
@@ -81,15 +79,23 @@ describe("locale helpers", () => {
   }, 1000);
 });
 
-describe("locale catalogs", () => {
-  it("gives every catalog the same message IDs as English", () => {
-    const englishIds = Object.keys(catalogs.en ?? {}).toSorted();
+// The keys of a nested catalog, such as `app.heading`.
+const getMessageKeys = (messages: object, prefix = ""): string[] =>
+  Object.entries(messages).flatMap(([key, value]) =>
+    typeof value === "string"
+      ? [`${prefix}${key}`]
+      : getMessageKeys(value as object, `${prefix}${key}.`)
+  );
 
-    expect(Object.keys(catalogs)).toStrictEqual(
-      expect.arrayContaining(["en", "ja"])
-    );
-    for (const messages of Object.values(catalogs)) {
-      expect(Object.keys(messages).toSorted()).toStrictEqual(englishIds);
+describe("locale catalogs", () => {
+  it("gives every catalog the same message keys as English", async () => {
+    const englishKeys = getMessageKeys(await loadMessages("en")).toSorted();
+
+    expect(locales).toStrictEqual(expect.arrayContaining(["en", "ja"]));
+    for (const locale of locales) {
+      expect(
+        getMessageKeys(await loadMessages(locale)).toSorted()
+      ).toStrictEqual(englishKeys);
     }
   }, 1000);
 });

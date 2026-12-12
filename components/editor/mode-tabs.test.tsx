@@ -2,7 +2,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LocaleProvider } from "../i18n/locale-provider";
+import { TestIntlProvider } from "#components/i18n/test-intl-provider";
+
 import { ModeTabPanel } from "./mode-tabs";
 
 const navigation = vi.hoisted(() => ({ segment: null as string | null }));
@@ -23,11 +24,11 @@ vi.mock(import("next/navigation"), async (importOriginal) => ({
 
 const renderModeTabPanel = (locale: "en" | "ja" = "en") =>
   render(
-    <LocaleProvider locale={locale}>
+    <TestIntlProvider locale={locale}>
       <ModeTabPanel>
         <p>Mode page</p>
       </ModeTabPanel>
-    </LocaleProvider>
+    </TestIntlProvider>
   );
 
 describe("mode tabs", () => {

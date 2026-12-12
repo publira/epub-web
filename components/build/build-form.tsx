@@ -11,6 +11,7 @@ import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
+import { useFormatter, useLocale } from "next-intl";
 import {
   Suspense,
   useCallback,
@@ -21,7 +22,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
 
 import { getSafeImageConcurrency, mapConcurrent } from "#lib/async";
 import {
@@ -33,7 +33,12 @@ import {
 import { getSpreadStartIndex } from "#lib/comic-viewer";
 import type { ComicViewerSpreadPosition } from "#lib/comic-viewer";
 import { formatLanguageName } from "#lib/format";
-import { useAppConfig, useAppConfigPromise, useDrop } from "#lib/hooks";
+import {
+  useAppConfig,
+  useAppConfigPromise,
+  useAppIntl,
+  useDrop,
+} from "#lib/hooks";
 import { localized, resolveEpubLanguage } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import { compressImageFile } from "#lib/image";
@@ -46,7 +51,6 @@ import {
   useFormDraft,
   whileRunning,
 } from "../editor/editor-state";
-import { useLocale } from "../i18n/locale-provider";
 import { LimitNotes } from "../limit-notes";
 import { AddableSortableTextFields } from "../ui/addable-sortable-text-fields";
 import type { SortableTextFieldItem } from "../ui/addable-sortable-text-fields";
@@ -118,7 +122,7 @@ const EpubLanguageSelect = ({
   onPick,
   value,
 }: EpubLanguageSelectProps) => {
-  const intl = useIntl();
+  const format = useFormatter();
   const locale = useLocale();
   const { supportedLanguages } = useAppConfig();
   // The EPUB language follows the interface language until the user picks one.
@@ -139,7 +143,7 @@ const EpubLanguageSelect = ({
     >
       {supportedLanguages.map((code) => (
         <option key={code} value={code}>
-          {formatLanguageName(intl, code)}
+          {formatLanguageName(format, code)}
         </option>
       ))}
     </SelectInput>
@@ -148,7 +152,8 @@ const EpubLanguageSelect = ({
 
 export const BuildForm = () => {
   const fieldId = useId();
-  const intl = useIntl();
+  const intl = useAppIntl();
+  const { t } = intl;
   const locale = useLocale();
   // Messages are kept as formatters, so they are set through an updater
   // function and re-rendered in the current locale.
@@ -204,7 +209,7 @@ export const BuildForm = () => {
         }
 
         if (pixels > maxImagePixels) {
-          return localized("error.imagePixelsLimit", {
+          return localized("error.imagePixelsLimit.known", {
             max: maxImagePixels,
           });
         }
@@ -250,7 +255,7 @@ export const BuildForm = () => {
       const limits = await config;
       setError(() =>
         getApiErrorMessage(caughtError, {
-          defaultMessageId: "error.buildFailed",
+          defaultMessageKey: "error.buildFailed",
           maxAssetBytes: limits.maxAssetBytes,
           maxImageLongEdge: limits.maxImageLongEdge,
           maxImagePixels: limits.maxImagePixels,
@@ -481,7 +486,7 @@ export const BuildForm = () => {
       ];
       if (maxPages > 0 && nextFiles.length > maxPages) {
         setClientValidationError(
-          localized("error.pageLimit", { max: maxPages })
+          localized("error.pageLimit.known", { max: maxPages })
         );
         return;
       }
@@ -528,7 +533,7 @@ export const BuildForm = () => {
       ];
       if (maxPages > 0 && nextFiles.length > maxPages) {
         setClientValidationError(
-          localized("error.pageLimit", { max: maxPages })
+          localized("error.pageLimit.known", { max: maxPages })
         );
         return;
       }
@@ -710,15 +715,11 @@ export const BuildForm = () => {
 
   return (
     <Card className="relative min-w-0 space-y-2 p-fluid-sm" {...dragProps}>
-      {isFormDragOver && (
-        <DropOverlay
-          message={intl.formatMessage({ id: "build.dropOverlay" })}
-        />
-      )}
+      {isFormDragOver && <DropOverlay message={t("build.dropOverlay")} />}
 
       <LimitNotes
         kinds={["requestSize", "pages", "assetSize", "imagePixels", "timeout"]}
-        title={intl.formatMessage({ id: "build.limits.title" })}
+        title={t("build.limits.title")}
       />
 
       <form className="grid gap-4" onSubmit={handleSubmit}>
@@ -726,7 +727,7 @@ export const BuildForm = () => {
           {(field) => (
             <div className="grid gap-1.5">
               <label className="font-medium" htmlFor={`${fieldId}-title`}>
-                <FormattedMessage id="build.title" />
+                {t("build.title")}
               </label>
               <TextInput
                 id={`${fieldId}-title`}
@@ -744,13 +745,11 @@ export const BuildForm = () => {
         <form.Field name="authors">
           {(field) => (
             <AddableSortableTextFields
-              label={intl.formatMessage({ id: "build.authors" })}
+              label={t("build.authors")}
               items={field.state.value}
-              addButtonLabel={intl.formatMessage({ id: "build.addAuthor" })}
+              addButtonLabel={t("build.addAuthor")}
               inputIdPrefix={`${fieldId}-author`}
-              placeholder={intl.formatMessage({
-                id: "build.authorPlaceholder",
-              })}
+              placeholder={t("build.authorPlaceholder")}
               disabled={isSubmitting}
               addDisabled={field.state.value.some(
                 (author) => author.value.trim().length === 0
@@ -768,7 +767,7 @@ export const BuildForm = () => {
             {(field) => (
               <div className="grid gap-1.5">
                 <label className="font-medium" htmlFor={`${fieldId}-direction`}>
-                  <FormattedMessage id="build.direction" />
+                  {t("build.direction.label")}
                 </label>
                 <SelectInput
                   id={`${fieldId}-direction`}
@@ -776,12 +775,8 @@ export const BuildForm = () => {
                   onValueChange={field.handleChange}
                   disabled={isSubmitting}
                 >
-                  <option value="rtl">
-                    {intl.formatMessage({ id: "build.direction.rtl" })}
-                  </option>
-                  <option value="ltr">
-                    {intl.formatMessage({ id: "build.direction.ltr" })}
-                  </option>
+                  <option value="rtl">{t("build.direction.rtl")}</option>
+                  <option value="ltr">{t("build.direction.ltr")}</option>
                 </SelectInput>
               </div>
             )}
@@ -791,7 +786,7 @@ export const BuildForm = () => {
             {(field) => (
               <div className="grid gap-1.5">
                 <label className="font-medium" htmlFor={`${fieldId}-spread`}>
-                  <FormattedMessage id="build.spread" />
+                  {t("build.spread.label")}
                 </label>
                 <SelectInput
                   id={`${fieldId}-spread`}
@@ -799,15 +794,9 @@ export const BuildForm = () => {
                   onValueChange={field.handleChange}
                   disabled={isSubmitting}
                 >
-                  <option value="right">
-                    {intl.formatMessage({ id: "build.spread.right" })}
-                  </option>
-                  <option value="left">
-                    {intl.formatMessage({ id: "build.spread.left" })}
-                  </option>
-                  <option value="center">
-                    {intl.formatMessage({ id: "build.spread.center" })}
-                  </option>
+                  <option value="right">{t("build.spread.right")}</option>
+                  <option value="left">{t("build.spread.left")}</option>
+                  <option value="center">{t("build.spread.center")}</option>
                 </SelectInput>
               </div>
             )}
@@ -817,7 +806,7 @@ export const BuildForm = () => {
             {(field) => (
               <div className="grid gap-1.5">
                 <label className="font-medium" htmlFor={`${fieldId}-language`}>
-                  <FormattedMessage id="build.language" />
+                  {t("build.language")}
                 </label>
                 <Suspense
                   fallback={<SelectInput disabled id={`${fieldId}-language`} />}
@@ -852,7 +841,7 @@ export const BuildForm = () => {
             onSubmitAsync: async ({ value }) => {
               const { maxPages } = await config;
               if (maxPages > 0 && value.length > maxPages) {
-                return localized("error.pageLimit", { max: maxPages });
+                return localized("error.pageLimit.known", { max: maxPages });
               }
             },
           }}
@@ -864,22 +853,18 @@ export const BuildForm = () => {
                 className="m-0"
                 htmlFor={`${fieldId}-images`}
               >
-                <FormattedMessage id="build.images" />{" "}
+                {t("build.images")}{" "}
                 <span className="text-destructive" aria-hidden="true">
                   *
                 </span>
-                <span className="sr-only">
-                  <FormattedMessage id="common.required" />
-                </span>
+                <span className="sr-only">{t("common.required")}</span>
               </label>
               <FilePicker
                 id={`${fieldId}-images`}
                 accept="image/*"
                 multiple
-                ctaText={intl.formatMessage({ id: "build.imagePicker.cta" })}
-                helperText={intl.formatMessage({
-                  id: "build.imagePicker.helper",
-                })}
+                ctaText={t("build.imagePicker.cta")}
+                helperText={t("build.imagePicker.helper")}
                 aria-labelledby={`${fieldId}-images-label`}
                 aria-required="true"
                 disabled={isSubmitting}
@@ -895,10 +880,7 @@ export const BuildForm = () => {
         </form.Field>
 
         <p className="m-0 text-muted-foreground">
-          <FormattedMessage
-            id="build.selectedCount"
-            values={{ count: buildFilesCount }}
-          />
+          {t("build.selectedCount", { count: buildFilesCount })}
         </p>
 
         {imagePreviews.length > 0 && (
@@ -910,7 +892,7 @@ export const BuildForm = () => {
                 disabled={isSubmitting}
                 onClick={handleOpenPreviewViewer}
               >
-                <FormattedMessage id="common.openInComicViewer" />
+                {t("common.openInComicViewer")}
               </Button>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -919,7 +901,7 @@ export const BuildForm = () => {
                   disabled={isSubmitting}
                   onClick={handleRemoveAllImages}
                 >
-                  <FormattedMessage id="build.removeAll" />
+                  {t("build.removeAll")}
                 </Button>
                 <div className="h-4 w-px bg-border" />
                 <Button
@@ -928,7 +910,7 @@ export const BuildForm = () => {
                   disabled={isSubmitting}
                   onClick={handleSortByName}
                 >
-                  <FormattedMessage id="build.sortByName" />
+                  {t("build.sortByName")}
                 </Button>
                 <Button
                   size="sm"
@@ -936,12 +918,12 @@ export const BuildForm = () => {
                   disabled={isSubmitting}
                   onClick={handleSortByDate}
                 >
-                  <FormattedMessage id="build.sortByDate" />
+                  {t("build.sortByDate")}
                 </Button>
               </div>
             </div>
             <p className="m-0 text-xs text-muted-foreground">
-              <FormattedMessage id="build.dragHint" />
+              {t("build.dragHint")}
             </p>
 
             <SortableImagePreviewList
@@ -970,7 +952,7 @@ export const BuildForm = () => {
                 disabled={isSubmitting}
                 className="size-4 rounded-control border-input accent-primary"
               />
-              <FormattedMessage id="build.cover" />
+              {t("build.cover")}
             </label>
           )}
         </form.Field>
@@ -986,11 +968,7 @@ export const BuildForm = () => {
               className="size-4 animate-spin rounded-full border-2 border-primary-foreground/35 border-t-primary-foreground"
             />
           )}
-          <span>
-            <FormattedMessage
-              id={isSubmitting ? "build.submitting" : "build.submit"}
-            />
-          </span>
+          <span>{t(isSubmitting ? "build.submitting" : "build.submit")}</span>
         </Button>
       </form>
 

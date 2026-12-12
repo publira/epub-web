@@ -1,8 +1,8 @@
 import * as ComicViewer from "@publira/comic-viewer";
 import type { ViewerPage } from "@publira/comic-viewer";
 import { X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useId } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
 
 import { Dialog } from "../ui/dialog";
 import { ReaderPageNavigation, ReaderToolbar } from "./reader-page-navigation";
@@ -23,11 +23,11 @@ const ReaderPage = () => (
 );
 
 const ReaderViewport = () => {
-  const intl = useIntl();
+  const t = useTranslations();
 
   return (
     <ComicViewer.Viewport
-      aria-label={intl.formatMessage({ id: "comicViewer.pages" })}
+      aria-label={t("comicViewer.pages")}
       className="flex min-h-0 min-w-0 flex-1 overflow-hidden outline-none"
     >
       <ComicViewer.ViewportTrack className="flex h-full w-[300%] flex-none basis-[300%] transform-[translateX(-33.3333%)_translateX(var(--pcv-drag-offset,0px))] data-dragging:transition-none data-[transition-state=active]:transition-transform data-[transition-state=active]:duration-260 data-[transition-state=active]:ease-out data-[transition-state=active]:data-[slide-direction=left]:transform-[translateX(-66.6667%)_translateX(var(--pcv-drag-offset,0px))] data-[transition-state=active]:data-[slide-direction=right]:transform-[translateX(0)_translateX(var(--pcv-drag-offset,0px))] motion-reduce:transition-none">
@@ -49,7 +49,7 @@ export const ComicViewerDialog = ({
   spreadStartIndex,
   title,
 }: ComicViewerDialogProps) => {
-  const intl = useIntl();
+  const t = useTranslations();
   const titleId = useId();
 
   return (
@@ -66,15 +66,12 @@ export const ComicViewerDialog = ({
               {title}
             </h2>
             <p className="m-0 mt-0.5 text-xs text-slate-300">
-              <FormattedMessage
-                id="comicViewer.pageCount"
-                values={{ count: pages.length }}
-              />
+              {t("comicViewer.pageCount", { count: pages.length })}
             </p>
           </div>
           <form method="dialog">
             <button
-              aria-label={intl.formatMessage({ id: "comicViewer.close" })}
+              aria-label={t("comicViewer.close")}
               className="grid size-10 cursor-pointer place-items-center rounded-control text-slate-100 transition-colors duration-state ease-state hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
               type="submit"
             >

@@ -1,11 +1,15 @@
-import type { IntlShape, PrimitiveType } from "react-intl";
-import { createIntl, createIntlCache } from "react-intl/server";
+import { createFormatter, createTranslator } from "next-intl";
+import type {
+  Locale,
+  MessageKeys,
+  Messages,
+  NestedKeyOf,
+  TranslationValues,
+  useFormatter,
+  useTranslations,
+} from "next-intl";
 
-import { catalogs } from "#locales";
-import type { MessageId } from "#locales";
-
-/** A language with a catalog in `locales/`, such as `en`. */
-export type Locale = string;
+import { locales } from "#locales";
 
 export const defaultLocale: Locale = "en";
 
@@ -19,19 +23,34 @@ const localeCookieMaxAge = 365 * 24 * 60 * 60;
 /** The localStorage key `migrateStoredLocale` moves into the cookie. */
 export const localeStorageKey = "epub-web-locale";
 
+/** A key of a message in the catalogs, such as `app.heading`. */
+export type MessageKey = MessageKeys<Messages, NestedKeyOf<Messages>>;
+
+/** What formats text in the page's language. */
+export interface AppIntl {
+  readonly format: ReturnType<typeof useFormatter>;
+  readonly t: ReturnType<typeof useTranslations<never>>;
+}
+
+/** An `AppIntl` outside React, such as in a test. */
+export const createAppIntl = (locale: Locale, messages: Messages): AppIntl => ({
+  format: createFormatter({ locale }),
+  t: createTranslator({ locale, messages }),
+});
+
 /**
  * Text formatted at render time rather than when it is produced, so a message
  * kept in state follows a later locale switch.
  */
-export type LocalizedText = (intl: IntlShape) => string;
+export type LocalizedText = (intl: AppIntl) => string;
 
 export const localized =
-  (id: MessageId, values?: Record<string, PrimitiveType>): LocalizedText =>
-  (intl) =>
-    intl.formatMessage({ id }, values);
+  (key: MessageKey, values?: TranslationValues): LocalizedText =>
+  ({ t }) =>
+    t(key, values);
 
 const isLocale = (value: string): value is Locale =>
-  Object.hasOwn(catalogs, value);
+  (locales as readonly string[]).includes(value);
 
 /**
  * Maps a BCP 47 tag such as `ja-JP` to a locale with a catalog by its primary
@@ -43,9 +62,7 @@ export const matchLocale = (tag: string | null | undefined): Locale | null => {
 };
 
 /** Every language with a catalog, the default first. */
-export const interfaceLocales: readonly Locale[] = Object.keys(
-  catalogs
-).toSorted(
+export const interfaceLocales: readonly Locale[] = locales.toSorted(
   (a, b) =>
     Number(b === defaultLocale) - Number(a === defaultLocale) ||
     a.localeCompare(b)
@@ -82,23 +99,6 @@ export const migrateStoredLocale = (): Locale | null => {
 
   persistLocale(locale);
   return locale;
-};
-
-const intlCache = createIntlCache();
-const intls = new Map<Locale, IntlShape>();
-
-/** Returns one shared `IntlShape` per locale, so its identity is stable across renders. */
-export const getAppIntl = (locale: Locale): IntlShape => {
-  let intl = intls.get(locale);
-  if (!intl) {
-    intl = createIntl(
-      { defaultLocale, locale, messages: catalogs[locale] },
-      intlCache
-    );
-    intls.set(locale, intl);
-  }
-
-  return intl;
 };
 
 /**

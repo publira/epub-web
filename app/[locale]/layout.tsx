@@ -1,8 +1,9 @@
 import type { Viewport } from "next";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getTranslations } from "next-intl/server";
 
-import { LocaleProvider } from "#components/i18n/locale-provider";
-import { getAppIntl, interfaceLocales } from "#lib/i18n";
-import { getPageLocale } from "#lib/locale";
+import { StoredLocaleMigration } from "#components/i18n/stored-locale-migration";
+import { interfaceLocales } from "#lib/i18n";
 
 import "../globals.css";
 
@@ -14,23 +15,22 @@ export const generateStaticParams = () =>
   interfaceLocales.map((locale) => ({ locale }));
 
 const RootLayout = async ({ children }: LayoutProps<"/[locale]">) => {
-  const locale = await getPageLocale();
-  const intl = getAppIntl(locale);
+  const [locale, t] = await Promise.all([getLocale(), getTranslations()]);
 
   return (
     <html lang={locale}>
       <body>
         <noscript>
           <div className="noscript-card">
-            <p className="noscript-title">
-              {intl.formatMessage({ id: "noscript.title" })}
-            </p>
-            <p className="noscript-body">
-              {intl.formatMessage({ id: "noscript.body" })}
-            </p>
+            <p className="noscript-title">{t("noscript.title")}</p>
+            <p className="noscript-body">{t("noscript.body")}</p>
           </div>
         </noscript>
-        <LocaleProvider locale={locale}>{children}</LocaleProvider>
+        {/* Client Components get the catalog of the page's language only. */}
+        <NextIntlClientProvider>
+          <StoredLocaleMigration />
+          {children}
+        </NextIntlClientProvider>
       </body>
     </html>
   );

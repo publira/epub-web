@@ -1,7 +1,7 @@
 import * as ComicViewer from "@publira/comic-viewer";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { useIntl } from "react-intl";
 import { twMerge } from "tailwind-merge";
 
 interface ReaderNavigationButtonProps {
@@ -19,7 +19,7 @@ const ReaderNavigationButton = ({
   className,
   direction,
 }: ReaderNavigationButtonProps) => {
-  const intl = useIntl();
+  const t = useTranslations();
   const buttonClassName = twMerge(
     "pointer-events-auto absolute top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-white/15 bg-slate-950/80 text-slate-50 shadow-floating backdrop-blur transition-colors duration-state ease-state hover:bg-primary focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40",
     className
@@ -27,14 +27,14 @@ const ReaderNavigationButton = ({
 
   return direction === "previous" ? (
     <ComicViewer.PreviousPageButton
-      aria-label={intl.formatMessage({ id: "comicViewer.previousPage" })}
+      aria-label={t("comicViewer.previousPage")}
       className={buttonClassName}
     >
       {children}
     </ComicViewer.PreviousPageButton>
   ) : (
     <ComicViewer.NextPageButton
-      aria-label={intl.formatMessage({ id: "comicViewer.nextPage" })}
+      aria-label={t("comicViewer.nextPage")}
       className={buttonClassName}
     >
       {children}
@@ -56,11 +56,11 @@ const ReaderNavigationIcon = ({ direction }: ReaderNavigationIconProps) =>
   );
 
 export const ReaderPageNavigation = () => {
-  const intl = useIntl();
+  const t = useTranslations();
 
   return (
     <ComicViewer.PageNavigation
-      aria-label={intl.formatMessage({ id: "comicViewer.navigation" })}
+      aria-label={t("comicViewer.navigation")}
       className="pointer-events-none absolute inset-0 z-10 transition duration-200 aria-hidden:translate-y-2 aria-hidden:opacity-0 motion-reduce:transition-none"
     >
       <ReaderNavigationButton
@@ -80,25 +80,22 @@ export const ReaderPageNavigation = () => {
 };
 
 export const ReaderToolbar = () => {
-  const intl = useIntl();
+  const t = useTranslations();
 
   return (
     <ComicViewer.Toolbar className="absolute inset-x-0 bottom-0 z-10 flex items-center bg-linear-to-t from-black/80 via-black/55 to-transparent px-4 pt-8 pb-4 transition duration-200 aria-hidden:pointer-events-none aria-hidden:translate-y-2 aria-hidden:opacity-0 motion-reduce:transition-none">
       <ComicViewer.PageProgress
-        aria-label={intl.formatMessage({ id: "comicViewer.progress" })}
+        aria-label={t("comicViewer.progress")}
         className="pointer-events-none mx-auto grid w-3/5 min-w-0 gap-1"
       >
         <ComicViewer.PageProgressTrack className="h-1 w-full overflow-hidden bg-black/65 accent-secondary [&::-moz-progress-bar]:bg-secondary [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-secondary" />
         <ComicViewer.PageStatus
           className="text-center text-xs text-slate-100"
           format={({ firstPage, lastPage, pageCount }) =>
-            intl.formatMessage(
-              {
-                id:
-                  firstPage === lastPage
-                    ? "comicViewer.pageSingle"
-                    : "comicViewer.pageRange",
-              },
+            t(
+              firstPage === lastPage
+                ? "comicViewer.pageSingle"
+                : "comicViewer.pageRange",
               { count: pageCount, first: firstPage, last: lastPage }
             )
           }

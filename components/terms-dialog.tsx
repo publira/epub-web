@@ -1,5 +1,5 @@
+import { useTranslations } from "next-intl";
 import { useId } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
 
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 
@@ -9,39 +9,31 @@ interface TermsDialogProps {
 
 export const TermsDialog = ({ dialogRef }: TermsDialogProps) => {
   const dialogId = useId();
-  const intl = useIntl();
+  const t = useTranslations();
 
   return (
     <Dialog aria-labelledby={`${dialogId}-title`} dialogRef={dialogRef}>
       <DialogContent>
-        <DialogClose aria-label={intl.formatMessage({ id: "terms.close" })} />
+        <DialogClose aria-label={t("terms.close")} />
         <h2 className="m-0 text-xl" id={`${dialogId}-title`}>
-          <FormattedMessage id="terms.title" />
+          {t("terms.title")}
         </h2>
         <h3 className="mt-4 mb-0 text-sm font-medium">
-          <FormattedMessage id="terms.section1.title" />
+          {t("terms.section1.title")}
         </h3>
-        <p className="mt-4 mb-0 leading-7">
-          <FormattedMessage id="terms.section1.body" />
-        </p>
+        <p className="mt-4 mb-0 leading-7">{t("terms.section1.body")}</p>
         <h3 className="mt-5 mb-0 text-sm font-medium">
-          <FormattedMessage id="terms.section2.title" />
+          {t("terms.section2.title")}
         </h3>
-        <p className="mt-2 mb-0 leading-7">
-          <FormattedMessage id="terms.section2.body" />
-        </p>
+        <p className="mt-2 mb-0 leading-7">{t("terms.section2.body")}</p>
         <h3 className="mt-5 mb-0 text-sm font-medium">
-          <FormattedMessage id="terms.section3.title" />
+          {t("terms.section3.title")}
         </h3>
-        <p className="mt-2 mb-0 leading-7">
-          <FormattedMessage id="terms.section3.body" />
-        </p>
+        <p className="mt-2 mb-0 leading-7">{t("terms.section3.body")}</p>
         <h3 className="mt-5 mb-0 text-sm font-medium">
-          <FormattedMessage id="terms.section4.title" />
+          {t("terms.section4.title")}
         </h3>
-        <p className="mt-2 mb-0 leading-7">
-          <FormattedMessage id="terms.section4.body" />
-        </p>
+        <p className="mt-2 mb-0 leading-7">{t("terms.section4.body")}</p>
       </DialogContent>
     </Dialog>
   );

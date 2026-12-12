@@ -30,25 +30,26 @@ export const validateSelectedBuildFiles = (
   }
 ): LocalizedText | null => {
   if (options.maxPages > 0 && files.length > options.maxPages) {
-    return localized("error.pageLimit", { max: options.maxPages });
+    return localized("error.pageLimit.known", { max: options.maxPages });
   }
 
   if (options.maxUploadMB > 0) {
     const maxUploadBytes = options.maxUploadMB * 1024 * 1024;
     const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
     if (totalBytes > maxUploadBytes) {
-      return localized("error.requestTooLarge", { size: options.maxUploadMB });
+      return localized("error.requestTooLarge.known", {
+        size: options.maxUploadMB,
+      });
     }
   }
 
   if (options.maxAssetBytes > 0) {
     const oversized = files.find((file) => file.size > options.maxAssetBytes);
     if (oversized) {
-      return (intl) =>
-        intl.formatMessage(
-          { id: "error.assetSizeLimit" },
-          { size: formatMiBFromBytes(intl, options.maxAssetBytes) }
-        );
+      return ({ format, t }) =>
+        t("error.assetSizeLimit.known", {
+          size: formatMiBFromBytes(format, options.maxAssetBytes),
+        });
     }
   }
 

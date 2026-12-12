@@ -1,21 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
-import { RawIntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { getAppIntl } from "#lib/i18n";
+import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 
 import { AddableSortableTextFields } from "./addable-sortable-text-fields";
 
-const EnglishIntl = ({ children }: { children: ReactNode }) => (
-  <RawIntlProvider value={getAppIntl("en")}>{children}</RawIntlProvider>
-);
-
 const renderFieldsToString = () =>
   renderToString(
-    <EnglishIntl>
+    <TestIntlProvider>
       <AddableSortableTextFields
         addButtonLabel="Add"
         items={[{ id: "author-a", value: "Alice" }]}
@@ -25,7 +19,7 @@ const renderFieldsToString = () =>
         onRemove={vi.fn<(id: string) => void>()}
         onReorder={vi.fn<(items: { id: string; value: string }[]) => void>()}
       />
-    </EnglishIntl>
+    </TestIntlProvider>
   );
 
 describe("sortable text fields", () => {
@@ -51,7 +45,7 @@ describe("sortable text fields", () => {
         onRemove={onRemove}
         onReorder={vi.fn<(items: { id: string; value: string }[]) => void>()}
       />,
-      { wrapper: EnglishIntl }
+      { wrapper: TestIntlProvider }
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -79,7 +73,7 @@ describe("sortable text fields", () => {
         onRemove={vi.fn<(id: string) => void>()}
         onReorder={vi.fn<(items: { id: string; value: string }[]) => void>()}
       />,
-      { wrapper: EnglishIntl }
+      { wrapper: TestIntlProvider }
     );
 
     expect(screen.getByRole("button", { name: "Remove Item 2" })).toBeTruthy();
@@ -97,7 +91,7 @@ describe("sortable text fields", () => {
         onRemove={vi.fn<(id: string) => void>()}
         onReorder={vi.fn<(items: { id: string; value: string }[]) => void>()}
       />,
-      { wrapper: EnglishIntl }
+      { wrapper: TestIntlProvider }
     );
 
     expect(
