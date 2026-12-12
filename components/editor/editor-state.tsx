@@ -114,3 +114,19 @@ export const useFormDraft = <T,>(key: string, form: DraftForm<T>) => {
     return () => subscription.unsubscribe();
   }, [drafts, form, key]);
 };
+
+/**
+ * Runs a task with a flag set, such as a request the forms share across a
+ * language switch, and clears the flag however it ends.
+ */
+export const whileRunning = async (
+  setRunning: (running: boolean) => void,
+  task: () => Promise<void>
+): Promise<void> => {
+  setRunning(true);
+  try {
+    await task();
+  } finally {
+    setRunning(false);
+  }
+};

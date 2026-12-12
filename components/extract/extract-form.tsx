@@ -3,14 +3,7 @@
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useId,
-  useMemo,
-  useState,
-} from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useMemo } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { formatSizeLabel } from "#lib/format";
@@ -21,7 +14,11 @@ import type { ExtractedImage, ExtractResult } from "#lib/mutations";
 import { extractMutationFn, getApiErrorMessage } from "#lib/mutations";
 import { triggerDownload } from "#lib/utils";
 
-import { useDraftState, useFormDraft } from "../editor/editor-state";
+import {
+  useDraftState,
+  useFormDraft,
+  whileRunning,
+} from "../editor/editor-state";
 import { LimitNotes } from "../limit-notes";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -48,7 +45,13 @@ export const ExtractForm = () => {
   );
   const [isClientValidationBlocked, setIsClientValidationBlocked] =
     useDraftState("extract.isClientValidationBlocked", false);
-  const [shouldResetForm, setShouldResetForm] = useState(false);
+  // A language switch mounts the form again while a request may be running,
+  // so the request and the reset after it are shared state too.
+  const [isSending, setIsSending] = useDraftState("extract.isSending", false);
+  const [shouldResetForm, setShouldResetForm] = useDraftState(
+    "extract.shouldResetForm",
+    false
+  );
   const [success, setSuccess] = useDraftState<LocalizedText | null>(
     "extract.success",
     null
@@ -140,26 +143,32 @@ export const ExtractForm = () => {
       extractFile: null as File | null,
     },
     onSubmit: async ({ value }) => {
-      const validationError = await getExtractClientValidationError(
-        value.extractFile
-      );
-      if (validationError) {
-        setClientValidationError(validationError);
+      if (isSending) {
         return;
       }
 
-      const selectedFile = value.extractFile;
-      if (!selectedFile) {
-        setClientValidationError(localized("extract.error.selectEpub"));
-        return;
-      }
+      await whileRunning(setIsSending, async () => {
+        const validationError = await getExtractClientValidationError(
+          value.extractFile
+        );
+        if (validationError) {
+          setClientValidationError(validationError);
+          return;
+        }
 
-      clearClientValidationBlock();
-      setError(null);
-      setSuccess(null);
-      setExtractedImages([]);
-      setExtractResult(null);
-      await mutation.mutateAsync({ file: selectedFile });
+        const selectedFile = value.extractFile;
+        if (!selectedFile) {
+          setClientValidationError(localized("extract.error.selectEpub"));
+          return;
+        }
+
+        clearClientValidationBlock();
+        setError(null);
+        setSuccess(null);
+        setExtractedImages([]);
+        setExtractResult(null);
+        await mutation.mutateAsync({ file: selectedFile });
+      });
     },
   });
 
@@ -170,7 +179,7 @@ export const ExtractForm = () => {
 
     form.reset({ extractFile: null });
     setShouldResetForm(false);
-  }, [form, shouldResetForm]);
+  }, [form, setShouldResetForm, shouldResetForm]);
 
   useFormDraft("extract.values", form);
 
@@ -179,7 +188,7 @@ export const ExtractForm = () => {
     (s) => s.values.extractFile?.name
   );
   const extractFile = useStore(form.store, (s) => s.values.extractFile);
-  const isSubmitting = useStore(form.store, (s) => s.isSubmitting);
+  const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
   const handleSubmit = useCallback<React.SubmitEventHandler<HTMLFormElement>>(
     (e) => {

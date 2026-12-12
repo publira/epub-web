@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -147,6 +148,59 @@ describe("build form EPUB language", () => {
     expect(screen.getByRole("textbox", { name: /^Title/u })).toBeTruthy();
     expect(getLanguageSelect().disabled).toBeTruthy();
     expect(screen.getByRole("button", { name: "Generate and download EPUB" })).toBeTruthy();
+  });
+
+  it("keeps every batch of images added before the limits arrive", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    const limits = Promise.withResolvers<AppConfig>();
+    render(buildFormTree("en", limits.promise, createDrafts()));
+
+    const input = document.querySelector<HTMLInputElement>(
+      "input[type=file][accept^=image]"
+    );
+    fireEvent.change(input as HTMLInputElement, {
+      target: { files: [new File(["1"], "1.png", { type: "image/png" })] },
+    });
+    fireEvent.change(input as HTMLInputElement, {
+      target: { files: [new File(["2"], "2.png", { type: "image/png" })] },
+    });
+    await act(async () => {
+      limits.resolve(config);
+      await limits.promise;
+    });
+
+    expect(screen.getByText("Selected: 2 files")).toBeTruthy();
+  });
+
+  it("stays busy across a language switch while its request runs", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    const request = Promise.withResolvers<Response>();
+    vi.spyOn(globalThis, "fetch").mockReturnValue(request.promise);
+    const switchLocale = await renderBuildForm("en");
+
+    fireEvent.change(
+      document.querySelector("input[type=file][accept^=image]") as HTMLInputElement,
+      {
+        target: { files: [new File(["1"], "1.png", { type: "image/png" })] },
+      }
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Generate and download EPUB" })
+    );
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledOnce();
+    });
+    await switchLocale("ja");
+
+    expect(
+      (screen.getByRole("textbox", { name: /^タイトル/u }) as HTMLInputElement)
+        .disabled
+    ).toBeTruthy();
   });
 
   it("keeps the title entered before a language switch", async () => {

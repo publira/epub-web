@@ -11,7 +11,16 @@ import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
-import { Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { getSafeImageConcurrency, mapConcurrent } from "#lib/async";
@@ -21,17 +30,22 @@ import {
   getFileImagePixels,
   validateSelectedBuildFiles,
 } from "#lib/build";
-import { formatLanguageName } from "#lib/format";
 import { getSpreadStartIndex } from "#lib/comic-viewer";
 import type { ComicViewerSpreadPosition } from "#lib/comic-viewer";
+import { formatLanguageName } from "#lib/format";
 import { useAppConfig, useAppConfigPromise, useDrop } from "#lib/hooks";
 import { localized, resolveEpubLanguage } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import { compressImageFile } from "#lib/image";
 import { buildMutationFn, getApiErrorMessage } from "#lib/mutations";
 import { triggerDownload } from "#lib/utils";
+
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
-import { useDraftState, useFormDraft } from "../editor/editor-state";
+import {
+  useDraftState,
+  useFormDraft,
+  whileRunning,
+} from "../editor/editor-state";
 import { useLocale } from "../i18n/locale-provider";
 import { LimitNotes } from "../limit-notes";
 import { AddableSortableTextFields } from "../ui/addable-sortable-text-fields";
@@ -144,13 +158,17 @@ export const BuildForm = () => {
   );
   const [isClientValidationBlocked, setIsClientValidationBlocked] =
     useDraftState("build.isClientValidationBlocked", false);
-  const [shouldResetForm, setShouldResetForm] = useState(false);
+  // A language switch mounts the form again while a request may be running,
+  // so the request and the reset after it are shared state too.
+  const [isSending, setIsSending] = useDraftState("build.isSending", false);
+  const [shouldResetForm, setShouldResetForm] = useDraftState(
+    "build.shouldResetForm",
+    false
+  );
   const [success, setSuccess] = useDraftState<LocalizedText | null>(
     "build.success",
     null
   );
-
-
 
   const config = useAppConfigPromise();
 
@@ -212,11 +230,14 @@ export const BuildForm = () => {
     [config]
   );
 
-  const setClientValidationError = useCallback((message: LocalizedText) => {
-    setError(() => message);
-    setSuccess(null);
-    setIsClientValidationBlocked(true);
-  }, [setError, setIsClientValidationBlocked, setSuccess]);
+  const setClientValidationError = useCallback(
+    (message: LocalizedText) => {
+      setError(() => message);
+      setSuccess(null);
+      setIsClientValidationBlocked(true);
+    },
+    [setError, setIsClientValidationBlocked, setSuccess]
+  );
 
   const clearClientValidationBlock = useCallback(() => {
     setIsClientValidationBlocked(false);
@@ -253,51 +274,57 @@ export const BuildForm = () => {
     false
   );
 
-
-
   const form = useForm({
     defaultValues: getEmptyValues(),
     onSubmit: async ({ value }) => {
-      setError(null);
-      setSuccess(null);
-
-      const title = value.title.trim();
-      const authors = value.authors
-        .map((author) => author.value.trim())
-        .filter((name) => name.length > 0);
-
-      let compressedFiles: File[] = [];
-      try {
-        compressedFiles = await compressBuildFiles(value.buildFiles);
-      } catch {
-        setError(() => localized("build.error.compressFailed"));
+      if (isSending) {
         return;
       }
 
-      const selectionError =
-        await getBuildClientValidationError(compressedFiles);
-      if (selectionError) {
-        setClientValidationError(selectionError);
-        return;
-      }
+      await whileRunning(setIsSending, async () => {
+        setError(null);
+        setSuccess(null);
 
-      const pixelsError = await getImagePixelsValidationError(compressedFiles);
-      if (pixelsError) {
-        setClientValidationError(pixelsError);
-        return;
-      }
+        const title = value.title.trim();
+        const authors = value.authors
+          .map((author) => author.value.trim())
+          .filter((name) => name.length > 0);
 
-      clearClientValidationBlock();
+        let compressedFiles: File[] = [];
+        try {
+          compressedFiles = await compressBuildFiles(value.buildFiles);
+        } catch {
+          setError(() => localized("build.error.compressFailed"));
+          return;
+        }
 
-      const { supportedLanguages } = await config;
-      await mutation.mutateAsync({
-        authors,
-        cover: value.cover,
-        direction: value.direction,
-        files: compressedFiles,
-        language: value.language || resolveEpubLanguage(locale, supportedLanguages),
-        spread: value.spread,
-        title,
+        const selectionError =
+          await getBuildClientValidationError(compressedFiles);
+        if (selectionError) {
+          setClientValidationError(selectionError);
+          return;
+        }
+
+        const pixelsError =
+          await getImagePixelsValidationError(compressedFiles);
+        if (pixelsError) {
+          setClientValidationError(pixelsError);
+          return;
+        }
+
+        clearClientValidationBlock();
+
+        const { supportedLanguages } = await config;
+        await mutation.mutateAsync({
+          authors,
+          cover: value.cover,
+          direction: value.direction,
+          files: compressedFiles,
+          language:
+            value.language || resolveEpubLanguage(locale, supportedLanguages),
+          spread: value.spread,
+          title,
+        });
       });
     },
   });
@@ -312,10 +339,7 @@ export const BuildForm = () => {
     form.reset(getEmptyValues());
     setIsLanguagePicked(false);
     setShouldResetForm(false);
-  }, [form, setIsLanguagePicked, shouldResetForm]);
-
-
-
+  }, [form, setIsLanguagePicked, setShouldResetForm, shouldResetForm]);
 
   const buildFilesCount = useStore(
     form.store,
@@ -326,7 +350,7 @@ export const BuildForm = () => {
   const buildDirection = useStore(form.store, (s) => s.values.direction);
   const buildSpread = useStore(form.store, (s) => s.values.spread);
   const buildTitle = useStore(form.store, (s) => s.values.title);
-  const isSubmitting = useStore(form.store, (s) => s.isSubmitting);
+  const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
   const imagePreviews = useBuildImagePreviews(buildFiles);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -446,11 +470,16 @@ export const BuildForm = () => {
         return;
       }
 
-      const sortedImageFiles = imageFiles.toSorted(compareFilesByName);
-      const nextFiles = [...buildFiles, ...sortedImageFiles];
+      // Another batch may land while the limits are on the way.
       const { maxPages } = await config;
+      const nextFiles = [
+        ...form.state.values.buildFiles,
+        ...imageFiles.toSorted(compareFilesByName),
+      ];
       if (maxPages > 0 && nextFiles.length > maxPages) {
-        setClientValidationError(localized("error.pageLimit", { max: maxPages }));
+        setClientValidationError(
+          localized("error.pageLimit", { max: maxPages })
+        );
         return;
       }
 
@@ -459,7 +488,15 @@ export const BuildForm = () => {
       setSuccess(null);
       form.setFieldValue("buildFiles", nextFiles);
     },
-    [buildFiles, clearClientValidationBlock, config, form, isSubmitting, setClientValidationError, setError, setSuccess]
+    [
+      clearClientValidationBlock,
+      config,
+      form,
+      isSubmitting,
+      setClientValidationError,
+      setError,
+      setSuccess,
+    ]
   );
 
   const handleCardDropFiles = useCallback(
@@ -478,12 +515,16 @@ export const BuildForm = () => {
         return;
       }
 
-      const sortedDroppedImages = droppedImages.toSorted(compareFilesByName);
-      const nextFiles = [...buildFiles, ...sortedDroppedImages];
-
+      // Another batch may land while the limits are on the way.
       const { maxPages } = await config;
+      const nextFiles = [
+        ...form.state.values.buildFiles,
+        ...droppedImages.toSorted(compareFilesByName),
+      ];
       if (maxPages > 0 && nextFiles.length > maxPages) {
-        setClientValidationError(localized("error.pageLimit", { max: maxPages }));
+        setClientValidationError(
+          localized("error.pageLimit", { max: maxPages })
+        );
         return;
       }
 
@@ -492,7 +533,15 @@ export const BuildForm = () => {
       setSuccess(null);
       form.setFieldValue("buildFiles", nextFiles);
     },
-    [buildFiles, clearClientValidationBlock, config, form, isSubmitting, setClientValidationError, setError, setSuccess]
+    [
+      clearClientValidationBlock,
+      config,
+      form,
+      isSubmitting,
+      setClientValidationError,
+      setError,
+      setSuccess,
+    ]
   );
 
   const { isDragOver: isFormDragOver, dragProps } = useDrop(
@@ -655,12 +704,11 @@ export const BuildForm = () => {
   );
 
   return (
-    <Card
-      className="relative min-w-0 space-y-2 p-fluid-sm"
-      {...dragProps}
-    >
+    <Card className="relative min-w-0 space-y-2 p-fluid-sm" {...dragProps}>
       {isFormDragOver && (
-        <DropOverlay message={intl.formatMessage({ id: "build.dropOverlay" })} />
+        <DropOverlay
+          message={intl.formatMessage({ id: "build.dropOverlay" })}
+        />
       )}
 
       <LimitNotes
@@ -767,9 +815,7 @@ export const BuildForm = () => {
                   <FormattedMessage id="build.language" />
                 </label>
                 <Suspense
-                  fallback={
-                    <SelectInput disabled id={`${fieldId}-language`} />
-                  }
+                  fallback={<SelectInput disabled id={`${fieldId}-language`} />}
                 >
                   <EpubLanguageSelect
                     disabled={isSubmitting}
@@ -853,7 +899,7 @@ export const BuildForm = () => {
         {imagePreviews.length > 0 && (
           <div className="grid gap-3">
             <div className="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
-<Button
+              <Button
                 size="sm"
                 variant="ghost"
                 disabled={isSubmitting}
@@ -862,36 +908,36 @@ export const BuildForm = () => {
                 <FormattedMessage id="common.openInComicViewer" />
               </Button>
               <div className="flex flex-wrap items-center gap-2">
-<Button
-                size="sm"
-                variant="destructive"
-                disabled={isSubmitting}
-                onClick={handleRemoveAllImages}
-              >
-                <FormattedMessage id="build.removeAll" />
-              </Button>
-              <div className="h-4 w-px bg-border" />
-<Button
-                size="sm"
-                variant="outline"
-                disabled={isSubmitting}
-                onClick={handleSortByName}
-              >
-                <FormattedMessage id="build.sortByName" />
-              </Button>
-<Button
-                size="sm"
-                variant="outline"
-                disabled={isSubmitting}
-                onClick={handleSortByDate}
-              >
-                <FormattedMessage id="build.sortByDate" />
-              </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={isSubmitting}
+                  onClick={handleRemoveAllImages}
+                >
+                  <FormattedMessage id="build.removeAll" />
+                </Button>
+                <div className="h-4 w-px bg-border" />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isSubmitting}
+                  onClick={handleSortByName}
+                >
+                  <FormattedMessage id="build.sortByName" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isSubmitting}
+                  onClick={handleSortByDate}
+                >
+                  <FormattedMessage id="build.sortByDate" />
+                </Button>
               </div>
             </div>
             <p className="m-0 text-xs text-muted-foreground">
               <FormattedMessage id="build.dragHint" />
-              </p>
+            </p>
 
             <SortableImagePreviewList
               sensors={sensors}
