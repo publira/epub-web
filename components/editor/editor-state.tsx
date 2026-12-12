@@ -147,6 +147,21 @@ export const useFormDraft = <T,>(
 };
 
 /**
+ * Orders the selections of a form across a language switch: `select` marks a
+ * new one and returns whether it is still the latest, so a handler that
+ * awaited something leaves a newer selection alone.
+ */
+export const useSelectionOrder = (key: string): (() => () => boolean) => {
+  const drafts = useDrafts();
+
+  return () => {
+    const selection = Symbol(key);
+    drafts.set(key, selection);
+    return () => drafts.get(key) === selection;
+  };
+};
+
+/**
  * Runs a task with a flag set, such as a request the forms share across a
  * language switch, and clears the flag however it ends.
  */

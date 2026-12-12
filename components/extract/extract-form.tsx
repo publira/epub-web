@@ -17,6 +17,7 @@ import { triggerDownload } from "#lib/utils";
 import {
   useDraftState,
   useFormDraft,
+  useSelectionOrder,
   whileRunning,
 } from "../editor/editor-state";
 import { LimitNotes } from "../limit-notes";
@@ -177,6 +178,7 @@ export const ExtractForm = () => {
 
   // Restores the draft first, so a reset that waited for this page is saved.
   const draft = useFormDraft("extract.values", form);
+  const select = useSelectionOrder("extract.selection");
 
   useEffect(() => {
     if (!shouldResetForm) {
@@ -204,9 +206,13 @@ export const ExtractForm = () => {
 
   const handleExtractFileChange = useCallback(
     async (file: File | null) => {
+      const isLatest = select();
       form.setFieldValue("extractFile", file);
 
       const validationError = await getExtractClientValidationError(file);
+      if (!isLatest()) {
+        return;
+      }
       if (validationError) {
         setClientValidationError(validationError);
         return;
@@ -222,6 +228,7 @@ export const ExtractForm = () => {
       clearClientValidationBlock,
       form,
       getExtractClientValidationError,
+      select,
       setClientValidationError,
       setError,
       setExtractResult,
@@ -240,8 +247,13 @@ export const ExtractForm = () => {
         return;
       }
 
+      const isLatest = select();
       const validationError =
         await getExtractClientValidationError(droppedEpub);
+      // A newer pick or drop, perhaps on another language's page, wins.
+      if (!isLatest()) {
+        return;
+      }
       if (validationError) {
         setClientValidationError(validationError);
         return;
@@ -259,6 +271,7 @@ export const ExtractForm = () => {
       clearClientValidationBlock,
       draft,
       getExtractClientValidationError,
+      select,
       setClientValidationError,
       setError,
       setExtractResult,

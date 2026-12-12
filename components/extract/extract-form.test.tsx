@@ -109,4 +109,33 @@ describe("extract form", () => {
 
     expect(screen.getByText(/book\.epub/u)).toBeTruthy();
   });
+
+  it("keeps an EPUB picked while an earlier drop waits for the limits", async () => {
+    const pending = Promise.withResolvers<AppConfig>();
+    const drafts = createDrafts();
+    // Lets the effects run while the limits are still on the way.
+    await act(() => {
+      render(extractFormTree("en", pending.promise, drafts));
+    });
+
+    fireEvent.drop(screen.getByText("Selected: None"), {
+      dataTransfer: {
+        files: [new File(["a"], "a.epub", { type: "application/epub+zip" })],
+      },
+    });
+    fireEvent.change(
+      document.querySelector("input[type=file]") as HTMLInputElement,
+      {
+        target: {
+          files: [new File(["b"], "b.epub", { type: "application/epub+zip" })],
+        },
+      }
+    );
+    await act(async () => {
+      pending.resolve(await limits);
+      await pending.promise;
+    });
+
+    expect(screen.getByText("Selected: b.epub")).toBeTruthy();
+  });
 });
