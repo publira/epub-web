@@ -6,6 +6,27 @@
       "skillPath": "skills/create-pr/SKILL.md",
       "source": "publira/.github",
       "sourceType": "github"
+    },
+    "next-bundle-optimizer": {
+      "commit": "1ec8ddf68d3afdb0da2a46a1c0c6d31edfa5882e",
+      "computedHash": "8ef981aad74d41ef05808d2a4147a0e741126203b6144594e59fef541d68eba8",
+      "skillPath": "skills/next-bundle-optimizer/SKILL.md",
+      "source": "vercel/next.js",
+      "sourceType": "github"
+    },
+    "next-dev-loop": {
+      "commit": "1ec8ddf68d3afdb0da2a46a1c0c6d31edfa5882e",
+      "computedHash": "7295a064e578716744de10dd24bff2b9a289354bb7c0fa525330201d44696b6c",
+      "skillPath": "skills/next-dev-loop/SKILL.md",
+      "source": "vercel/next.js",
+      "sourceType": "github"
+    },
+    "next-performance": {
+      "commit": "1ec8ddf68d3afdb0da2a46a1c0c6d31edfa5882e",
+      "computedHash": "2fb210201ecac38fa78da58ddeab7df296212f9522426ab4f69a010521c33123",
+      "skillPath": "skills/next-performance/SKILL.md",
+      "source": "vercel/next.js",
+      "sourceType": "github"
     }
   },
   "version": 2
