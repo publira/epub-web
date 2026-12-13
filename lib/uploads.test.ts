@@ -22,24 +22,24 @@ const fakeStorage = (failedName?: string) => {
       project: string;
     };
     switch (path) {
-      case "/api/uploads": {
+      case "/api/v1/uploads": {
         return Promise.resolve(
           Response.json(
             body.files?.map((file) => ({ id: file.id, url: file.id }))
           )
         );
       }
-      case "/api/uploads/renew": {
+      case "/api/v1/uploads/renew": {
         return Promise.resolve(
           Response.json(body.assets?.map((id) => ({ id, url: id })))
         );
       }
-      case "/api/uploads/confirm": {
+      case "/api/v1/uploads/confirm": {
         return Promise.resolve(
           Response.json(body.assets?.filter((id) => completed.has(id)))
         );
       }
-      case "/api/uploads/discard": {
+      case "/api/v1/uploads/discard": {
         return Promise.resolve(new Response(null, { status: 204 }));
       }
       default: {
@@ -118,7 +118,7 @@ describe(UploadQueue, () => {
     expect({
       peak: storage.peak(),
       signs: storage.fetcher.mock.calls.filter(
-        ([path]) => path === "/api/uploads"
+        ([path]) => path === "/api/v1/uploads"
       ).length,
     }).toStrictEqual({ peak: 4, signs: 1 });
 
@@ -150,9 +150,9 @@ describe(UploadQueue, () => {
     queue.sync([new File(["second"], "second.epub")], prepare);
     await vi.waitFor(() => expect(storage.attempts.get("second.epub")).toBe(1));
     expect(storage.fetcher.mock.calls.map(([path]) => path)).toStrictEqual([
-      "/api/uploads",
-      "/api/uploads/discard",
-      "/api/uploads",
+      "/api/v1/uploads",
+      "/api/v1/uploads/discard",
+      "/api/v1/uploads",
     ]);
     queue.reset();
     await vi.waitFor(() => expect(storage.fetcher).toHaveBeenCalledTimes(4));

@@ -101,7 +101,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
     ) => {
       const project = randomUUID();
       const response = await requireSuccess(
-        post("/uploads", { files, mode, project })
+        post("/v1/uploads", { files, mode, project })
       );
       const grants = (await response.json()) as Grant[];
       return { grants, refs: { assets: files.map(({ id }) => id), project } };
@@ -124,10 +124,12 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       await expect(
         status(put(grant, new Uint8Array(image.length + 1)))
       ).resolves.toBeGreaterThanOrEqual(400);
-      const unconfirmed = await requireSuccess(post("/uploads/confirm", refs));
+      const unconfirmed = await requireSuccess(
+        post("/v1/uploads/confirm", refs)
+      );
       await expect(unconfirmed.json()).resolves.toStrictEqual([]);
 
-      const renewed = await requireSuccess(post("/uploads/renew", refs));
+      const renewed = await requireSuccess(post("/v1/uploads/renew", refs));
       const [renewal] = (await renewed.json()) as Grant[];
       await requireSuccess(put(renewal, image));
       await expect(status(put(grant, image))).resolves.toBe(412);
@@ -140,20 +142,20 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         refs,
       } = await sign("build", [fileFor("page.png", image)]);
       await expect(
-        status(post("/uploads/renew", refs, foreignCookie))
+        status(post("/v1/uploads/renew", refs, foreignCookie))
       ).resolves.toBe(404);
       await expect(
         status(
-          post("/uploads/confirm", refs, cookie, "https://another.example")
+          post("/v1/uploads/confirm", refs, cookie, "https://another.example")
         )
       ).resolves.toBe(403);
       await requireSuccess(put(grant, image));
-      await requireSuccess(post("/uploads/confirm", refs));
+      await requireSuccess(post("/v1/uploads/confirm", refs));
       await expect(status(post("/build", refs, foreignCookie))).resolves.toBe(
         404
       );
       await requireSuccess(
-        post("/uploads/discard", { assets: [], project: refs.project })
+        post("/v1/uploads/discard", { assets: [], project: refs.project })
       );
       await expect(status(put(grant, image))).resolves.toBe(412);
       await expect(status(post("/build", refs))).resolves.toBe(404);
@@ -166,7 +168,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         refs,
       } = await sign("build", [fileFor("page.png", image)]);
       await requireSuccess(put(grant, image));
-      const confirmed = await requireSuccess(post("/uploads/confirm", refs));
+      const confirmed = await requireSuccess(post("/v1/uploads/confirm", refs));
       await expect(confirmed.json()).resolves.toStrictEqual(refs.assets);
       const built = await requireSuccess(
         post("/build", {
@@ -192,7 +194,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         refs: extractRefs,
       } = await sign("extract", [fileFor("本.epub", book)]);
       await requireSuccess(put(bookGrant, book));
-      await requireSuccess(post("/uploads/confirm", extractRefs));
+      await requireSuccess(post("/v1/uploads/confirm", extractRefs));
       const extracted = await requireSuccess(post("/extract", extractRefs));
       expect(extracted.headers.get("content-type")).toBe("application/zip");
       expect(
@@ -203,7 +205,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
     it("atomically enforces the page limit across concurrent grants", async () => {
       const project = randomUUID();
       const submit = () =>
-        post("/uploads", {
+        post("/v1/uploads", {
           files: Array.from({ length: 2 }, () =>
             fileFor("page.png", new Uint8Array(100))
           ),

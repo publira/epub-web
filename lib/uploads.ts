@@ -54,7 +54,7 @@ const incomplete = () =>
 const post = async <T>(path: string, body: unknown): Promise<T> => {
   let response: Response;
   try {
-    response = await fetch(`/api/uploads${path}`, {
+    response = await fetch(`/api/v1/uploads${path}`, {
       body: JSON.stringify(body),
       headers: { "Content-Type": "application/json" },
       method: "POST",

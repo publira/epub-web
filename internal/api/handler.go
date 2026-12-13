@@ -1,4 +1,4 @@
-// Package api implements the EPUB endpoints that app/api/*/route.go serve.
+// Package api implements the EPUB endpoints served by the Go Route Handlers under app/api.
 package api
 
 import (

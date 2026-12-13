@@ -35,7 +35,7 @@ func TestSessionCookie(t *testing.T) {
 	if _, err := readSession(req, secret, now.Add(time.Minute)); !errors.Is(err, ErrSession) {
 		t.Fatal("expired session was accepted")
 	}
-	tampered := httptest.NewRequest(http.MethodPost, "/api/uploads", nil)
+	tampered := httptest.NewRequest(http.MethodPost, "/api/v1/uploads", nil)
 	cookie.Value += "x"
 	tampered.AddCookie(cookie)
 	if _, err := readSession(tampered, secret, now); !errors.Is(err, ErrSession) {

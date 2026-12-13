@@ -24,7 +24,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   experimental: {
-    // `app/api/*/route.go` and `proxy.go`.
+    // Route handlers under `app/api` and the Go Proxy in `proxy.go`.
     goRoutes: true,
     turbopackRustReactCompiler: true,
   },
