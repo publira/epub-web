@@ -21,6 +21,31 @@ type WriteOptions struct {
 // Write generates a complete output or manifest in a private temporary file
 // before publishing it. The destination key must be unused.
 func (s *Store) Write(ctx context.Context, key Key, options WriteOptions, produce func(io.Writer) error) error {
+	return writeTemporary(ctx, key, options, produce, func(body io.Reader, size int64) error {
+		input := &transfermanager.UploadObjectInput{
+			Bucket:        &s.bucket,
+			Key:           &key.path,
+			Body:          body,
+			ContentLength: &size,
+			IfNoneMatch:   aws.String("*"),
+			CacheControl:  aws.String("private, no-store"),
+		}
+		if options.ContentType != "" {
+			input.ContentType = &options.ContentType
+		}
+		if options.ContentDisposition != "" {
+			input.ContentDisposition = &options.ContentDisposition
+		}
+		if _, err := s.uploader.UploadObject(ctx, input); err != nil {
+			return storageError(ctx, "write temporary object", err)
+		}
+		return nil
+	})
+}
+
+func writeTemporary(ctx context.Context, key Key, options WriteOptions, produce func(io.Writer) error,
+	publish func(io.Reader, int64) error,
+) error {
 	if key.kind != Output && key.kind != Manifest {
 		return ErrInvalidKey
 	}
@@ -55,24 +80,7 @@ func (s *Store) Write(ctx context.Context, key Key, options WriteOptions, produc
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	input := &transfermanager.UploadObjectInput{
-		Bucket:        &s.bucket,
-		Key:           &key.path,
-		Body:          io.NewSectionReader(file, 0, writer.size),
-		ContentLength: &writer.size,
-		IfNoneMatch:   aws.String("*"),
-		CacheControl:  aws.String("private, no-store"),
-	}
-	if options.ContentType != "" {
-		input.ContentType = &options.ContentType
-	}
-	if options.ContentDisposition != "" {
-		input.ContentDisposition = &options.ContentDisposition
-	}
-	if _, err := s.uploader.UploadObject(ctx, input); err != nil {
-		return storageError(ctx, "write temporary object", err)
-	}
-	return nil
+	return publish(io.NewSectionReader(file, 0, writer.size), writer.size)
 }
 
 type spoolWriter struct {

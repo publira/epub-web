@@ -26,6 +26,7 @@ const (
 
 func setStorageEnvironment(t *testing.T, endpoint string) {
 	t.Helper()
+	t.Setenv("EPUB_WEB_GCS_BUCKET", "")
 	t.Setenv("EPUB_WEB_S3_BUCKET", testBucket)
 	t.Setenv("EPUB_WEB_S3_ENDPOINT", endpoint)
 	t.Setenv("EPUB_WEB_S3_REGION", "us-east-1")
@@ -39,7 +40,8 @@ func setStorageEnvironment(t *testing.T, endpoint string) {
 
 func newStore(t *testing.T) *Store {
 	t.Helper()
-	store, err := FromEnvironment(t.Context())
+	backend, err := FromEnvironment(t.Context())
+	store, _ := backend.(*Store)
 	if err != nil || store == nil {
 		t.Fatalf("FromEnvironment() = %v, %v", store != nil, err)
 	}
@@ -117,6 +119,7 @@ func TestPresign(t *testing.T) {
 }
 
 func TestStorageConfigurationAndCredentialChain(t *testing.T) {
+	t.Setenv("EPUB_WEB_GCS_BUCKET", "")
 	for _, name := range []string{
 		"EPUB_WEB_S3_BUCKET", "EPUB_WEB_S3_ENDPOINT", "EPUB_WEB_S3_REGION",
 		"EPUB_WEB_S3_ACCESS_KEY_ID", "EPUB_WEB_S3_SECRET_ACCESS_KEY", "EPUB_WEB_S3_SESSION_TOKEN",
@@ -258,7 +261,7 @@ func TestS3RoundTrip(t *testing.T) {
 	}
 
 	info, err := store.Stat(ctx, input)
-	if err != nil || info.Size != 5 || info.ETag == "" || info.ContentType != "image/png" {
+	if err != nil || info.Size != 5 || info.Revision == "" || info.ContentType != "image/png" {
 		t.Fatalf("Stat = %+v, %v", info, err)
 	}
 

@@ -15,7 +15,7 @@ const MaxManifestBytes = 512 << 10
 var ErrManifestConflict = errors.New("temporary manifest changed")
 
 // ReadManifest returns a bounded snapshot and the revision for a conditional
-// write. The provider must implement atomic If-Match and If-None-Match writes.
+// write.
 func (s *Store) ReadManifest(ctx context.Context, key Key) ([]byte, string, error) {
 	if key.kind != Manifest {
 		return nil, "", ErrInvalidKey
@@ -27,15 +27,19 @@ func (s *Store) ReadManifest(ctx context.Context, key Key) ([]byte, string, erro
 	if err != nil {
 		return nil, "", storageError(ctx, "read temporary manifest", err)
 	}
-	defer func() { _ = obj.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(obj.Body, MaxManifestBytes+1))
+	return readManifest(obj.Body, aws.ToString(obj.ETag))
+}
+
+func readManifest(body io.ReadCloser, revision string) ([]byte, string, error) {
+	defer func() { _ = body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(body, MaxManifestBytes+1))
 	if err != nil {
 		return nil, "", err
 	}
-	if len(data) > MaxManifestBytes || aws.ToString(obj.ETag) == "" {
+	if len(data) > MaxManifestBytes || revision == "" {
 		return nil, "", errors.New("invalid temporary manifest")
 	}
-	return data, *obj.ETag, nil
+	return data, revision, nil
 }
 
 func (s *Store) SaveManifest(ctx context.Context, key Key, revision string, data []byte) error {

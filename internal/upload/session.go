@@ -82,8 +82,8 @@ func SetCookie(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret := config.UploadSessionSecret()
-	settings, err := config.S3()
+	retention, err := config.StorageRetention()
 	if err == nil {
-		ensureCookie(w, r, secret, time.Now(), min(settings.Retention, 24*time.Hour))
+		ensureCookie(w, r, secret, time.Now(), min(retention, 24*time.Hour))
 	}
 }

@@ -12,12 +12,16 @@ import (
 )
 
 const (
-	DefaultS3PresignTTL = 15 * time.Minute
-	DefaultS3Retention  = 24 * time.Hour
-	MaxS3PresignTTL     = 7 * 24 * time.Hour
+	DefaultStoragePresignTTL = 15 * time.Minute
+	DefaultStorageRetention  = 24 * time.Hour
+	MaxStoragePresignTTL     = 7 * 24 * time.Hour
 )
 
-var s3BucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+var (
+	s3BucketName   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+	gcsBucketName  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$`)
+	gcsSignerEmail = regexp.MustCompile(`^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+$`)
+)
 
 type S3Settings struct {
 	Bucket          string
@@ -73,15 +77,65 @@ func S3() (S3Settings, error) {
 		}
 	}
 
-	settings.PresignTTL = s3Duration(presignTTL, DefaultS3PresignTTL)
-	if settings.PresignTTL > MaxS3PresignTTL {
-		settings.PresignTTL = DefaultS3PresignTTL
-	}
-	settings.Retention = s3Duration(retention, DefaultS3Retention)
+	settings.PresignTTL = storagePresignTTL(presignTTL)
+	settings.Retention = storageDuration(retention, DefaultStorageRetention)
 	return settings, nil
 }
 
-func s3Duration(value string, fallback time.Duration) time.Duration {
+type GCSSettings struct {
+	Bucket      string
+	SignerEmail string
+	PresignTTL  time.Duration
+	Retention   time.Duration
+}
+
+func GCSBucket() string {
+	return os.Getenv("EPUB_WEB_GCS_BUCKET")
+}
+
+// GCS reads configuration for a Cloud Storage bucket when one is selected.
+func GCS() (GCSSettings, error) {
+	bucket := GCSBucket()
+	if bucket == "" {
+		return GCSSettings{}, nil
+	}
+	if !gcsBucketName.MatchString(bucket) {
+		return GCSSettings{}, fmt.Errorf("EPUB_WEB_GCS_BUCKET must name a Cloud Storage bucket")
+	}
+	for component := range strings.SplitSeq(bucket, ".") {
+		if len(component) == 0 || len(component) > 63 {
+			return GCSSettings{}, fmt.Errorf("EPUB_WEB_GCS_BUCKET must name a Cloud Storage bucket")
+		}
+	}
+	signer := os.Getenv("EPUB_WEB_GCS_SIGNER_EMAIL")
+	if !gcsSignerEmail.MatchString(signer) {
+		return GCSSettings{}, fmt.Errorf("EPUB_WEB_GCS_SIGNER_EMAIL must name a signing service account")
+	}
+	return GCSSettings{
+		Bucket: bucket, SignerEmail: signer,
+		PresignTTL: storagePresignTTL(os.Getenv("EPUB_WEB_GCS_PRESIGN_TTL")),
+		Retention:  storageDuration(os.Getenv("EPUB_WEB_GCS_RETENTION"), DefaultStorageRetention),
+	}, nil
+}
+
+func StorageRetention() (time.Duration, error) {
+	if GCSBucket() != "" {
+		settings, err := GCS()
+		return settings.Retention, err
+	}
+	settings, err := S3()
+	return settings.Retention, err
+}
+
+func storagePresignTTL(value string) time.Duration {
+	duration := storageDuration(value, DefaultStoragePresignTTL)
+	if duration > MaxStoragePresignTTL {
+		return DefaultStoragePresignTTL
+	}
+	return duration
+}
+
+func storageDuration(value string, fallback time.Duration) time.Duration {
 	duration, err := time.ParseDuration(value)
 	if err != nil || duration < time.Second || duration%time.Second != 0 {
 		return fallback
@@ -92,7 +146,7 @@ func s3Duration(value string, fallback time.Duration) time.Duration {
 // UploadSessionSecret enables direct uploads when a private bucket is configured.
 // All replicas must use the same randomly generated key.
 func UploadSessionSecret() []byte {
-	if os.Getenv("EPUB_WEB_S3_BUCKET") == "" {
+	if GCSBucket() == "" && os.Getenv("EPUB_WEB_S3_BUCKET") == "" {
 		return nil
 	}
 	value := os.Getenv("EPUB_WEB_UPLOAD_SESSION_SECRET")

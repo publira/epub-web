@@ -202,10 +202,10 @@ func (s Service) RestoreDraft(ctx context.Context, version DraftVersion) (Restor
 			}
 			if ref.Kind == "input" {
 				a := p.Assets[ref.Asset]
-				if a.Discarded || a.Size == 0 || (a.ETag != "" && a.ETag != tags[i]) {
+				if a.Discarded || a.Size == 0 || (a.Revision != "" && a.Revision != tags[i]) {
 					continue
 				}
-				a.ETag = tags[i]
+				a.Revision = tags[i]
 				p.Assets[ref.Asset] = a
 			} else if !p.hasOutput(ref.Asset) {
 				continue
@@ -244,8 +244,8 @@ func (s Service) checkDraftObjects(ctx context.Context, state *ledger, refs []Dr
 				return nil
 			}
 			if err == nil && object.Size > 0 &&
-				(ref.Kind == "output" || object.Size == a.Size && (a.ETag == "" || a.ETag == object.ETag)) {
-				tags[i] = object.ETag
+				(ref.Kind == "output" || object.Size == a.Size && (a.Revision == "" || a.Revision == object.Revision)) {
+				tags[i] = object.Revision
 			}
 			return err
 		})
@@ -273,7 +273,7 @@ func (s Service) DraftDownload(ctx context.Context, ref DraftRef) (storage.Signe
 	switch ref.Kind {
 	case "input":
 		a := p.Assets[ref.Asset]
-		if a.ETag == "" || a.Discarded {
+		if a.Revision == "" || a.Discarded {
 			return storage.SignedRequest{}, ErrMissing
 		}
 		keyFor = s.inputKey

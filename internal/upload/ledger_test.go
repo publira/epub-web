@@ -20,7 +20,7 @@ type manifestValue struct {
 }
 
 type testStore struct {
-	*storage.Store
+	storage.Backend
 	mu          sync.Mutex
 	manifests   map[storage.Key]manifestValue
 	objects     map[storage.Key][]byte
@@ -30,6 +30,7 @@ type testStore struct {
 
 func newTestStore(t *testing.T) *testStore {
 	t.Helper()
+	t.Setenv("EPUB_WEB_GCS_BUCKET", "")
 	t.Setenv("EPUB_WEB_S3_BUCKET", "temporary-books")
 	t.Setenv("EPUB_WEB_S3_REGION", "us-east-1")
 	t.Setenv("EPUB_WEB_S3_ACCESS_KEY_ID", "test-user")
@@ -39,7 +40,7 @@ func newTestStore(t *testing.T) *testStore {
 		t.Fatal(err)
 	}
 	return &testStore{
-		Store: store, manifests: make(map[storage.Key]manifestValue), objects: make(map[storage.Key][]byte),
+		Backend: store, manifests: make(map[storage.Key]manifestValue), objects: make(map[storage.Key][]byte),
 	}
 }
 
@@ -74,11 +75,11 @@ func (s *testStore) Stat(_ context.Context, key storage.Key) (storage.Object, er
 	if !ok {
 		return storage.Object{}, storage.ErrNotFound
 	}
-	return storage.Object{Size: int64(len(data)), ETag: "confirmed-revision"}, nil
+	return storage.Object{Size: int64(len(data)), Revision: "confirmed-revision"}, nil
 }
 
-func (s *testStore) OpenMatching(_ context.Context, key storage.Key, etag string) (io.ReadCloser, error) {
-	if etag != "confirmed-revision" || s.objects[key] == nil {
+func (s *testStore) OpenMatching(_ context.Context, key storage.Key, revision string) (io.ReadCloser, error) {
+	if revision != "confirmed-revision" || s.objects[key] == nil {
 		return nil, storage.ErrNotFound
 	}
 	return io.NopCloser(bytes.NewReader(s.objects[key])), nil
