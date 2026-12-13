@@ -315,6 +315,25 @@ describe("build form EPUB language", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /^Title/u }), {
       target: { value: "My book" },
     });
+    fireEvent.click(screen.getByRole("checkbox", { name: /cover/iu }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Landscape images" }),
+      {
+        target: { value: "keep" },
+      }
+    );
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Split setting for a.png" }),
+      {
+        target: { value: "split" },
+      }
+    );
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Page placement for b.png" }),
+      {
+        target: { value: "center" },
+      }
+    );
     fireEvent.click(screen.getByRole("button", { name: /sort by date/iu }));
     fireEvent.click(
       screen.getByRole("button", { name: "Generate and download EPUB" })
@@ -341,11 +360,13 @@ describe("build form EPUB language", () => {
     expect(requests[2][1]).toStrictEqual({
       assets: signed.toReversed(),
       authors: [],
-      cover: true,
+      cover: false,
       direction: "rtl",
+      image_options: [{ placement: "center" }, { split: "split" }],
       language: "en",
       layout: "pre-paginated",
       project: expect.any(String),
+      split_policy: "keep",
       spread: "right",
       title: "My book",
       viewport: "auto",
@@ -423,6 +444,54 @@ describe("build form EPUB language", () => {
     await expect(
       screen.findByText("Page size: 60 × 80 px")
     ).resolves.toBeTruthy();
+  });
+
+  it("retains each image's overrides across replacement, reorder and language changes", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    const switchLocale = await renderBuildForm("en");
+    fireEvent.click(screen.getByRole("checkbox", { name: /cover/iu }));
+    fireEvent.change(getImagePicker(), {
+      target: {
+        files: [
+          new File(["a"], "01.png", { lastModified: 2, type: "image/png" }),
+          new File(["b"], "02.png", { lastModified: 1, type: "image/png" }),
+        ],
+      },
+    });
+    fireEvent.change(
+      await screen.findByRole("combobox", { name: "Split setting for 01.png" }),
+      {
+        target: { value: "keep" },
+      }
+    );
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Page placement for 01.png" }),
+      {
+        target: { value: "left" },
+      }
+    );
+    fireEvent.click(screen.getByRole("button", { name: /sort by date/iu }));
+    fireEvent.change(screen.getByLabelText("Replace 01.png"), {
+      target: {
+        files: [new File(["new"], "replacement.png", { type: "image/png" })],
+      },
+    });
+    await switchLocale("ja");
+    const split = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "replacement.pngの分割設定",
+    });
+    const placement = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "replacement.pngのページ配置",
+    });
+    const other = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "02.pngの分割設定",
+    });
+    expect([split.value, placement.value, other.value]).toStrictEqual([
+      "keep",
+      "left",
+      "auto",
+    ]);
   });
 
   it("retains custom dimensions and raster normalization across language changes", async () => {

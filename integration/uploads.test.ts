@@ -564,6 +564,58 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       }
     });
 
+    it("uses the same image overrides for direct and multipart builds", async () => {
+      const inputs = [png(91, 70), png(81, 65)];
+      const refs = await uploadImages(inputs);
+      const imageOptions = [{ split: "split" }, { placement: "center" }];
+      const options = { direction: "ltr", split_policy: "keep" };
+      const form = new FormData();
+      form.set("image_options", JSON.stringify(imageOptions));
+      for (const [key, value] of Object.entries(options)) {
+        form.set(key, value);
+      }
+      for (const [index, image] of inputs.entries()) {
+        form.append("images", new Blob([image]), `page-${index + 1}.png`);
+      }
+
+      const [direct, multipart] = await Promise.all([
+        requireSuccess(
+          post("/build", { ...refs, ...options, image_options: imageOptions })
+        ),
+        requireSuccess(
+          fetch(`${server.url}/api/build`, {
+            body: form,
+            headers: sameOrigin,
+            method: "POST",
+          })
+        ),
+      ]);
+      const { url } = await getDownload(direct);
+      const [directFiles, multipartFiles] = await Promise.all([
+        requireSuccess(fetch(url)).then(readEPUB),
+        readEPUB(multipart),
+      ]);
+      const pages = (files: typeof directFiles) =>
+        Object.fromEntries(
+          Object.entries(files).filter(
+            ([name]) =>
+              name.startsWith("item/image/") || name.startsWith("item/xhtml/")
+          )
+        );
+      const spine = (files: typeof directFiles) =>
+        text(files["item/standard.opf"]).match(/<spine[\s\S]*?<\/spine>/u)?.[0];
+      expect(Object.keys(pages(directFiles))).toHaveLength(6);
+      expect(pages(directFiles)).toStrictEqual(pages(multipartFiles));
+      expect(spine(directFiles)).toBe(spine(multipartFiles));
+      expect(spine(directFiles)).toContain("rendition:page-spread-center");
+
+      const rejected = await post("/build", { ...refs, image_options: [{}] });
+      await expect(readJSONError(rejected)).resolves.toMatchObject({
+        status: 400,
+        body: { code: "invalid_image_options" },
+      });
+    });
+
     it("reports validation errors without publishing an output and permits a corrected retry", async () => {
       const refs = await uploadImages([png(40, 60), new Uint8Array([1, 2, 3])]);
       const error = await readJSONError(await post("/build", refs));

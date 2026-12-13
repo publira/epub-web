@@ -33,10 +33,12 @@ type BuildRequest struct {
 	Spread          string
 	Language        string
 	Cover           bool
-	ViewportMode    string `json:"viewport"`
-	ViewportWidth   string `json:"viewport_width"`
-	ViewportHeight  string `json:"viewport_height"`
-	NormalizeRaster bool   `json:"normalize_raster"`
+	ViewportMode    string               `json:"viewport"`
+	ViewportWidth   string               `json:"viewport_width"`
+	ViewportHeight  string               `json:"viewport_height"`
+	NormalizeRaster bool                 `json:"normalize_raster"`
+	SplitPolicy     string               `json:"split_policy"`
+	ImageOptions    []build.ImageOptions `json:"-"`
 }
 
 func handleExtract(w http.ResponseWriter, r *http.Request) {
@@ -89,8 +91,12 @@ func writeExtract(w http.ResponseWriter, r *http.Request, file extract.Input, na
 
 func handleBuild(w http.ResponseWriter, r *http.Request) {
 	req := parseBuildRequest(r)
+	files := r.MultipartForm.File["images"]
+	if err := parseMultipartImageOptions(r, &req, len(files)); err != nil {
+		writeHandledRequestError(w, buildRequestError(err))
+		return
+	}
 
-	var scratchLimit int64
 	if req.NormalizeRaster {
 		select {
 		case conversionSlots <- struct{}{}:
@@ -99,27 +105,26 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 			writeUploadError(w, upload.ErrBusy)
 			return
 		}
-		scratchLimit = upload.MaxBuildOutputBytes
 	}
 
-	images, closeImages, err := openMultipartBuildImages(r.MultipartForm.File["images"])
+	images, closeImages, err := openMultipartBuildImages(files)
 	if err != nil {
 		writeHandledRequestError(w, err)
 		return
 	}
 	defer closeImages()
 
-	writeBuild(w, r, req, images, scratchLimit, func(book *build.Book) error {
+	writeBuild(w, r, req, images, func(book *build.Book) error {
 		w.Header().Set("Content-Type", "application/epub+zip")
 		w.Header().Set("Content-Disposition", formatContentDisposition(buildEPUBFilename(req.Title)))
 		return book.WriteEPUB(w)
 	})
 }
 
-func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images []build.Image, scratchLimit int64, publish func(*build.Book) error) {
+func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images []build.Image, publish func(*build.Book) error) {
 	slog.Info("build: start", "images", len(images))
 
-	book, err := build.Prepare(r.Context(), build.Options(req), images, scratchLimit)
+	book, err := build.Prepare(r.Context(), build.Options(req), images, upload.MaxBuildOutputBytes)
 	if err != nil {
 		if errors.Is(err, build.ErrScratchLimit) {
 			writeUploadError(w, upload.ErrQuota)

@@ -1,4 +1,4 @@
-import type { UploadSource } from "#lib/uploads";
+import type { BuildAsset, BuildSplitPolicy } from "#lib/build";
 
 import type { ViewportValues } from "./build-viewport-controls";
 
@@ -14,11 +14,12 @@ const emptyViewport: ViewportValues = {
 // follows the interface language until the user picks one.
 export const getEmptyBuildValues = () => ({
   authors: defaultAuthorFields,
-  buildFiles: [] as UploadSource[],
+  buildAssets: [] as BuildAsset[],
   cover: true,
   direction: "rtl",
   language: "",
   spread: "right",
+  splitPolicy: "auto" as BuildSplitPolicy,
   title: "",
   viewport: emptyViewport,
 });

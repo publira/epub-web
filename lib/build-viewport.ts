@@ -1,3 +1,9 @@
+import type {
+  BuildImageOptions,
+  BuildPlacement,
+  BuildSplitPolicy,
+} from "./build";
+
 export interface Dimensions {
   width: number;
   height: number;
@@ -34,21 +40,72 @@ export const parseViewportDimensions = (
 export interface BuildPagePreview extends Dimensions {
   /** First x coordinate in the submitted source image. */
   offset: number;
+  placement: BuildPlacement;
 }
 
-export const getBuildPagePreviews = (
-  dimensions: Dimensions,
-  cover: boolean,
-  readingDirection: string
-): BuildPagePreview[] => {
-  const { width, height } = dimensions;
-  if (cover || width <= height) {
-    return [{ height, offset: 0, width }];
+export interface BuildPageSettings {
+  cover: boolean;
+  direction: string;
+  spread: string;
+  splitPolicy: BuildSplitPolicy;
+}
+
+const getAutomaticPlacement = (
+  index: number,
+  spread: string
+): BuildPlacement => {
+  if (index === 0 || spread === "center") {
+    return "center";
   }
-  const leftWidth = Math.floor(width / 2);
-  const left = { height, offset: 0, width: leftWidth };
-  const right = { height, offset: leftWidth, width: width - leftWidth };
-  return readingDirection === "ltr" ? [left, right] : [right, left];
+  return (index % 2 === 1) === (spread === "left") ? "left" : "right";
+};
+
+export const getBuildPagePreviews = (
+  images: { dimensions: Dimensions | null; options: BuildImageOptions }[],
+  { cover, direction, spread, splitPolicy }: BuildPageSettings
+): (BuildPagePreview[] | null)[] => {
+  let bodyCount = 0;
+  return images.map(({ dimensions, options }, index) => {
+    const isCover = cover && index === 0;
+    if (!dimensions) {
+      bodyCount += isCover ? 0 : 1;
+      return null;
+    }
+    const { height, width } = dimensions;
+    if (isCover) {
+      return [{ height, offset: 0, placement: "center", width }];
+    }
+    const split =
+      options.split === "split" ||
+      (options.split !== "keep" && splitPolicy === "auto" && width > height);
+    if (split) {
+      if (width < 2) {
+        bodyCount += 1;
+        return null;
+      }
+      const leftWidth = Math.floor(width / 2);
+      const left = {
+        height,
+        offset: 0,
+        placement: "left",
+        width: leftWidth,
+      } as const;
+      const right = {
+        height,
+        offset: leftWidth,
+        placement: "right",
+        width: width - leftWidth,
+      } as const;
+      bodyCount += 2;
+      return direction === "ltr" ? [left, right] : [right, left];
+    }
+    const placement =
+      options.placement && options.placement !== "auto"
+        ? options.placement
+        : getAutomaticPlacement(bodyCount, spread);
+    bodyCount += 1;
+    return [{ height, offset: 0, placement, width }];
+  });
 };
 
 export const getAutomaticViewport = (
@@ -73,4 +130,29 @@ export const getAutomaticViewport = (
     }
   }
   return viewport;
+};
+
+/** Keeps explicit sides in the double-page viewer by filling empty half-sheets. */
+export const getBuildViewerSlots = <T extends { placement: BuildPlacement }>(
+  pages: T[],
+  direction: "ltr" | "rtl"
+): { page?: T; number: number }[] => {
+  const firstSide = direction === "ltr" ? "left" : "right";
+  const slots: { page?: T; number: number }[] = [];
+  let awaitingSecondSide = false;
+  for (const [index, page] of pages.entries()) {
+    const number = index + 1;
+    if (page.placement === firstSide && awaitingSecondSide) {
+      slots.push({ number: number - 1 });
+    } else if (
+      page.placement !== "center" &&
+      page.placement !== firstSide &&
+      !awaitingSecondSide
+    ) {
+      slots.push({ number });
+    }
+    slots.push({ number, page });
+    awaitingSecondSide = page.placement === firstSide;
+  }
+  return slots;
 };

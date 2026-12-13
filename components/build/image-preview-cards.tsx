@@ -2,21 +2,24 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { X } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import type { MouseEventHandler, ReactNode } from "react";
+import { useId } from "react";
+import type { ReactNode } from "react";
 
+import type { BuildImageOptions, BuildImageSplit } from "#lib/build";
 import { formatLastModified } from "#lib/format";
 import type { UploadSource } from "#lib/uploads";
 
+import { SelectInput } from "../ui/select-input";
 import { BuildImageThumbnail } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
 
 export interface ImagePreview {
   file: UploadSource;
   id: string;
-  mimeType: string;
   index: number;
   lastModified: number;
   name: string;
+  options: BuildImageOptions;
   url: string;
 }
 
@@ -24,7 +27,11 @@ interface SortableImagePreviewCardProps {
   preview: ImagePreview;
   layout?: BuildImagePreviewLayout;
   disabled?: boolean;
-  onRemove: MouseEventHandler<HTMLButtonElement>;
+  isCover: boolean;
+  canSplit: boolean;
+  onRemove: (id: string) => void;
+  onReplace: (id: string, file: File) => void;
+  onOptions: (id: string, options: BuildImageOptions) => void;
   uploadStatus?: ReactNode;
 }
 
@@ -63,11 +70,16 @@ export const SortableImagePreviewCard = ({
   preview,
   layout,
   disabled,
+  isCover,
+  canSplit,
   onRemove,
+  onReplace,
+  onOptions,
   uploadStatus,
 }: SortableImagePreviewCardProps) => {
   const format = useFormatter();
-  const t = useTranslations();
+  const t = useTranslations("build");
+  const id = useId();
   const {
     attributes,
     listeners,
@@ -106,11 +118,10 @@ export const SortableImagePreviewCard = ({
         )}
         <button
           type="button"
-          data-index={preview.index}
           className="absolute top-1.5 right-1.5 inline-flex size-7 cursor-pointer touch-none items-center justify-center rounded-control border border-border bg-card/90 text-foreground transition-colors duration-state ease-state hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
-          onClick={onRemove}
-          aria-label={t("build.removeImage", { name: preview.name })}
+          onClick={() => onRemove(preview.id)}
+          aria-label={t("removeImage", { name: preview.name })}
         >
           <X aria-hidden="true" size={14} strokeWidth={2.25} />
         </button>
@@ -121,14 +132,82 @@ export const SortableImagePreviewCard = ({
       >
         {preview.name}
       </p>
-      {layout?.cover && (
+      {isCover && (
         <p className="m-0 text-xs text-muted-foreground">
-          {t("build.viewport.cover")}
+          {t("viewport.cover")}
         </p>
       )}
       <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
         {formatLastModified(format, preview.lastModified)}
       </p>
+      <div className="mt-2 grid gap-1.5">
+        {!isCover && (
+          <>
+            <label className="text-xs font-medium" htmlFor={`${id}-split`}>
+              {t("imageOptions.splitLabel")}
+            </label>
+            <SelectInput
+              aria-label={t("imageOptions.splitFor", { name: preview.name })}
+              className="h-8 px-1 py-0 text-xs"
+              disabled={disabled}
+              id={`${id}-split`}
+              onValueChange={(value) =>
+                onOptions(preview.id, { split: value as BuildImageSplit })
+              }
+              value={preview.options.split ?? "auto"}
+            >
+              <option value="auto">{t("imageOptions.auto")}</option>
+              <option value="split" disabled={!canSplit}>
+                {t("imageOptions.split")}
+              </option>
+              <option value="keep">{t("imageOptions.keep")}</option>
+            </SelectInput>
+            <label className="text-xs font-medium" htmlFor={`${id}-placement`}>
+              {t("imageOptions.placementLabel")}
+            </label>
+            <SelectInput
+              aria-label={t("imageOptions.placementFor", {
+                name: preview.name,
+              })}
+              className="h-8 px-1 py-0 text-xs"
+              disabled={
+                disabled ||
+                preview.options.split === "split" ||
+                layout?.pages.length === 2
+              }
+              id={`${id}-placement`}
+              onValueChange={(value) =>
+                onOptions(preview.id, {
+                  placement: value as BuildImageOptions["placement"],
+                })
+              }
+              value={preview.options.placement ?? "auto"}
+            >
+              <option value="auto">{t("imageOptions.autoPlacement")}</option>
+              <option value="center">{t("spread.center")}</option>
+              <option value="left">{t("spread.left")}</option>
+              <option value="right">{t("spread.right")}</option>
+            </SelectInput>
+          </>
+        )}
+        <label className="w-fit cursor-pointer rounded-control text-xs font-medium text-primary focus-within:ring-2 focus-within:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-50">
+          {t("imageOptions.replace")}
+          <input
+            accept="image/*"
+            aria-label={t("imageOptions.replaceNamed", { name: preview.name })}
+            className="sr-only"
+            disabled={disabled}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) {
+                onReplace(preview.id, file);
+              }
+            }}
+            type="file"
+          />
+        </label>
+      </div>
       {uploadStatus}
     </div>
   );

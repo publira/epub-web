@@ -57,30 +57,43 @@ const ReaderNavigationIcon = ({ direction }: ReaderNavigationIconProps) =>
 
 export const ReaderPageNavigation = () => {
   const t = useTranslations();
+  const { readingDirection } = ComicViewer.useViewerContext();
 
   return (
-    <ComicViewer.PageNavigation
-      aria-label={t("comicViewer.navigation")}
-      className="pointer-events-none absolute inset-0 z-10 transition duration-200 aria-hidden:translate-y-2 aria-hidden:opacity-0 motion-reduce:transition-none"
-    >
-      <ReaderNavigationButton
-        className="left-3 rtl:right-3 rtl:left-auto"
-        direction="previous"
+    <div dir={readingDirection}>
+      <ComicViewer.PageNavigation
+        aria-label={t("comicViewer.navigation")}
+        className="pointer-events-none absolute inset-0 z-10 transition duration-200 aria-hidden:translate-y-2 aria-hidden:opacity-0 motion-reduce:transition-none"
       >
-        <ReaderNavigationIcon direction="previous" />
-      </ReaderNavigationButton>
-      <ReaderNavigationButton
-        className="right-3 rtl:right-auto rtl:left-3"
-        direction="next"
-      >
-        <ReaderNavigationIcon direction="next" />
-      </ReaderNavigationButton>
-    </ComicViewer.PageNavigation>
+        <ReaderNavigationButton
+          className="left-3 rtl:right-3 rtl:left-auto"
+          direction="previous"
+        >
+          <ReaderNavigationIcon direction="previous" />
+        </ReaderNavigationButton>
+        <ReaderNavigationButton
+          className="right-3 rtl:right-auto rtl:left-3"
+          direction="next"
+        >
+          <ReaderNavigationIcon direction="next" />
+        </ReaderNavigationButton>
+      </ComicViewer.PageNavigation>
+    </div>
   );
 };
 
-export const ReaderToolbar = () => {
+export const ReaderToolbar = ({
+  preview,
+}: {
+  preview?: { count: number; numberAt: (index: number) => number };
+}) => {
   const t = useTranslations();
+  const { currentIndex, pages } = ComicViewer.useViewerContext();
+  const next = pages[currentIndex + 1];
+  const lastIndex =
+    next && next.layout !== "spread" && pages[currentIndex]?.layout !== "spread"
+      ? currentIndex + 1
+      : currentIndex;
 
   return (
     <ComicViewer.Toolbar className="absolute inset-x-0 bottom-0 z-10 flex items-center bg-linear-to-t from-black/80 via-black/55 to-transparent px-4 pt-8 pb-4 transition duration-200 aria-hidden:pointer-events-none aria-hidden:translate-y-2 aria-hidden:opacity-0 motion-reduce:transition-none">
@@ -88,17 +101,23 @@ export const ReaderToolbar = () => {
         aria-label={t("comicViewer.progress")}
         className="pointer-events-none mx-auto grid w-3/5 min-w-0 gap-1"
       >
-        <ComicViewer.PageProgressTrack className="h-1 w-full overflow-hidden bg-black/65 accent-secondary [&::-moz-progress-bar]:bg-secondary [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-secondary" />
+        <ComicViewer.PageProgressTrack
+          max={preview?.count}
+          value={preview?.numberAt(lastIndex)}
+          className="h-1 w-full overflow-hidden bg-black/65 accent-secondary [&::-moz-progress-bar]:bg-secondary [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-secondary"
+        />
         <ComicViewer.PageStatus
           className="text-center text-xs text-slate-100"
-          format={({ firstPage, lastPage, pageCount }) =>
-            t(
-              firstPage === lastPage
+          format={({ firstPage, lastPage, pageCount }) => {
+            const first = preview?.numberAt(firstPage - 1) ?? firstPage;
+            const last = preview?.numberAt(lastPage - 1) ?? lastPage;
+            return t(
+              first === last
                 ? "comicViewer.pageSingle"
                 : "comicViewer.pageRange",
-              { count: pageCount, first: firstPage, last: lastPage }
-            )
-          }
+              { count: preview?.count ?? pageCount, first, last }
+            );
+          }}
         />
       </ComicViewer.PageProgress>
     </ComicViewer.Toolbar>

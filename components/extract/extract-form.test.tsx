@@ -253,7 +253,7 @@ describe("extract form", () => {
         String(network.mock.lastCall?.[1]?.body)
       ) as unknown,
     }).toMatchObject({
-      draft: { buildFiles: ids.map(source) },
+      draft: { buildAssets: ids.map((id) => ({ file: source(id) })) },
       paths: [
         "/api/v1/uploads",
         "/api/v1/uploads/confirm",
@@ -273,7 +273,7 @@ describe("extract form", () => {
       path: network.mock.lastCall?.[0],
     }).toMatchObject({
       gallery: null,
-      draft: { buildFiles: [] },
+      draft: { buildAssets: [] },
       path: "/api/v1/uploads/discard",
     });
     await act(() => fireEvent.click(retry));

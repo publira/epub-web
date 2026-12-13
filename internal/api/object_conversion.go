@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -57,7 +58,8 @@ func withObjectConversionLimit(object http.HandlerFunc) http.HandlerFunc {
 func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		uploadRefs
-		Sources map[uuid.UUID]uuid.UUID `json:"sources"`
+		Sources      map[uuid.UUID]uuid.UUID `json:"sources"`
+		ImageOptions json.RawMessage         `json:"image_options"`
 		BuildRequest
 	}
 	if err := readUploadJSON(w, r, &request); err != nil {
@@ -65,6 +67,10 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := normalizeBuildRequest(request.BuildRequest)
+	if err := parseBuildImageOptions(request.ImageOptions, &req, len(request.Assets)); err != nil {
+		writeHandledRequestError(w, buildRequestError(err))
+		return
+	}
 	withObjectInputs(w, r, func(s upload.Service) (upload.Conversion, error) {
 		return s.BeginBuild(r.Context(), request.Project, request.Assets, request.Sources)
 	}, func(conversion upload.Conversion, files []objectInput) {
@@ -72,7 +78,7 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		for i, f := range files {
 			images[i] = build.Image{Name: f.info.Name, Size: f.info.Size, Reader: f.reader}
 		}
-		writeBuild(w, r, req, images, upload.MaxBuildOutputBytes, func(book *build.Book) error {
+		writeBuild(w, r, req, images, func(book *build.Book) error {
 			ctx := r.Context()
 			filename := buildEPUBFilename(req.Title)
 			signed, err := conversion.WriteBuild(ctx, formatContentDisposition(filename), book.WriteEPUB)

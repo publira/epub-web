@@ -3,37 +3,64 @@ import type { ViewerPage } from "@publira/comic-viewer";
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
+import type { ReactNode } from "react";
 
 import { Dialog } from "../ui/dialog";
 import { ReaderPageNavigation, ReaderToolbar } from "./reader-page-navigation";
+
+interface ComicViewerPreview {
+  count: number;
+  numberAt: (index: number) => number;
+  renderPage: (index: number) => ReactNode;
+}
 
 interface ComicViewerDialogProps {
   dialogRef: React.RefObject<HTMLDialogElement | null>;
   onClose: () => void;
   pages: readonly ViewerPage[];
+  preview?: ComicViewerPreview;
   readingDirection: "ltr" | "rtl";
   spreadStartIndex: number;
   title: string;
 }
 
+const readerPageClass =
+  "flex h-full min-h-0 min-w-0 flex-1 items-center justify-center data-[page-side=left]:justify-end data-[page-side=right]:justify-start";
+
 const ReaderPage = () => (
-  <ComicViewer.ViewportPage className="flex h-full min-h-0 min-w-0 flex-1 items-center justify-center data-[page-side=left]:justify-end data-[page-side=right]:justify-start">
+  <ComicViewer.ViewportPage className={readerPageClass}>
     <ComicViewer.PageCanvas className="h-full max-h-full w-auto max-w-full bg-slate-900 object-contain" />
   </ComicViewer.ViewportPage>
 );
 
-const ReaderViewport = () => {
+const ReaderViewport = ({ preview }: { preview?: ComicViewerPreview }) => {
   const t = useTranslations();
 
   return (
     <ComicViewer.Viewport
       aria-label={t("comicViewer.pages")}
       className="flex min-h-0 min-w-0 flex-1 overflow-hidden outline-none"
+      {...(preview && {
+        // Blank half-sheets are only meaningful in double-page mode.
+        doublePageThreshold: 0,
+        renderPage: (_page: ViewerPage, index: number) => {
+          const content = preview.renderPage(index);
+          return (
+            content && (
+              <ComicViewer.ViewportPage
+                className={`${readerPageClass} [container-type:size]`}
+              >
+                {content}
+              </ComicViewer.ViewportPage>
+            )
+          );
+        },
+      })}
     >
       <ComicViewer.ViewportTrack className="flex h-full w-[300%] flex-none basis-[300%] transform-[translateX(-33.3333%)_translateX(var(--pcv-drag-offset,0px))] data-dragging:transition-none data-[transition-state=active]:transition-transform data-[transition-state=active]:duration-260 data-[transition-state=active]:ease-out data-[transition-state=active]:data-[slide-direction=left]:transform-[translateX(-66.6667%)_translateX(var(--pcv-drag-offset,0px))] data-[transition-state=active]:data-[slide-direction=right]:transform-[translateX(0)_translateX(var(--pcv-drag-offset,0px))] motion-reduce:transition-none">
         <ComicViewer.ViewportPageSet className="flex h-full min-w-0 flex-none basis-1/3 items-stretch justify-center data-[page-side=left]:justify-start data-[page-side=right]:justify-end">
-          <ComicViewer.ViewportPageSlot className="flex min-w-0 flex-1 items-center justify-center data-[view-mode=double]:max-w-1/2 data-[view-mode=double]:flex-none data-[view-mode=double]:basis-1/2">
-            <ReaderPage />
+          <ComicViewer.ViewportPageSlot className="flex min-w-0 flex-1 items-center justify-center data-[view-mode=double]:max-w-1/2 data-[view-mode=double]:flex-none data-[view-mode=double]:basis-1/2 data-[page-layout=spread]:data-[view-mode=double]:max-w-full data-[page-layout=spread]:data-[view-mode=double]:basis-full">
+            {preview ? undefined : <ReaderPage />}
           </ComicViewer.ViewportPageSlot>
         </ComicViewer.ViewportPageSet>
       </ComicViewer.ViewportTrack>
@@ -45,6 +72,7 @@ export const ComicViewerDialog = ({
   dialogRef,
   onClose,
   pages,
+  preview,
   readingDirection,
   spreadStartIndex,
   title,
@@ -66,18 +94,19 @@ export const ComicViewerDialog = ({
               {title}
             </h2>
             <p className="m-0 mt-0.5 text-xs text-slate-300">
-              {t("comicViewer.pageCount", { count: pages.length })}
+              {t("comicViewer.pageCount", {
+                count: preview?.count ?? pages.length,
+              })}
             </p>
           </div>
-          <form method="dialog">
-            <button
-              aria-label={t("comicViewer.close")}
-              className="grid size-10 cursor-pointer place-items-center rounded-control text-slate-100 transition-colors duration-state ease-state hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
-              type="submit"
-            >
-              <X aria-hidden="true" size={22} />
-            </button>
-          </form>
+          <button
+            aria-label={t("comicViewer.close")}
+            className="grid size-10 cursor-pointer place-items-center rounded-control text-slate-100 transition-colors duration-state ease-state hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+            onClick={() => dialogRef.current?.close()}
+            type="button"
+          >
+            <X aria-hidden="true" size={22} />
+          </button>
         </header>
 
         <ComicViewer.Root
@@ -87,8 +116,8 @@ export const ComicViewerDialog = ({
           pages={pages}
           spreadStartIndex={spreadStartIndex}
         >
-          <ReaderViewport />
-          <ReaderToolbar />
+          <ReaderViewport preview={preview} />
+          <ReaderToolbar preview={preview} />
           <ReaderPageNavigation />
         </ComicViewer.Root>
       </div>

@@ -39,7 +39,7 @@ func TestUploadErrorsDoNotLogProviderDetails(t *testing.T) {
 	}
 	build := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/build", nil)
-	writeBuild(build, req, BuildRequest{Title: "private-title", Language: "private-language"}, nil, 0, nil)
+	writeBuild(build, req, BuildRequest{Title: "private-title", Language: "private-language"}, nil, nil)
 	for _, marker := range []string{"private-title", "private-language", "storage.example", "session-secret"} {
 		if strings.Contains(logs.String(), marker) || strings.Contains(w.Body.String(), marker) {
 			t.Fatal("upload failure exposed private details")

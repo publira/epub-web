@@ -21,10 +21,30 @@ export const getFileImagePixels = async (file: File): Promise<number> => {
   return pixels;
 };
 
-export const buildFileKey = (file: UploadSource) =>
-  "project" in file
-    ? `${file.project}:${file.id}`
-    : `${file.name}:${file.size}:${file.lastModified}`;
+export type BuildSplitPolicy = "auto" | "keep";
+export type BuildImageSplit = BuildSplitPolicy | "split";
+export type BuildPlacement = "center" | "left" | "right";
+
+export interface BuildImageOptions {
+  split?: BuildImageSplit;
+  placement?: BuildPlacement | "auto";
+}
+
+export interface BuildAsset {
+  id: string;
+  file: UploadSource;
+  options: BuildImageOptions;
+}
+
+export const createBuildAsset = (file: UploadSource): BuildAsset => ({
+  file,
+  id: crypto.getRandomValues(new Uint32Array(4)).join("-"),
+  options: {},
+});
+
+export const isBuildImageFile = (file: File): boolean =>
+  file.type.startsWith("image/") ||
+  /\.(?<ext>png|jpe?g|gif|webp|avif|bmp|svg)$/iu.test(file.name);
 
 export const validateSelectedBuildFiles = (
   files: UploadSource[],

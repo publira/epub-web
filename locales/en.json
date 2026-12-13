@@ -51,6 +51,23 @@
       "pixelsUnreadable": "Could not check the image resolution. Please try a different image.",
       "selectImages": "Please select image files."
     },
+    "imageOptions": {
+      "auto": "Use book setting",
+      "autoPlacement": "Automatic",
+      "invalid": "Check the split and placement settings for the images.",
+      "invalidPolicy": "Choose a valid landscape image setting.",
+      "keep": "Keep intact",
+      "placementFor": "Page placement for {name}",
+      "placementLabel": "Placement",
+      "policy": "Landscape images",
+      "replace": "Replace image",
+      "replaceNamed": "Replace {name}",
+      "split": "Split in two",
+      "splitFor": "Split setting for {name}",
+      "splitLabel": "Split",
+      "splitLandscape": "Split landscape images automatically",
+      "tooNarrow": "Images must be at least two pixels wide to split."
+    },
     "imagePicker": {
       "cta": "Select images",
       "helper": "Click or drag and drop to add images (multiple files allowed)"

@@ -158,6 +158,41 @@ func TestBuildRasterSpine(t *testing.T) {
 	})
 }
 
+func TestBuildRasterKeepsLandscapeCentered(t *testing.T) {
+	red := color.RGBA{R: 255, A: 255}
+	source := image.NewRGBA(image.Rect(0, 0, 6, 2))
+	draw.Draw(source, source.Bounds(), image.NewUniform(red), image.Point{}, draw.Src)
+	var encoded bytes.Buffer
+	if err := encodeImage(&encoded, source, "png"); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := buildTestDocument(t, Options{
+		NormalizeRaster: true,
+		ViewportMode:    "manual", ViewportWidth: "6", ViewportHeight: "8",
+		ImageOptions: []ImageOptions{{Split: "keep", Placement: "center"}},
+	}, []Image{testImage("illustration.png", encoded.Bytes())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPageSpreads(t, doc, []string{"center"})
+	refs, err := doc.ExtractReferencedImagesFromSpine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _, err := image.Decode(bytes.NewReader(readBuildAsset(t, refs[0].Asset)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := page.Bounds().Size(); got != image.Pt(6, 8) {
+		t.Fatalf("page size = %v, want 6 × 8", got)
+	}
+	if page.At(0, 2) != (color.RGBA{255, 255, 255, 255}) ||
+		page.At(0, 3) != red || page.At(5, 4) != red ||
+		page.At(5, 5) != (color.RGBA{255, 255, 255, 255}) {
+		t.Fatal("expected the entire landscape image to sit between white bands")
+	}
+}
+
 func TestBuildRasterGIFFrame(t *testing.T) {
 	frame := image.NewPaletted(image.Rect(4, 1, 5, 2), color.Palette{color.Black})
 	var input bytes.Buffer
