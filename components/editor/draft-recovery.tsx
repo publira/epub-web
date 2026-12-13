@@ -156,6 +156,7 @@ export const DraftRecovery = ({ children }: { children: ReactNode }) => {
         </Card>
       )}
       <div
+        className="grid gap-5"
         inert={
           phase === "checking" || phase === "offer" || phase === "loadError"
         }

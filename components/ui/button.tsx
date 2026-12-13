@@ -15,6 +15,11 @@ export const buttonVariants = cva(
         className: "border-primary bg-accent text-accent-foreground",
         variant: "tab",
       },
+      {
+        active: false,
+        className: "border-input bg-card text-foreground hover:bg-muted",
+        variant: "tab",
+      },
     ],
     defaultVariants: {
       active: false,
@@ -39,7 +44,7 @@ export const buttonVariants = cva(
           "border border-destructive text-destructive hover:bg-destructive hover:text-destructive-foreground",
         ghost: "text-foreground hover:bg-muted",
         outline: "border border-input bg-card text-foreground hover:bg-muted",
-        tab: "border border-input bg-card text-foreground hover:bg-muted",
+        tab: "border",
       },
     },
   }
