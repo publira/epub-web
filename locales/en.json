@@ -173,7 +173,7 @@
   "privacy": {
     "close": "Close the Privacy Policy",
     "section1": {
-      "body": "This service handles file data to convert between images and EPUB. Selected files may begin uploading to temporary storage immediately. Temporary files expire under the storage retention policy.",
+      "body": "We temporarily store uploaded images and EPUB files for conversion. Uploads may start when you select files, before you start the conversion. Temporary files are deleted after their retention period.",
       "title": "1. Basic policy"
     },
     "section2": {
