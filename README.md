@@ -48,6 +48,57 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_SHUTDOWN_TIMEOUT` | `10s` | How long to wait for requests in flight after `SIGTERM` or `SIGINT` before exiting with status `1`. `0` means unlimited |
 | `EPUB_WEB_SUPPORTED_LANGUAGES` | `ja,en` | Languages offered for EPUB metadata (comma-separated). The one matching the interface language is the default; otherwise the first one |
 | `EPUB_WEB_PUBLIC_URL` | (unset) | Public URL (for example, `https://epub.example.com`). When set, the canonical and `hreflang` `alternate` links are absolute URLs; when unset, they are relative URLs starting with `/` |
+| `EPUB_WEB_S3_BUCKET` | (unset) | Private bucket name. Leave all `EPUB_WEB_S3_*` variables unset to disable storage |
+| `EPUB_WEB_S3_ENDPOINT` | AWS S3 endpoint for the region | S3 API endpoint URL. Use HTTPS in production |
+| `EPUB_WEB_S3_REGION` | AWS region chain | Bucket region on AWS. Use `auto` on Cloudflare R2 |
+| `EPUB_WEB_S3_ACCESS_KEY_ID` | AWS credential chain | Optional S3 access key ID. Set together with the secret access key |
+| `EPUB_WEB_S3_SECRET_ACCESS_KEY` | AWS credential chain | Optional S3 secret access key |
+| `EPUB_WEB_S3_SESSION_TOKEN` | AWS credential chain | Optional session token when specifying an access key and secret |
+| `EPUB_WEB_S3_PATH_STYLE` | `false` | Use `endpoint/bucket/key` addressing. Set to `true` for R2 or a compatible service that requires it |
+| `EPUB_WEB_S3_PRESIGN_TTL` | `15m` | Maximum lifetime of a signed URL, as a Go duration in whole seconds (up to `168h`) |
+| `EPUB_WEB_S3_RETENTION` | `24h` | Maximum logical project lifetime, as a positive Go duration in whole seconds |
+
+## Temporary object storage
+
+The shared Go storage layer supports direct browser-to-bucket uploads and downloads through signed URLs. The Build and Extract endpoints documented below still use multipart requests. Deployments using those endpoints alone can leave all storage settings unset. Invalid connection settings prevent the storage layer from opening. Invalid signature and retention durations use the defaults listed above.
+
+### Bucket and credentials
+
+- **AWS S3.** Create a private general-purpose bucket in the application's region and keep S3 Block Public Access enabled. Set the bucket name and use a workload role or another AWS credential chain source. Set the region explicitly if it is absent from the AWS configuration.
+- **Cloudflare R2.** Create a private bucket with public access disabled. Use the bucket's S3 endpoint (normally `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`), the `auto` region, and path-style addressing. Create a bucket-scoped object read/write API token and use its S3 access key ID and secret access key on the server. Signed URLs use the S3 API endpoint rather than a public bucket hostname. [R2 presigned URL documentation](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
+- Grant the server read, write, delete, and abort-multipart access to the temporary object prefixes. If the application needs to distinguish missing objects from permission failures on AWS, grant `s3:ListBucket` on the dedicated bucket so AWS can return `404` on missing objects. Keep lifecycle configuration permissions with the operator. [AWS HeadObject permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html#API_HeadObject_RequestSyntax)
+
+### Lifecycle and expiry
+
+Configure bucket lifecycle rules before issuing signed URLs. Use the common prefix `epub-web/tmp/` or apply equivalent rules to all three prefixes.
+
+| Prefix                    | Contents                     |
+| ------------------------- | ---------------------------- |
+| `epub-web/tmp/inputs/`    | Uploaded source files        |
+| `epub-web/tmp/outputs/`   | Finished EPUB and ZIP files  |
+| `epub-web/tmp/manifests/` | Server-side project metadata |
+
+Set object expiration to **one day** by default and abort incomplete multipart uploads after **one day**. Keep these settings aligned with the deployment's retention policy. Use a dedicated bucket without versioning, or configure expiration for noncurrent versions and removal of expired delete markers as well. Rules must be present in the bucket itself so they continue to work across application restarts. [AWS lifecycle rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html), [R2 lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
+
+At the logical project deadline the storage layer rejects access and stops issuing URLs. It caps a signed URL's lifetime by the project deadline. A URL signed with temporary AWS credentials also depends on when those credentials expire. Physical deletion follows the bucket's asynchronous lifecycle schedule and can occur later. Callers can explicitly delete objects, including expired objects. An unexpired PUT URL is still usable if its input is deleted, so an immediate discard workflow must account for outstanding grants and in-flight uploads.
+
+### Browser CORS
+
+Allow the application's exact origin on the private bucket, with `PUT` and `GET` and any headers returned with the signed request. For example, an S3-style CORS rule for a single origin uses the following settings.
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://epub.example.com"],
+    "AllowedMethods": ["PUT", "GET"],
+    "AllowedHeaders": ["Content-Type", "Cache-Control", "If-None-Match"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 300
+  }
+]
+```
+
+Return the signed URL and required headers to the browser while keeping the secret access key on the server. Treat the URL as a bearer credential and keep it out of logs. Use a file or Blob as the PUT body so the browser supplies its byte length. [R2 CORS documentation](https://developers.cloudflare.com/r2/buckets/cors/)
 
 ## API endpoints
 
