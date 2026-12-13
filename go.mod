@@ -1,17 +1,6 @@
 module github.com/publira/epub-web
 
-go 1.26.1
-
-require (
-	github.com/aws/aws-sdk-go-v2 v1.49.1
-	github.com/aws/aws-sdk-go-v2/config v1.33.30
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.11
-	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.6.6
-	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
-	github.com/publira/epub v0.8.1
-	golang.org/x/image v0.49.0
-	golang.org/x/sync v0.25.0
-)
+go 1.27
 
 require (
 	cel.dev/expr v0.25.3 // indirect
@@ -74,8 +63,16 @@ require (
 require (
 	cloud.google.com/go/auth v0.24.6
 	cloud.google.com/go/storage v1.71.1
+	github.com/aws/aws-sdk-go-v2 v1.49.1
+	github.com/aws/aws-sdk-go-v2/config v1.33.30
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.11
+	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.6.6
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
 	github.com/aws/smithy-go v1.30.0
 	github.com/google/uuid v1.6.0
+	github.com/publira/epub v0.8.1
+	golang.org/x/image v0.49.0
+	golang.org/x/sync v0.25.0
 	google.golang.org/api v0.318.0
 	nextjs.org/go v0.0.0
 )
