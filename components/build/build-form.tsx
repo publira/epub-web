@@ -81,6 +81,11 @@ import {
   BuildMetadataControls,
   getBuildMetadata,
 } from "./build-metadata-controls";
+import {
+  BuildProfileControls,
+  BuildProfileFindings,
+} from "./build-profile-controls";
+import type { BuildProfileResult } from "./build-profile-controls";
 import { BuildQualityControls } from "./build-quality-controls";
 import { BuildResultDownload, useBuildResult } from "./build-result-download";
 import {
@@ -176,6 +181,9 @@ export const BuildForm = () => {
     null
   );
 
+  const [profileResult, setProfileResult] =
+    useDraftState<BuildProfileResult | null>("build.profileResult", null);
+
   const { recordOutput, clearOutput } = useBuildResult();
   const config = useAppConfigPromise();
   const uploads = useDraftUploads("build");
@@ -241,8 +249,11 @@ export const BuildForm = () => {
       );
       setSuccess(null);
     },
-    onSuccess: (result) => {
+    onSuccess: (result, { profile }) => {
       clearClientValidationBlock();
+      if (profile) {
+        setProfileResult({ requested: profile, report: result.profileReport });
+      }
       if ("url" in result) {
         triggerURLDownload(result.url, result.filename);
         recordOutput(result);
@@ -281,6 +292,7 @@ export const BuildForm = () => {
       await whileRunning(setIsSending, async () => {
         setError(null);
         setSuccess(null);
+        setProfileResult(null);
 
         const title = value.title.trim();
         const authors = value.authors
@@ -348,6 +360,7 @@ export const BuildForm = () => {
               value.language ||
               resolveEpubLanguage(locale, limits.supportedLanguages),
             layout: value.layout,
+            ...(value.profile !== "none" && { profile: value.profile }),
             quality,
             spread: value.spread,
             ...(value.splitPolicy !== "auto" && {
@@ -955,6 +968,25 @@ export const BuildForm = () => {
           </form.Field>
         )}
 
+        <form.Field name="profile">
+          {(field) => (
+            <BuildProfileControls
+              id={`${fieldId}-profile`}
+              value={field.state.value}
+              onChange={field.handleChange}
+              onApplyJPEG={() =>
+                form.setFieldValue("imageQuality", {
+                  format: "jpeg",
+                  jpegQuality: null,
+                  longEdge: null,
+                  preset: "standard",
+                })
+              }
+              disabled={isSubmitting}
+            />
+          )}
+        </form.Field>
+
         <form.Field name="imageQuality">
           {(field) => (
             <BuildQualityControls
@@ -1149,6 +1181,7 @@ export const BuildForm = () => {
             draft.write(getEmptyBuildValues());
             setBuildImport(null);
             clearOutput();
+            setProfileResult(null);
             setIsLanguagePicked(false);
             setError(null);
             setSuccess(null);
@@ -1174,6 +1207,7 @@ export const BuildForm = () => {
       </form>
 
       <BuildResultDownload queue={uploads.queue} />
+      <BuildProfileFindings result={profileResult} />
       {error && (
         <p className="mb-0 font-medium text-destructive">{error(intl)}</p>
       )}

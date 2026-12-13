@@ -37,6 +37,12 @@ export const png = (
   );
 };
 
+/** A one-pixel GIF for formats supported by only some profiles. */
+export const gif = () =>
+  new Uint8Array(
+    Buffer.from("R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=", "base64")
+  );
+
 /** The header a browser sends with a request from the page itself. */
 export const sameOrigin = { "Sec-Fetch-Site": "same-origin" };
 

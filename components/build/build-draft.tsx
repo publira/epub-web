@@ -2,6 +2,7 @@ import { isBuildAsset } from "#lib/build";
 import type { BuildEntry, BuildSplitPolicy } from "#lib/build";
 import { getChapterRows } from "#lib/build-chapters";
 import type { ChapterMarker } from "#lib/build-chapters";
+import type { BuildProfile } from "#lib/build-profile";
 import type { ImageQualityValues } from "#lib/build-quality";
 import type { BuildMetadata, ExtractMetadata } from "#lib/publication";
 
@@ -54,6 +55,7 @@ export const getEmptyBuildValues = () => ({
   layout: "pre-paginated" as BuildLayout,
   metadata: { reuseIdentifier: false } as MetadataValues,
   imageQuality: originalQuality,
+  profile: "none" as BuildProfile,
   spread: "right",
   splitPolicy: "auto" as BuildSplitPolicy,
   title: "",

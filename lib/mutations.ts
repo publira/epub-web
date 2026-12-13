@@ -7,6 +7,8 @@ import type {
 } from "./build";
 import { chapterEntriesSchema } from "./build-chapters";
 import type { ChapterEntry } from "./build-chapters";
+import { buildProfileReportSchema } from "./build-profile";
+import type { BuildProfileReport, PublicationProfile } from "./build-profile";
 import type { BuildImageQuality } from "./build-quality";
 import type { BuildViewport } from "./build-viewport";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
@@ -130,6 +132,7 @@ interface BuildMutationParams {
   blankPages?: ReturnType<typeof getBuildBlankPages>;
   viewport?: BuildViewport;
   quality?: BuildImageQuality;
+  profile?: PublicationProfile;
   uploads?: UploadRefs;
 }
 
@@ -170,6 +173,7 @@ const apiErrorMessageResolvers: Record<
       : intl.t("error.imagePixelsLimit.unknown"),
   invalid_epub: (intl) => intl.t("error.invalidEpub"),
   invalid_image: (intl) => intl.t("error.invalidImage"),
+  invalid_profile: (intl) => intl.t("build.profile.invalid"),
   invalid_metadata: (intl) => intl.t("build.metadata.invalid"),
   invalid_chapters: (intl) => intl.t("build.chapters.invalid"),
   invalid_layout: (intl) => intl.t("error.invalidLayout"),
@@ -320,6 +324,9 @@ const buildFormData = (params: BuildMutationParams) => {
   })) {
     data.set(name, String(value));
   }
+  if (params.profile) {
+    data.set("profile", params.profile);
+  }
   if (params.splitPolicy) {
     data.set("split_policy", params.splitPolicy);
   }
@@ -341,9 +348,10 @@ const buildFormData = (params: BuildMutationParams) => {
   return data;
 };
 
-type BuildResult =
+type BuildResult = (
   | { blob: Blob; filename: string }
-  | z.infer<typeof buildDownloadSchema>;
+  | z.infer<typeof buildDownloadSchema>
+) & { profileReport?: BuildProfileReport };
 
 export const buildMutationFn = async (
   params: BuildMutationParams
@@ -385,9 +393,24 @@ export const buildMutationFn = async (
     throw await toApiError(res, "build_failed", "Failed to build EPUB.");
   }
 
+  let profileReport: BuildProfileReport | undefined;
+  if (params.profile) {
+    try {
+      const report = buildProfileReportSchema.parse(
+        JSON.parse(res.headers.get("X-EPUB-Build-Profile") ?? "null")
+      );
+      if (report.profile === params.profile) {
+        profileReport = report;
+      }
+    } catch {
+      // Keep the EPUB available if the report header was stripped.
+    }
+  }
+  const report = profileReport ? { profileReport } : {};
+
   if (uploads) {
     try {
-      return buildDownloadSchema.parse(await res.json());
+      return { ...buildDownloadSchema.parse(await res.json()), ...report };
     } catch {
       throw new ApiError("build_failed", "");
     }
@@ -399,7 +422,7 @@ export const buildMutationFn = async (
     `${params.title || "Untitled"}.epub`
   );
 
-  return { blob, filename };
+  return { blob, filename, ...report };
 };
 
 export type ReadingDirection = "ltr" | "rtl";

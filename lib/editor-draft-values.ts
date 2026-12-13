@@ -10,6 +10,7 @@ import {
   getChapterRows,
   maxChapterTitleBytes,
 } from "./build-chapters";
+import { buildProfileSchema } from "./build-profile";
 import { imageFormats, imagePresets } from "./build-quality";
 import { draftRefKey, draftRefSchema } from "./editor-draft";
 import type { DraftRef } from "./editor-draft";
@@ -104,6 +105,7 @@ const build = z.object({
   language: z.string(),
   layout: z.enum(["pre-paginated", "reflowable"]),
   metadata: buildMetadata,
+  profile: buildProfileSchema.default("none"),
   splitPolicy: z.enum(["auto", "keep"]),
   spread: z.enum(["left", "center", "right"]),
   title: z.string(),

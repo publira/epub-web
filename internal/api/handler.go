@@ -2,6 +2,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"mime/multipart"
@@ -28,6 +29,7 @@ type ErrorResponse struct {
 }
 
 type BuildRequest struct {
+	Profile         string `json:"profile"`
 	Title           string
 	Authors         []string
 	Direction       string
@@ -163,6 +165,17 @@ func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images
 	if err := r.Context().Err(); err != nil {
 		writeJSONError(w, http.StatusGatewayTimeout, "request_timeout", "Request timed out.")
 		return
+	}
+
+	if book.Profile != nil {
+		// The report contains a fixed set of finding codes and one generated
+		// path per code, keeping the header small on both Build transports.
+		report, err := json.Marshal(book.Profile)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "build_failed", "Failed to report publication profile checks.")
+			return
+		}
+		w.Header().Set("X-EPUB-Build-Profile", string(report))
 	}
 
 	if err := publish(book); err != nil {

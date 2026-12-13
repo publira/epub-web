@@ -416,6 +416,92 @@ describe("build form EPUB language", () => {
     });
   });
 
+  it("keeps profile checking separate from opt-in image changes and localizes findings", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
+    const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(new Blob(["epub"]), {
+        headers: {
+          "X-EPUB-Build-Profile": JSON.stringify({
+            findings: [
+              {
+                code: "imageName",
+                count: 1,
+                path: "item/image/p-001.gif",
+                severity: "error",
+              },
+            ],
+            profile: "ebpaj",
+          }),
+        },
+      })
+    );
+    const switchLocale = await renderBuildForm("en");
+    const profile = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Publication profile",
+    });
+    expect({
+      options: [...profile.options].map(({ value }) => value),
+      selected: profile.value,
+    }).toStrictEqual({
+      options: ["none", "ebpaj", "kadokawa", "kindle"],
+      selected: "none",
+    });
+    fireEvent.change(profile, { target: { value: "ebpaj" } });
+    const preset = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Image resolution and compression",
+    });
+    expect(preset.value).toBe("original");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use Standard JPEG settings" })
+    );
+    const format = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Output format",
+    });
+    expect({ format: format.value, preset: preset.value }).toStrictEqual({
+      format: "jpeg",
+      preset: "standard",
+    });
+    fireEvent.change(preset, { target: { value: "original" } });
+
+    fireEvent.change(
+      document.querySelector(
+        "input[type=file][accept^=image]"
+      ) as HTMLInputElement,
+      {
+        target: {
+          files: [new File(["gif"], "page.gif", { type: "image/gif" })],
+        },
+      }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Generate and download EPUB" })
+    );
+    await screen.findByRole("heading", {
+      name: "EBPAJ checks on the last build",
+    });
+    const sent = fetcher.mock.lastCall?.[1]?.body as FormData;
+    expect({
+      profile: sent.get("profile"),
+      preset: sent.get("image_preset"),
+    }).toStrictEqual({
+      preset: null,
+      profile: "ebpaj",
+    });
+    screen.getByText(/does not meet the selected profile/u);
+
+    await switchLocale("ja");
+    screen.getByRole("heading", {
+      name: "直近に生成した EPUB の EBPAJ チェック",
+    });
+    expect(
+      screen.getByRole<HTMLSelectElement>("combobox", {
+        name: "出版プロファイル",
+      }).value
+    ).toBe("ebpaj");
+  });
+
   it("validates custom quality settings against deployment limits", async () => {
     const limits = Promise.resolve({ ...config, maxImageLongEdge: 750 });
     await act(async () => {

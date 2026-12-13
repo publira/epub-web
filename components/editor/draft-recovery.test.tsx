@@ -71,6 +71,18 @@ describe(DraftRecovery, () => {
     vi.unstubAllGlobals();
   });
 
+  it("defaults to no profile for drafts saved before profile selection", () => {
+    const previous = createDrafts();
+    const { profile: _profile, ...oldValues } = getEmptyBuildValues();
+    previous.set("build.values", { ...oldValues, title: "Saved book" });
+    const restored = createDrafts();
+    restoreDraft(restored, captureDraft(previous)?.editor, [], []);
+    expect(restored.get("build.values")).toMatchObject({
+      profile: "none",
+      title: "Saved book",
+    });
+  });
+
   it("waits for a resume decision, restores confirmed files in order, and asks for missing files", async () => {
     const previous = createDrafts();
     const page = {
@@ -96,6 +108,7 @@ describe(DraftRecovery, () => {
         { assetId: "second", id: "unavailable", title: "Missing" },
         { assetId: "first", id: "intro", title: "序章" },
       ],
+      profile: "kindle",
       spread: "center",
       title: "Recovered book",
     });
@@ -132,7 +145,10 @@ describe(DraftRecovery, () => {
       values: drafts.get("build.values"),
     }).toMatchObject({
       file: { url: expect.stringContaining("/api/v1/uploads/download?") },
-      values: { chapters: [{ assetId: "first", id: "intro", title: "序章" }] },
+      values: {
+        chapters: [{ assetId: "first", id: "intro", title: "序章" }],
+        profile: "kindle",
+      },
     });
   });
 

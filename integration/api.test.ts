@@ -19,7 +19,7 @@ import {
   getBuildPagePreviews,
 } from "#lib/build-viewport";
 
-import { png, readJSONError, sameOrigin } from "./fixtures";
+import { gif, png, readJSONError, sameOrigin } from "./fixtures";
 import { startServer } from "./server";
 import type { RunningServer } from "./server";
 
@@ -83,6 +83,7 @@ describe("the API", () => {
     const response = await post(server, "/api/build", buildForm(3));
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("X-EPUB-Build-Profile")).toBeNull();
     expect({
       "content-disposition": response.headers.get("content-disposition"),
       "content-type": response.headers.get("content-type"),
@@ -93,6 +94,42 @@ describe("the API", () => {
       "content-type": "application/epub+zip",
       "x-content-type-options": "nosniff",
     });
+  });
+
+  it("reports publication profile errors alongside the unchanged EPUB", async () => {
+    const image = gif();
+    const form = buildForm(0);
+    form.set("profile", "ebpaj");
+    form.set("images", new Blob([image], { type: "image/gif" }), "page.gif");
+    const response = await post(server, "/api/build", form);
+    const archive = unzipSync(new Uint8Array(await response.arrayBuffer()));
+
+    expect({
+      image: archive["item/image/p-001.gif"],
+      report: JSON.parse(
+        response.headers.get("X-EPUB-Build-Profile") ?? "null"
+      ) as unknown,
+      status: response.status,
+    }).toStrictEqual({
+      image,
+      report: {
+        findings: [
+          {
+            code: "imageName",
+            count: 1,
+            path: "item/image/p-001.gif",
+            severity: "error",
+          },
+        ],
+        profile: "ebpaj",
+      },
+      status: 200,
+    });
+
+    form.set("profile", "unknown");
+    await expect(
+      readJSONError(await post(server, "/api/build", form))
+    ).resolves.toMatchObject(jsonError(400, "invalid_profile"));
   });
 
   it("extracts the images of an EPUB with its reading metadata", async () => {
