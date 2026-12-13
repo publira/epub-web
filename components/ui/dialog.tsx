@@ -1,5 +1,5 @@
+import { cn } from "cn";
 import { X } from "lucide-react";
-import { twMerge } from "tailwind-merge";
 
 import { useDialogScrollLock } from "#lib/hooks";
 
@@ -32,7 +32,7 @@ export const Dialog = ({
 
   return (
     <dialog
-      className={twMerge(
+      className={cn(
         "fixed top-1/2 left-1/2 m-0 max-h-[80dvh] w-[min(680px,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-surface border border-border bg-card p-0 text-base text-card-foreground shadow-floating backdrop:bg-foreground/20 backdrop:backdrop-blur-xs",
         className
       )}
@@ -49,14 +49,14 @@ export const DialogContent = ({
   className,
   ...props
 }: DialogContentProps) => (
-  <article className={twMerge("p-6", className)} {...props}>
+  <article className={cn("p-6", className)} {...props}>
     {children}
   </article>
 );
 
 export const DialogClose = ({ className, ...props }: DialogCloseProps) => (
   <form
-    className={twMerge("sticky top-4 z-10 ml-auto w-fit", className)}
+    className={cn("sticky top-4 z-10 ml-auto w-fit", className)}
     method="dialog"
   >
     <Button size="icon" type="submit" variant="ghost" {...props}>

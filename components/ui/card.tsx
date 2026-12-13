@@ -1,4 +1,4 @@
-import { twMerge } from "tailwind-merge";
+import { cn } from "cn";
 
 /**
  * An in-flow surface: a step from the page to `card` and one hairline, not a
@@ -9,7 +9,7 @@ export const Card = ({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={twMerge(
+    className={cn(
       "border border-border bg-card text-card-foreground",
       className
     )}

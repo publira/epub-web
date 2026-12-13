@@ -1,5 +1,5 @@
+import { cn } from "cn";
 import { useCallback, useState } from "react";
-import { twJoin, twMerge } from "tailwind-merge";
 
 interface FilePickerProps extends Omit<React.ComponentProps<"input">, "type"> {
   ctaText: string;
@@ -89,13 +89,11 @@ export const FilePicker = ({
     // Drag-and-drop target is intentionally a label wrapping the file input.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <label
-      className={twMerge(
-        twJoin(
-          "block w-full rounded-control border border-dashed border-input bg-card px-4 py-4 transition-colors duration-state ease-state",
-          !disabled && "cursor-pointer hover:bg-muted",
-          disabled && "cursor-not-allowed opacity-50",
-          isDragOver && !disabled && "border-primary bg-accent ring-2 ring-ring"
-        ),
+      className={cn(
+        "block w-full rounded-control border border-dashed border-input bg-card px-4 py-4 transition-colors duration-state ease-state",
+        !disabled && "cursor-pointer hover:bg-muted",
+        disabled && "cursor-not-allowed opacity-50",
+        isDragOver && !disabled && "border-primary bg-accent ring-2 ring-ring",
         className
       )}
       onDragEnter={handleDragEnter}

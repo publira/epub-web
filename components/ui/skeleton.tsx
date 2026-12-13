@@ -1,11 +1,11 @@
-import { twMerge } from "tailwind-merge";
+import { cn } from "cn";
 
 export const Skeleton = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={twMerge(
+    className={cn(
       "rounded-control bg-muted motion-safe:animate-pulse",
       className
     )}
