@@ -1,0 +1,81 @@
+package config
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestS3(t *testing.T) {
+	for _, name := range []string{
+		"EPUB_WEB_S3_BUCKET", "EPUB_WEB_S3_ENDPOINT", "EPUB_WEB_S3_REGION",
+		"EPUB_WEB_S3_ACCESS_KEY_ID", "EPUB_WEB_S3_SECRET_ACCESS_KEY", "EPUB_WEB_S3_SESSION_TOKEN",
+		"EPUB_WEB_S3_PATH_STYLE", "EPUB_WEB_S3_PRESIGN_TTL", "EPUB_WEB_S3_RETENTION",
+	} {
+		t.Setenv(name, "")
+	}
+
+	if settings, err := S3(); err != nil || settings != (S3Settings{}) {
+		t.Fatal("storage should be disabled with no settings")
+	}
+	t.Setenv("EPUB_WEB_S3_BUCKET", "temporary-books")
+	settings, err := S3()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Bucket != "temporary-books" || settings.PathStyle ||
+		settings.PresignTTL != 15*time.Minute || settings.Retention != 24*time.Hour {
+		t.Fatal("unexpected default storage settings")
+	}
+
+	t.Setenv("EPUB_WEB_S3_REGION", "auto")
+	t.Setenv("EPUB_WEB_S3_ENDPOINT", "https://example.r2.cloudflarestorage.com")
+	t.Setenv("EPUB_WEB_S3_PATH_STYLE", "true")
+	t.Setenv("EPUB_WEB_S3_ACCESS_KEY_ID", "test-key")
+	t.Setenv("EPUB_WEB_S3_SECRET_ACCESS_KEY", "test-secret")
+	t.Setenv("EPUB_WEB_S3_SESSION_TOKEN", "test-token")
+	t.Setenv("EPUB_WEB_S3_PRESIGN_TTL", "5m")
+	t.Setenv("EPUB_WEB_S3_RETENTION", "48h")
+
+	want := S3Settings{
+		Bucket: "temporary-books", Region: "auto", Endpoint: "https://example.r2.cloudflarestorage.com", PathStyle: true,
+		AccessKeyID: "test-key", SecretAccessKey: "test-secret", SessionToken: "test-token",
+		PresignTTL: 5 * time.Minute, Retention: 48 * time.Hour,
+	}
+	if got, err := S3(); err != nil || got != want {
+		t.Fatal("valid custom storage settings were not loaded")
+	}
+}
+
+func TestInvalidS3Configuration(t *testing.T) {
+	t.Setenv("EPUB_WEB_S3_BUCKET", "temporary-books")
+	for _, test := range []struct {
+		name     string
+		variable string
+		value    string
+		want     string
+	}{
+		{"missing bucket", "EPUB_WEB_S3_BUCKET", "", "BUCKET"},
+		{"invalid bucket", "EPUB_WEB_S3_BUCKET", "bucket/path", "BUCKET"},
+		{"relative endpoint", "EPUB_WEB_S3_ENDPOINT", "objects.example.com", "ENDPOINT"},
+		{"endpoint credentials", "EPUB_WEB_S3_ENDPOINT", "https://user:private-data@example.com", "ENDPOINT"},
+		{"endpoint query", "EPUB_WEB_S3_ENDPOINT", "https://example.com/?secret=private-data", "ENDPOINT"},
+		{"partial credentials", "EPUB_WEB_S3_ACCESS_KEY_ID", "private-data", "ACCESS_KEY_ID"},
+		{"orphaned session token", "EPUB_WEB_S3_SESSION_TOKEN", "private-data", "ACCESS_KEY_ID"},
+		{"invalid path style", "EPUB_WEB_S3_PATH_STYLE", "enabled", "PATH_STYLE"},
+		{"zero signature duration", "EPUB_WEB_S3_PRESIGN_TTL", "0s", "PRESIGN_TTL"},
+		{"fractional signature duration", "EPUB_WEB_S3_PRESIGN_TTL", "1.5s", "PRESIGN_TTL"},
+		{"signature duration above S3 limit", "EPUB_WEB_S3_PRESIGN_TTL", "169h", "PRESIGN_TTL"},
+		{"negative retention", "EPUB_WEB_S3_RETENTION", "-1h", "RETENTION"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("EPUB_WEB_S3_REGION", "auto")
+			t.Setenv(test.variable, test.value)
+			settings, err := S3()
+			if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "private-data") ||
+				settings != (S3Settings{}) {
+				t.Fatal("expected a configuration error that identifies the setting without its value")
+			}
+		})
+	}
+}
