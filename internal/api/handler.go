@@ -12,10 +12,10 @@ import (
 )
 
 // Build is POST /api/build: images in, a fixed-layout EPUB out.
-var Build http.Handler = withLog(withFetchSiteCheck(withTimeout(withLimit(handleBuild))))
+var Build http.Handler = withLog(withFetchSiteCheck(withTimeout(withConversionLimit(handleBuild))))
 
 // Extract is POST /api/extract: an EPUB in, its spine images as a ZIP out.
-var Extract http.Handler = withLog(withFetchSiteCheck(withTimeout(withLimit(handleExtract))))
+var Extract http.Handler = withLog(withFetchSiteCheck(withTimeout(withConversionLimit(handleExtract))))
 
 type ErrorResponse struct {
 	Code    string `json:"code"`
@@ -30,12 +30,16 @@ type BuildRequest struct {
 	Spread         string
 	Language       string
 	Cover          bool
-	ViewportMode   string
-	ViewportWidth  string
-	ViewportHeight string
+	ViewportMode   string `json:"viewport"`
+	ViewportWidth  string `json:"viewport_width"`
+	ViewportHeight string `json:"viewport_height"`
 }
 
 func handleExtract(w http.ResponseWriter, r *http.Request) {
+	if isJSON(r) {
+		handleObjectExtract(w, r)
+		return
+	}
 	file, header, err := r.FormFile("epub")
 	if err != nil {
 		slog.Warn("extract: missing epub file", "error", err)
@@ -44,14 +48,18 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = file.Close() }()
 
-	slog.Info("extract: start", "filename", header.Filename, "size", header.Size)
+	writeExtract(w, r, file, header.Filename, header.Size)
+}
 
-	extracted, err := extractSpineImageRefs(r.Context(), file, header)
+func writeExtract(w http.ResponseWriter, r *http.Request, file multipart.File, name string, size int64) {
+	slog.Info("extract: start", "filename", name, "size", size)
+
+	extracted, err := extractSpineImageRefs(r.Context(), file, name)
 	if err != nil {
 		if writeHandledRequestError(w, err) {
 			return
 		}
-		slog.Error("extract: unexpected failure", "filename", header.Filename, "error", err)
+		slog.Error("extract: unexpected failure", "filename", name, "error", err)
 		writeJSONError(w, http.StatusInternalServerError, "extract_images_failed", "Failed to extract images.")
 		return
 	}
@@ -61,10 +69,10 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slog.Info("extract: checks done", "filename", header.Filename, "images", len(extracted.refs))
+	slog.Info("extract: checks done", "filename", name, "images", len(extracted.refs))
 
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", buildExtractContentDisposition(header.Filename))
+	w.Header().Set("Content-Disposition", buildExtractContentDisposition(name))
 	w.Header().Set("X-EPUB-Reading-Direction", extracted.readingDirection)
 	w.Header().Set("X-EPUB-Spread-Start", strconv.Itoa(extracted.spreadStartIndex))
 	w.Header().Set("X-EPUB-Title", url.PathEscape(extracted.title))
@@ -72,26 +80,32 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-EPUB-Image-MIME-Types", imageMimeTypes)
 	}
 
-	if err := writeExtractArchive(r.Context(), w, header.Filename, extracted.refs); err != nil {
+	if err := writeExtractArchive(r.Context(), w, name, extracted.refs); err != nil {
 		return
 	}
 
-	slog.Info("extract: done", "filename", header.Filename, "images", len(extracted.refs))
+	slog.Info("extract: done", "filename", name, "images", len(extracted.refs))
 }
 
 func handleBuild(w http.ResponseWriter, r *http.Request) {
+	if isJSON(r) {
+		handleObjectBuild(w, r)
+		return
+	}
 	req := parseBuildRequest(r)
 
-	files := r.MultipartForm.File["images"]
-
-	slog.Info("build: start", "title", req.Title, "images", len(files), "direction", req.Direction, "spread", req.Spread, "language", req.Language, "cover", req.Cover)
-
-	images, closeImages, err := openMultipartBuildImages(files)
+	images, closeImages, err := openMultipartBuildImages(r.MultipartForm.File["images"])
 	if err != nil {
 		writeHandledRequestError(w, err)
 		return
 	}
 	defer closeImages()
+
+	writeBuild(w, r, req, images)
+}
+
+func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images []buildImage) {
+	slog.Info("build: start", "title", req.Title, "images", len(images), "direction", req.Direction, "spread", req.Spread, "language", req.Language, "cover", req.Cover)
 
 	doc, err := buildDocument(r.Context(), req, images)
 	if err != nil {

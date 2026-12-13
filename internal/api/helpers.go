@@ -84,7 +84,7 @@ func parseBuildRequest(r *http.Request) BuildRequest {
 	language := strings.TrimSpace(r.FormValue("language"))
 	coverStr := strings.TrimSpace(r.FormValue("cover"))
 
-	req := BuildRequest{
+	return normalizeBuildRequest(BuildRequest{
 		Title:          title,
 		Authors:        authors,
 		Direction:      direction,
@@ -95,8 +95,19 @@ func parseBuildRequest(r *http.Request) BuildRequest {
 		ViewportMode:   r.FormValue("viewport"),
 		ViewportWidth:  r.FormValue("viewport_width"),
 		ViewportHeight: r.FormValue("viewport_height"),
-	}
+	})
+}
 
+func normalizeBuildRequest(req BuildRequest) BuildRequest {
+	req.Title = strings.TrimSpace(req.Title)
+	req.Language = strings.TrimSpace(req.Language)
+	authors := req.Authors[:0]
+	for _, author := range req.Authors {
+		if name := strings.TrimSpace(author); name != "" {
+			authors = append(authors, name)
+		}
+	}
+	req.Authors = authors
 	if req.Title == "" {
 		req.Title = "Untitled"
 	}
@@ -206,7 +217,7 @@ func toASCIIFilename(filename string) string {
 	return result
 }
 
-func extractSpineImageRefs(ctx context.Context, file multipart.File, header *multipart.FileHeader) (*extractedSpineImages, error) {
+func extractSpineImageRefs(ctx context.Context, file multipart.File, filename string) (*extractedSpineImages, error) {
 	size, err := getFileSize(file)
 	if err != nil {
 		slog.Error("extract: failed to get file size", "error", err)
@@ -220,19 +231,19 @@ func extractSpineImageRefs(ctx context.Context, file multipart.File, header *mul
 
 	doc, err := epub.Decode(file, size)
 	if err != nil {
-		slog.Warn("extract: failed to decode epub", "filename", header.Filename, "error", err)
+		slog.Warn("extract: failed to decode epub", "filename", filename, "error", err)
 		return nil, newBadRequestError("invalid_epub", "Failed to decode EPUB.", err)
 	}
 
 	maxPages := config.MaxPages()
 	if maxPages > 0 && len(doc.Pages) > maxPages {
-		slog.Warn("extract: too many pages", "filename", header.Filename, "pages", len(doc.Pages), "maxPages", maxPages)
+		slog.Warn("extract: too many pages", "filename", filename, "pages", len(doc.Pages), "maxPages", maxPages)
 		return nil, newBadRequestError("page_limit_exceeded", "Page limit exceeded.", fmt.Errorf("page count %d exceeded max pages %d", len(doc.Pages), maxPages))
 	}
 
 	refs, err := doc.ExtractReferencedImagesFromSpine()
 	if err != nil {
-		slog.Error("extract: failed to extract images", "filename", header.Filename, "error", err)
+		slog.Error("extract: failed to extract images", "filename", filename, "error", err)
 		return nil, &requestError{
 			status:  http.StatusInternalServerError,
 			code:    "extract_images_failed",
@@ -241,7 +252,7 @@ func extractSpineImageRefs(ctx context.Context, file multipart.File, header *mul
 		}
 	}
 
-	if err := validateExtractRefs(ctx, header.Filename, refs); err != nil {
+	if err := validateExtractRefs(ctx, filename, refs); err != nil {
 		return nil, err
 	}
 

@@ -69,5 +69,15 @@
     { "env": " en , fr ", "want": ["en", "fr"] },
     { "env": "en,,fr,", "want": ["en", "fr"] },
     { "env": " , ", "want": ["ja", "en"] }
+  ],
+  "EPUB_WEB_UPLOAD_SESSION_SECRET": [
+    { "env": null, "want": false },
+    { "env": "", "want": false },
+    { "env": "not-a-key", "want": false },
+    { "env": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "want": true },
+    { "env": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "want": true },
+    { "env": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "want": false },
+    { "env": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "want": false },
+    { "env": "AAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAAAAAAAAA", "want": false }
   ]
 }

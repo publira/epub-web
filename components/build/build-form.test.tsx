@@ -38,6 +38,7 @@ vi.mock(import("#lib/image"), async (importOriginal) => ({
 }));
 
 const config: AppConfig = {
+  directUploads: false,
   maxAssetBytes: 0,
   maxImageLongEdge: 0,
   maxImagePixels: 0,

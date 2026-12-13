@@ -53,6 +53,32 @@ jobs:
       - name: Integration test
         run: pnpm run test:integration
 
+      - name: Direct upload integration with RustFS
+        env:
+          EPUB_WEB_S3_BUCKET: epub-web-integration
+          EPUB_WEB_S3_ENDPOINT: http://127.0.0.1:9615
+          EPUB_WEB_S3_REGION: us-east-1
+          EPUB_WEB_S3_PATH_STYLE: "true"
+          EPUB_WEB_S3_ACCESS_KEY_ID: epubweb-integration
+          EPUB_WEB_S3_SECRET_ACCESS_KEY: rustfs-integration-only
+        run: |
+          rustfs_dir=$(mktemp -d)
+          curl --fail --location --retry 3 --output "$rustfs_dir/rustfs.zip" \
+            https://github.com/rustfs/rustfs/releases/download/1.0.7/rustfs-linux-x86_64-gnu-v1.0.7.zip
+          echo "4cd2ee55b75f7cb7c935eeb20f8c22f17e1453009cf1af1ff8b42f7986cba201  $rustfs_dir/rustfs.zip" | sha256sum --check
+          unzip -q "$rustfs_dir/rustfs.zip" -d "$rustfs_dir"
+          mkdir "$rustfs_dir/data"
+          RUSTFS_ACCESS_KEY="$EPUB_WEB_S3_ACCESS_KEY_ID" RUSTFS_SECRET_KEY="$EPUB_WEB_S3_SECRET_ACCESS_KEY" \
+            RUSTFS_CONSOLE_ENABLE=false "$rustfs_dir/rustfs" --address 127.0.0.1:9615 "$rustfs_dir/data" \
+            >"$rustfs_dir/rustfs.log" 2>&1 &
+          rustfs_pid=$!
+          trap 'kill "$rustfs_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused "$EPUB_WEB_S3_ENDPOINT/health"
+          AWS_ACCESS_KEY_ID="$EPUB_WEB_S3_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$EPUB_WEB_S3_SECRET_ACCESS_KEY" \
+            AWS_DEFAULT_REGION="$EPUB_WEB_S3_REGION" aws --endpoint-url "$EPUB_WEB_S3_ENDPOINT" \
+            s3api create-bucket --bucket "$EPUB_WEB_S3_BUCKET"
+          pnpm test:integration integration/uploads.test.ts
+
   go:
     name: Go
     runs-on: ubuntu-26.04

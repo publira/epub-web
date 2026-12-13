@@ -25,6 +25,7 @@ vi.mock(import("next/navigation"), async (importOriginal) => ({
 }));
 
 const limits = Promise.resolve<AppConfig>({
+  directUploads: false,
   maxAssetBytes: 0,
   maxImageLongEdge: 0,
   maxImagePixels: 0,

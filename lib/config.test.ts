@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   getAppConfig,
+  getDirectUploads,
   getMaxAssetBytes,
   getMaxImageLongEdge,
   getMaxImagePixels,
@@ -18,7 +19,7 @@ import {
 
 interface ConfigCase {
   env: string | null;
-  want: number | string[];
+  want: boolean | number | string[];
 }
 
 // The cases `internal/config/config_test.go` runs against the Go getters.
@@ -31,7 +32,7 @@ const cases = JSON.parse(
 
 const getters: Record<
   string,
-  (env: Record<string, string | undefined>) => number | string[]
+  (env: Record<string, string | undefined>) => boolean | number | string[]
 > = {
   EPUB_WEB_MAX_ASSET_BYTES: getMaxAssetBytes,
   EPUB_WEB_MAX_IMAGE_LONG_EDGE: getMaxImageLongEdge,
@@ -40,6 +41,8 @@ const getters: Record<
   EPUB_WEB_MAX_UPLOAD_SIZE: getMaxUploadMB,
   EPUB_WEB_REQUEST_TIMEOUT: getRequestTimeoutMs,
   EPUB_WEB_SUPPORTED_LANGUAGES: getSupportedLanguages,
+  EPUB_WEB_UPLOAD_SESSION_SECRET: (env) =>
+    getDirectUploads({ ...env, EPUB_WEB_S3_BUCKET: "test-bucket" }),
 };
 
 describe("the cases shared with internal/config", () => {
@@ -129,6 +132,7 @@ describe(getAppConfig, () => {
         EPUB_WEB_SUPPORTED_LANGUAGES: "en,ja",
       })
     ).toStrictEqual({
+      directUploads: false,
       maxAssetBytes: 5_242_880,
       maxImageLongEdge: 1280,
       maxImagePixels: 12_000_000,

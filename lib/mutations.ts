@@ -3,6 +3,7 @@ import * as z from "zod";
 import type { BuildViewport } from "./build-viewport";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
 import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
+import type { UploadRefs } from "./uploads";
 import { parseFilename } from "./utils";
 import { unzipAsync } from "./zip";
 
@@ -81,6 +82,7 @@ export class ApiError extends Error {
 
 interface ExtractMutationParams {
   file: File;
+  uploads?: UploadRefs;
 }
 
 interface BuildMutationParams {
@@ -92,6 +94,7 @@ interface BuildMutationParams {
   cover: boolean;
   files: File[];
   viewport?: BuildViewport;
+  uploads?: UploadRefs;
 }
 
 interface ErrorMessageOptions {
@@ -157,9 +160,21 @@ const apiErrorMessageResolvers: Record<
       ? intl.t("error.requestTooLarge.known", { size: maxUploadMB })
       : intl.t("error.requestTooLarge.unknown"),
   unzip_failed: (intl) => intl.t("error.unzipFailed"),
+  upload_busy: (intl) => intl.t("upload.busy"),
+  upload_incomplete: (intl) => intl.t("upload.incomplete"),
+  upload_not_found: (intl) => intl.t("upload.missing"),
+  upload_quota_exceeded: (intl) => intl.t("upload.quota"),
+  upload_rate_limit: (intl) => intl.t("upload.rate"),
+  upload_session_expired: (intl) => intl.t("upload.expired"),
+  upload_unavailable: (intl) => intl.t("upload.unavailable"),
+  invalid_upload_request: (intl) => intl.t("upload.invalid"),
+  upload_image_preparation_failed: (intl) =>
+    intl.t("build.error.compressFailed"),
+  upload_image_pixels_unreadable: (intl) =>
+    intl.t("build.error.pixelsUnreadable"),
 };
 
-const toApiError = async (
+export const toApiError = async (
   res: Response,
   fallbackCode: string,
   fallbackMessage: string
@@ -191,9 +206,42 @@ export const getApiErrorMessage =
     return intl.t(options.defaultMessageKey);
   };
 
-export const buildMutationFn = async (
-  params: BuildMutationParams
-): Promise<{ blob: Blob; filename: string }> => {
+const sendConversion = async (path: string, body: FormData | object) => {
+  try {
+    return await fetch(
+      path,
+      body instanceof FormData
+        ? {
+            body,
+            method: "POST",
+          }
+        : {
+            body: JSON.stringify(body),
+            headers: { "Content-Type": "application/json" },
+            method: "POST",
+          }
+    );
+  } catch {
+    throw new ApiError("network_error", "Could not connect to the server.");
+  }
+};
+
+const buildViewportFields = (
+  viewport: BuildViewport | undefined
+): Record<string, string> => {
+  if (!viewport) {
+    return {};
+  }
+  return viewport.mode === "manual"
+    ? {
+        viewport: viewport.mode,
+        viewport_width: String(viewport.dimensions.width),
+        viewport_height: String(viewport.dimensions.height),
+      }
+    : { viewport: viewport.mode };
+};
+
+const buildFormData = (params: BuildMutationParams) => {
   const data = new FormData();
   data.set("title", params.title);
   data.set("direction", params.direction);
@@ -202,30 +250,30 @@ export const buildMutationFn = async (
   if (params.cover) {
     data.set("cover", "true");
   }
-  if (params.viewport) {
-    data.set("viewport", params.viewport.mode);
-    if (params.viewport.mode === "manual") {
-      data.set("viewport_width", String(params.viewport.dimensions.width));
-      data.set("viewport_height", String(params.viewport.dimensions.height));
-    }
+  for (const [name, value] of Object.entries(
+    buildViewportFields(params.viewport)
+  )) {
+    data.set(name, value);
   }
   for (const author of params.authors) {
     data.append("authors", author);
   }
-
   for (const file of params.files) {
     data.append("images", file);
   }
+  return data;
+};
 
-  let res: Response;
-  try {
-    res = await fetch("/api/build", {
-      body: data,
-      method: "POST",
-    });
-  } catch {
-    throw new ApiError("network_error", "Could not connect to the server.");
-  }
+export const buildMutationFn = async (
+  params: BuildMutationParams
+): Promise<{ blob: Blob; filename: string }> => {
+  const { uploads, viewport, files, ...metadata } = params;
+  const res = await sendConversion(
+    "/api/build",
+    uploads
+      ? { ...metadata, ...buildViewportFields(viewport), ...uploads }
+      : buildFormData({ ...metadata, files, viewport })
+  );
 
   if (!res.ok) {
     throw await toApiError(res, "build_failed", "Failed to build EPUB.");
@@ -251,21 +299,19 @@ export interface ExtractResult {
   zipFilename: string;
 }
 
+const extractFormData = (file: File) => {
+  const data = new FormData();
+  data.set("epub", file);
+  return data;
+};
+
 export const extractMutationFn = async (
   params: ExtractMutationParams
 ): Promise<ExtractResult> => {
-  const formData = new FormData();
-  formData.set("epub", params.file);
-
-  let res: Response;
-  try {
-    res = await fetch("/api/extract", {
-      body: formData,
-      method: "POST",
-    });
-  } catch {
-    throw new ApiError("network_error", "Could not connect to the server.");
-  }
+  const res = await sendConversion(
+    "/api/extract",
+    params.uploads ?? extractFormData(params.file)
+  );
 
   if (!res.ok) {
     throw await toApiError(res, "extract_failed", "Failed to extract images.");

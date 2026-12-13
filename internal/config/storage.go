@@ -1,11 +1,13 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -85,4 +87,18 @@ func s3Duration(value string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return duration
+}
+
+// UploadSessionSecret enables direct uploads when a private bucket is configured.
+// All replicas must use the same randomly generated key.
+func UploadSessionSecret() []byte {
+	if os.Getenv("EPUB_WEB_S3_BUCKET") == "" {
+		return nil
+	}
+	value := os.Getenv("EPUB_WEB_UPLOAD_SESSION_SECRET")
+	key, err := base64.RawURLEncoding.DecodeString(value)
+	if err != nil || len(key) < 32 || strings.ContainsAny(value, "\r\n") {
+		return nil
+	}
+	return key
 }
