@@ -13,6 +13,9 @@ import type { Locale } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
+import { createBuildAsset } from "#lib/build";
+import { buildPresetsKey } from "#lib/build-presets";
+import type { BuildSettings } from "#lib/build-settings";
 import { getBuildThumbnail } from "#lib/build-thumbnail";
 import type { AppConfig } from "#lib/config";
 import { AppConfigContext } from "#lib/hooks";
@@ -958,5 +961,199 @@ describe("build form EPUB language", () => {
       (screen.getByRole("textbox", { name: /^タイトル/u }) as HTMLInputElement)
         .value
     ).toBe("Draft");
+  });
+});
+
+const openPresets = (label = "Build presets") => {
+  const summary = screen.getByText(label, { selector: "summary" });
+  fireEvent.click(summary);
+  return within(summary.parentElement as HTMLDetailsElement);
+};
+
+describe("build presets", () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.removeItem(buildPresetsKey);
+    vi.restoreAllMocks();
+  });
+
+  it("saves reusable settings and applies, updates, and deletes them after a fresh mount", async () => {
+    const settings: BuildSettings = {
+      direction: "ltr",
+      imageQuality: {
+        format: "jpeg",
+        jpegQuality: "85",
+        longEdge: "1500",
+        preset: "custom",
+      },
+      layout: "pre-paginated",
+      profile: "kindle",
+      splitPolicy: "keep",
+      spread: "center",
+      viewport: {
+        height: "1200",
+        mode: "manual",
+        normalizeRaster: true,
+        width: "800",
+      },
+    };
+    const drafts = createDrafts();
+    drafts.set("build.values", {
+      ...getEmptyBuildValues(),
+      ...settings,
+      authors: [{ id: "author-1", value: "Original author" }],
+      buildAssets: [
+        createBuildAsset(
+          new File(["image"], "private-page.png", { type: "image/png" })
+        ),
+      ],
+      cover: false,
+      metadata: { identifier: "original-id", reuseIdentifier: true },
+      title: "Original title",
+    });
+    const limits = Promise.resolve(config);
+    await act(async () => {
+      render(buildFormTree("en", limits, drafts));
+      await limits;
+    });
+
+    const original = openPresets();
+    fireEvent.change(original.getByRole("textbox", { name: "Preset name" }), {
+      target: { value: "  Reader  " },
+    });
+    fireEvent.click(
+      original.getByRole("button", { name: "Save as new preset" })
+    );
+    expect({
+      document: JSON.parse(localStorage.getItem(buildPresetsKey) ?? ""),
+      feedback: original.getByRole("status").textContent,
+    }).toStrictEqual({
+      document: { presets: [{ name: "Reader", settings }], version: 1 },
+      feedback: "Preset saved.",
+    });
+    cleanup();
+
+    const nextBook = {
+      ...getEmptyBuildValues(),
+      authors: [{ id: "author-1", value: "Next author" }],
+      language: "en",
+      metadata: { identifier: "next-id", reuseIdentifier: true },
+      title: "Next title",
+    };
+    const nextDrafts = createDrafts();
+    nextDrafts.set("build.values", nextBook);
+    nextDrafts.set("build.isLanguagePicked", true);
+    const directLimits = Promise.resolve({ ...config, directUploads: true });
+    const { rerender } = await act(async () => {
+      const result = render(buildFormTree("ja", directLimits, nextDrafts));
+      await directLimits;
+      return result;
+    });
+
+    const japanese = openPresets("変換プリセット");
+    fireEvent.change(
+      japanese.getByRole("combobox", { name: "保存済みプリセット" }),
+      { target: { value: "Reader" } }
+    );
+    expect(nextDrafts.get("build.values")).toMatchObject(nextBook);
+    fireEvent.click(japanese.getByRole("button", { name: "プリセットを適用" }));
+    await waitFor(() => {
+      expect({
+        draft: nextDrafts.get("build.values"),
+        feedback: japanese.getByRole("status").textContent,
+      }).toMatchObject({
+        draft: { ...nextBook, ...settings },
+        feedback: "プリセットを適用しました。",
+      });
+    });
+
+    await act(async () => {
+      rerender(buildFormTree("en", directLimits, nextDrafts));
+      await directLimits;
+    });
+    const english = openPresets();
+    fireEvent.change(english.getByRole("combobox", { name: "Saved presets" }), {
+      target: { value: "Reader" },
+    });
+    fireEvent.change(english.getByRole("textbox", { name: "Preset name" }), {
+      target: { value: "Pocket reader" },
+    });
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Binding direction" }),
+      {
+        target: { value: "rtl" },
+      }
+    );
+    fireEvent.click(
+      english.getByRole("button", {
+        name: "Update preset from current settings",
+      })
+    );
+    expect({
+      document: JSON.parse(localStorage.getItem(buildPresetsKey) ?? ""),
+      feedback: english.getByRole("status").textContent,
+    }).toStrictEqual({
+      document: {
+        presets: [
+          {
+            name: "Pocket reader",
+            settings: { ...settings, direction: "rtl" },
+          },
+        ],
+        version: 1,
+      },
+      feedback: "Preset updated.",
+    });
+    fireEvent.click(english.getByRole("button", { name: "Delete preset" }));
+    expect({
+      document: JSON.parse(localStorage.getItem(buildPresetsKey) ?? ""),
+      draft: nextDrafts.get("build.values"),
+      feedback: english.getByRole("status").textContent,
+    }).toMatchObject({
+      document: { presets: [], version: 1 },
+      draft: { ...nextBook, ...settings, direction: "rtl" },
+      feedback: "Preset deleted.",
+    });
+  });
+
+  it("preserves a preset collection from a newer version", async () => {
+    const stored = '{"presets":[],"version":2}';
+    localStorage.setItem(buildPresetsKey, stored);
+    await renderBuildForm("en");
+
+    const presets = openPresets();
+    expect(presets.getByRole("status").textContent).toContain(
+      "Presets are unavailable."
+    );
+    expect(
+      presets
+        .getByRole("button", { name: "Save as new preset" })
+        .matches(":disabled")
+    ).toBeTruthy();
+    expect(localStorage.getItem(buildPresetsKey)).toBe(stored);
+    expect(
+      screen
+        .getByRole("combobox", { name: "Binding direction" })
+        .matches(":disabled")
+    ).toBeFalsy();
+  });
+
+  it("reports a storage write failure without changing the saved list", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    await renderBuildForm("en");
+    const presets = openPresets();
+    fireEvent.change(presets.getByRole("textbox", { name: "Preset name" }), {
+      target: { value: "Reader" },
+    });
+    fireEvent.click(
+      presets.getByRole("button", { name: "Save as new preset" })
+    );
+    expect(presets.getByRole("status").textContent).toContain(
+      "Presets are unavailable."
+    );
+    expect(presets.queryByRole("option", { name: "Reader" })).toBeNull();
+    expect(localStorage.getItem(buildPresetsKey)).toBeNull();
   });
 });

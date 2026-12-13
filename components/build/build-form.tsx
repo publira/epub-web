@@ -45,7 +45,9 @@ import {
   getChapterRows,
   maxChapters,
 } from "#lib/build-chapters";
+import { applyBuildPresetLimits } from "#lib/build-presets";
 import { getBuildImageQuality } from "#lib/build-quality";
+import { buildSettingsSchema } from "#lib/build-settings";
 import { formatLanguageName, formatSizeLabel } from "#lib/format";
 import {
   useAppConfig,
@@ -61,8 +63,10 @@ import { triggerDownload, triggerURLDownload } from "#lib/utils";
 
 import {
   useDraftState,
+  useDrafts,
   useDraftUploads,
   useFormDraft,
+  useSelectionOrder,
   whileRunning,
 } from "../editor/editor-state";
 import { LimitNotes } from "../limit-notes";
@@ -81,6 +85,7 @@ import {
   BuildMetadataControls,
   getBuildMetadata,
 } from "./build-metadata-controls";
+import { BuildPresetControls } from "./build-preset-controls";
 import {
   BuildProfileControls,
   BuildProfileFindings,
@@ -377,6 +382,8 @@ export const BuildForm = () => {
   });
 
   const draft = useFormDraft("build.values", form);
+  const drafts = useDrafts();
+  const choosePreset = useSelectionOrder("build.presetApplication");
 
   const buildAssets = useStore(form.store, (s) => s.values.buildAssets);
 
@@ -750,6 +757,31 @@ export const BuildForm = () => {
         title={t("build.limits.title")}
       />
 
+      <BuildPresetControls
+        disabled={isSubmitting}
+        readSettings={draft.read}
+        onApply={async (preset) => {
+          const before = draft.read();
+          const isLatest = choosePreset();
+          const limits = await config;
+          const current = draft.read();
+          if (
+            !isLatest() ||
+            form.state.isSubmitting ||
+            drafts.get("build.isSending") ||
+            buildSettingsSchema
+              .keyof()
+              .options.some((key) => before[key] !== current[key])
+          ) {
+            return "applyInterrupted";
+          }
+
+          const { adjusted, settings } = applyBuildPresetLimits(preset, limits);
+          draft.write({ ...current, ...settings });
+          return adjusted ? "adjusted" : "applied";
+        }}
+      />
+
       <form className="grid gap-4" onSubmit={handleSubmit}>
         {buildImport && (
           <BuildImportNotice
@@ -849,7 +881,11 @@ export const BuildForm = () => {
                 <SelectInput
                   id={`${fieldId}-direction`}
                   value={field.state.value}
-                  onValueChange={field.handleChange}
+                  onValueChange={(value) => {
+                    if (value === "ltr" || value === "rtl") {
+                      field.handleChange(value);
+                    }
+                  }}
                   disabled={isSubmitting}
                 >
                   <option value="rtl">{t("build.direction.rtl")}</option>
@@ -868,7 +904,15 @@ export const BuildForm = () => {
                 <SelectInput
                   id={`${fieldId}-spread`}
                   value={field.state.value}
-                  onValueChange={field.handleChange}
+                  onValueChange={(value) => {
+                    if (
+                      value === "left" ||
+                      value === "right" ||
+                      value === "center"
+                    ) {
+                      field.handleChange(value);
+                    }
+                  }}
                   disabled={isSubmitting}
                 >
                   <option value="right">{t("build.spread.right")}</option>

@@ -17,6 +17,28 @@
     }
   },
   "build": {
+    "presets": {
+      "adjusted": "Preset applied. Some settings were adjusted for this version or the current limits.",
+      "applied": "Preset applied.",
+      "apply": "Apply preset",
+      "applyInterrupted": "The preset was not applied. Apply it again when you are ready to replace the current conversion settings.",
+      "delete": "Delete preset",
+      "deleted": "Preset deleted.",
+      "duplicate": "A preset already has this name. Choose a different name.",
+      "help": "Reuse conversion settings in this browser. Applying a preset replaces the current conversion settings. Book details and images stay with the book.",
+      "invalidName": "Enter a preset name of up to 80 characters.",
+      "invalidSettings": "Check the page size and image quality settings before saving.",
+      "label": "Build presets",
+      "missing": "This preset is no longer available.",
+      "name": "Preset name",
+      "save": "Save as new preset",
+      "saved": "Preset saved.",
+      "savedPresets": "Saved presets",
+      "select": "Select a preset",
+      "storageError": "Presets are unavailable. Check your browser storage settings.",
+      "update": "Update preset from current settings",
+      "updated": "Preset updated."
+    },
     "profile": {
       "applyJPEG": "Use Standard JPEG settings",
       "checks": {
