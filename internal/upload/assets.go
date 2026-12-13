@@ -257,47 +257,6 @@ func (s Service) Confirm(ctx context.Context, projectID uuid.UUID, ids []uuid.UU
 	return confirmed, err
 }
 
-func (s Service) Discard(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID) error {
-	if projectID == uuid.Nil || (len(ids) != 0 && !validIDs(ids, MaxBatch)) {
-		return ErrInvalid
-	}
-	if err := s.access(ctx, true); err != nil {
-		return err
-	}
-	return s.edit(ctx, func(state *ledger, _ bool) error {
-		p := state.Projects[projectID]
-		if p == nil {
-			if len(state.Projects) >= maxProjects {
-				return ErrQuota
-			}
-			p = &project{Assets: make(map[uuid.UUID]asset)}
-			state.Projects[projectID] = p
-		}
-		if p.Discarded {
-			return nil
-		}
-		// Keep objects and byte reservations until the bucket lifecycle runs.
-		// Deleting an object could let an outstanding PUT recreate it.
-		if len(ids) == 0 {
-			p.Discarded = true
-			p.Assets = nil
-			p.Extracted = nil
-			p.Archive = uuid.Nil
-			return nil
-		}
-		for _, id := range ids {
-			if _, exists := p.Assets[id]; !exists {
-				if state.Assets >= maxTotalAssets {
-					return ErrQuota
-				}
-				state.Assets++
-			}
-			p.Assets[id] = asset{Discarded: true}
-		}
-		return nil
-	})
-}
-
 func (s Service) snapshot(ctx context.Context) (ledger, error) {
 	key, err := s.ledgerKey()
 	if err != nil {

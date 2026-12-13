@@ -28,12 +28,12 @@ import {
   useSelectionOrder,
   whileRunning,
 } from "../editor/editor-state";
-import { UploadStatus, useUploadProgress } from "../editor/upload-status";
+import { UploadPicker } from "../editor/upload-picker";
+import { DiscardUploads, UploadStatus } from "../editor/upload-status";
 import { LimitNotes } from "../limit-notes";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
-import { FilePicker } from "../ui/file-picker";
 import { ExtractedImagesGallery } from "./extracted-images-gallery";
 
 const uploadFile = (file: File) => Promise.resolve(file);
@@ -70,7 +70,6 @@ export const ExtractForm = () => {
   const config = useAppConfigPromise();
   const uploads = useDraftUploads("extract");
 
-  const progress = useUploadProgress(uploads.queue);
   const [selected, setSelected] = useDraftState<string[]>(
     "extract.selected",
     []
@@ -264,10 +263,11 @@ export const ExtractForm = () => {
     await handleExtractFileChange(droppedEpub);
   };
 
-  const { isDragOver: isFormDragOver, dragProps } = useDrop(
-    handleCardDropFiles,
-    isSubmitting
-  );
+  const { isDragOver: isFormDragOver, dragProps } = useDrop((files) => {
+    if (fileInput.current?.disabled === false) {
+      return handleCardDropFiles(files);
+    }
+  }, isSubmitting);
 
   const extractedPreviewItems = (extractResult?.images ?? []).map(
     (image, index) => ({
@@ -408,7 +408,7 @@ export const ExtractForm = () => {
                 </span>
                 <span className="sr-only">{t("common.required")}</span>
               </label>
-              <FilePicker
+              <UploadPicker
                 ref={fileInput}
                 id={`${fieldId}-epub`}
                 accept=".epub,application/epub+zip"
@@ -435,15 +435,20 @@ export const ExtractForm = () => {
         </p>
 
         <UploadStatus queue={uploads.queue} disabled={isSubmitting} />
-        {progress.count > progress.complete && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => handleExtractFileChange(null)}
-          >
-            {t("upload.cancel")}
-          </Button>
-        )}
+        <DiscardUploads
+          queue={uploads.queue}
+          disabled={isSubmitting || downloading || building}
+          onDiscard={() => {
+            uploads.read()?.discardAll();
+            void handleExtractFileChange(null);
+            setBuildValues((previous) => ({
+              ...previous,
+              buildFiles: previous.buildFiles.filter(
+                (file) => !("project" in file)
+              ),
+            }));
+          }}
+        />
         <Button
           size="lg"
           type="submit"

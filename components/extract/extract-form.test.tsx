@@ -52,6 +52,9 @@ const extractFormTree = (
   </QueryClientProvider>
 );
 
+const getEpubPicker = () =>
+  document.querySelector<HTMLInputElement>("input[type=file]");
+
 describe("extract form", () => {
   afterEach(() => {
     cleanup();
@@ -88,13 +91,13 @@ describe("extract form", () => {
     expect(drafts.get("extract.values")).toStrictEqual({ extractFile: null });
   });
 
-  it("keeps an EPUB dropped before the limits arrive across a language switch", async () => {
-    // Each language's page reads the limits anew, and the first page's may
-    // arrive after the switch.
+  it("blocks early drops and shows the localized disclosure when the picker becomes available", async () => {
     const pending = Promise.withResolvers<AppConfig>();
+    const network = vi.spyOn(globalThis, "fetch");
     const drafts = createDrafts();
     const { rerender } = render(extractFormTree("en", pending.promise, drafts));
 
+    expect(getEpubPicker()?.disabled).toBeTruthy();
     fireEvent.drop(screen.getByText("Selected: None"), {
       dataTransfer: {
         files: [
@@ -102,45 +105,24 @@ describe("extract form", () => {
         ],
       },
     });
+    expect(network).not.toHaveBeenCalled();
+    const direct = limits.then((config) => ({
+      ...config,
+      directUploads: true,
+    }));
     await act(async () => {
-      rerender(extractFormTree("ja", limits, drafts));
-      await limits;
-    });
-    await act(async () => {
+      rerender(extractFormTree("ja", direct, drafts));
       pending.resolve(await limits);
-      await pending.promise;
+      await direct;
     });
 
-    expect(screen.getByText(/book\.epub/u)).toBeTruthy();
-  });
-
-  it("keeps an EPUB picked while an earlier drop waits for the limits", async () => {
-    const pending = Promise.withResolvers<AppConfig>();
-    const drafts = createDrafts();
-    // Lets the effects run while the limits are still on the way.
-    await act(() => {
-      render(extractFormTree("en", pending.promise, drafts));
-    });
-
-    fireEvent.drop(screen.getByText("Selected: None"), {
-      dataTransfer: {
-        files: [new File(["a"], "a.epub", { type: "application/epub+zip" })],
-      },
-    });
-    fireEvent.change(
-      document.querySelector("input[type=file]") as HTMLInputElement,
-      {
-        target: {
-          files: [new File(["b"], "b.epub", { type: "application/epub+zip" })],
-        },
-      }
-    );
-    await act(async () => {
-      pending.resolve(await limits);
-      await pending.promise;
-    });
-
-    expect(screen.getByText("Selected: b.epub")).toBeTruthy();
+    const notice = screen.getByText(/選択またはドロップすると/u);
+    expect({
+      describedBy: getEpubPicker()?.getAttribute("aria-describedby"),
+      disabled: getEpubPicker()?.disabled,
+    }).toStrictEqual({ describedBy: notice.id, disabled: false });
+    expect(drafts.get("extract.values")).toStrictEqual({ extractFile: null });
+    expect(network).not.toHaveBeenCalled();
   });
 
   it("waits for confirmation and transfers selected storage images in spine order", async () => {
@@ -165,6 +147,7 @@ describe("extract form", () => {
     }
     vi.stubGlobal("XMLHttpRequest", StorageRequest);
     let project = "";
+    let deletions = 0;
     const network = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation((path, options) => {
@@ -205,6 +188,14 @@ describe("extract form", () => {
           case "/api/v1/uploads/download": {
             return Promise.resolve(
               Response.json({ filename: "selected-images.zip", url })
+            );
+          }
+          case "/api/v1/uploads/discard": {
+            deletions += 1;
+            return Promise.resolve(
+              deletions === 1
+                ? Response.json({ code: "upload_unavailable" }, { status: 503 })
+                : new Response(null, { status: 204 })
             );
           }
           default: {
@@ -255,18 +246,45 @@ describe("extract form", () => {
       project,
       url: expect.stringContaining(id),
     });
-    expect(drafts.get("build.values")).toMatchObject({
-      buildFiles: ids.map(source),
+    expect({
+      draft: drafts.get("build.values"),
+      paths: network.mock.calls.map(([path]) => path),
+      selection: JSON.parse(
+        String(network.mock.lastCall?.[1]?.body)
+      ) as unknown,
+    }).toMatchObject({
+      draft: { buildFiles: ids.map(source) },
+      paths: [
+        "/api/v1/uploads",
+        "/api/v1/uploads/confirm",
+        "/api/extract",
+        "/api/v1/uploads/download",
+      ],
+      selection: { assets: ids, project },
     });
-    expect(network.mock.calls.map(([path]) => path)).toStrictEqual([
-      "/api/v1/uploads",
-      "/api/v1/uploads/confirm",
-      "/api/extract",
-      "/api/v1/uploads/download",
-    ]);
-    expect(JSON.parse(String(network.mock.lastCall?.[1]?.body))).toStrictEqual({
-      assets: ids,
-      project,
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Discard project and delete files" })
+    );
+    const retry = await screen.findByRole("button", { name: "Retry deletion" });
+    expect({
+      gallery: screen.queryByRole("checkbox", { name: "Select page-1.png" }),
+      draft: drafts.get("build.values"),
+      path: network.mock.lastCall?.[0],
+    }).toMatchObject({
+      gallery: null,
+      draft: { buildFiles: [] },
+      path: "/api/v1/uploads/discard",
+    });
+    await act(() => fireEvent.click(retry));
+    expect({
+      attempts: deletions,
+      body: JSON.parse(String(network.mock.lastCall?.[1]?.body)) as unknown,
+      retry: screen.queryByRole("button", { name: "Retry deletion" }),
+    }).toStrictEqual({
+      attempts: 2,
+      body: { assets: [], project },
+      retry: null,
     });
   });
 });

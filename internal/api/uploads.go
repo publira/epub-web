@@ -150,7 +150,7 @@ func writeUploadError(w http.ResponseWriter, err error) {
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		_ = writeHandledRequestError(w, newRequestTimeoutError(err))
 	default:
-		slog.Error("temporary upload failed", "error", err)
+		slog.Error("temporary upload failed")
 		writeJSONError(w, http.StatusServiceUnavailable, "upload_unavailable", "Temporary uploads are unavailable.")
 	}
 }

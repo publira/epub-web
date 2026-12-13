@@ -45,6 +45,9 @@ interface Entry {
 
 export interface UploadProgress {
   count: number;
+  canDiscard: boolean;
+  deleting: boolean;
+  deletionFailed: boolean;
   complete: number;
   percent: number;
   failed: number;
@@ -61,7 +64,10 @@ export interface UploadFileProgress {
 }
 
 export const emptyUploadProgress: UploadProgress = {
+  canDiscard: false,
   complete: 0,
+  deleting: false,
+  deletionFailed: false,
   count: 0,
   failed: 0,
   files: [],
@@ -155,9 +161,12 @@ const withPutSlot = async (task: () => Promise<void>) => {
 export class UploadQueue {
   private readonly mode: UploadMode;
   private readonly listeners = new Set<() => void>();
-  private readonly discards = new Map<string, string[] | null>();
+  private readonly discards = new Map<string, string[]>();
+  private readonly retainedProjects = new Set<string>();
+  private readonly projectDeletions = new Map<string, "deleting" | "failed">();
   private entries: Entry[] = [];
   private project?: string;
+  private projectUsed = false;
   private running?: Promise<void>;
   private progress = emptyUploadProgress;
 
@@ -199,8 +208,12 @@ export class UploadQueue {
         status: entry.status,
       };
     });
+    const deletions = new Set(this.projectDeletions.values());
     this.progress = {
+      canDiscard: this.project !== undefined || this.retainedProjects.size > 0,
       complete,
+      deleting: deletions.has("deleting"),
+      deletionFailed: deletions.has("failed"),
       count: this.entries.length,
       error,
       failed,
@@ -265,20 +278,47 @@ export class UploadQueue {
     if (!project) {
       return;
     }
-    if (
-      discard &&
-      (this.entries.some((entry) => entry.requested) ||
-        this.discards.has(project))
-    ) {
-      this.discards.set(project, null);
+    if (this.projectUsed) {
+      if (discard) {
+        this.deleteProject(project);
+      } else {
+        this.retainedProjects.add(project);
+      }
     }
+    this.discards.delete(project);
     for (const entry of this.entries) {
       entry.controller.abort();
     }
     this.project = undefined;
+    this.projectUsed = false;
     this.entries = [];
     this.publish();
-    this.start();
+  }
+
+  discardAll = () => {
+    this.reset();
+    for (const project of this.retainedProjects) {
+      this.deleteProject(project);
+    }
+    this.retainedProjects.clear();
+    this.publish();
+  };
+
+  retryDeletion = () => {
+    for (const [project, state] of this.projectDeletions) {
+      if (state === "failed") {
+        this.deleteProject(project);
+      }
+    }
+    this.publish();
+  };
+
+  private deleteProject(project: string) {
+    this.projectDeletions.set(project, "deleting");
+    void post("/discard", { assets: [], project })
+      .then(() => this.projectDeletions.delete(project))
+      .catch(() => this.projectDeletions.set(project, "failed"))
+      .finally(() => this.publish());
   }
 
   retry = (id?: string) => {
@@ -314,6 +354,8 @@ export class UploadQueue {
         "project" in original ? [[original.id, original.project]] : []
       )
     );
+    this.projectUsed = true;
+    this.publish();
     return {
       assets: entries.map((entry) => entry.id),
       project,
@@ -332,11 +374,7 @@ export class UploadQueue {
       });
   }
 
-  private static async discard(project: string, assets: string[] | null) {
-    if (!assets) {
-      await post("/discard", { assets: [], project });
-      return;
-    }
+  private static async discard(project: string, assets: string[]) {
     for (let i = 0; i < assets.length; i += batchSize) {
       await post("/discard", {
         assets: assets.slice(i, i + batchSize),
@@ -369,7 +407,7 @@ export class UploadQueue {
         } catch (error) {
           if (project === this.project) {
             const newer = this.discards.get(project) ?? [];
-            this.discards.set(project, [...(assets ?? []), ...newer]);
+            this.discards.set(project, [...assets, ...newer]);
             this.fail(
               this.entries.filter((entry) => entry.status === "queued"),
               error
@@ -429,6 +467,7 @@ export class UploadQueue {
       }
       for (const entry of pending) {
         entry.requested = true;
+        this.projectUsed = true;
         entry.status = "uploading";
       }
       this.publish();

@@ -19,6 +19,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go/logging"
 	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 )
@@ -57,7 +59,7 @@ func FromEnvironment(ctx context.Context) (*Store, error) {
 	if err != nil || settings.Bucket == "" {
 		return nil, err
 	}
-	var options []func(*awsconfig.LoadOptions) error
+	options := []func(*awsconfig.LoadOptions) error{awsconfig.WithLogger(logging.Nop{})}
 	if settings.Region != "" {
 		options = append(options, awsconfig.WithRegion(settings.Region))
 	}
@@ -87,6 +89,7 @@ func FromEnvironment(ctx context.Context) (*Store, error) {
 		}
 		o.UsePathStyle = settings.PathStyle
 		o.ClientLogMode = 0
+		o.DisableLogOutputChecksumValidationSkipped = true
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 	})
@@ -299,6 +302,63 @@ func (s *Store) Delete(ctx context.Context, key Key) error {
 	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &key.path})
 	if err != nil {
 		return storageError(ctx, "delete temporary object", err)
+	}
+	return nil
+}
+
+// Seal removes the bytes and metadata while keeping the key occupied. S3
+// checks create-only writes at commit, including PUTs already in flight.
+func (s *Store) Seal(ctx context.Context, key Key) error {
+	if key.path == "" || (key.kind != Input && key.kind != Output) {
+		return ErrInvalidKey
+	}
+	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: &s.bucket, Key: &key.path, ContentLength: aws.Int64(0),
+		CacheControl: aws.String("private, no-store"),
+	})
+	if err != nil {
+		return storageError(ctx, "clear temporary object", err)
+	}
+	return nil
+}
+
+// DeleteOutputs removes published objects, including outputs made by earlier
+// versions. In-flight and ambiguous writes keep their keys sealed separately.
+func (s *Store) DeleteOutputs(ctx context.Context, project uuid.UUID, keep map[uuid.UUID]bool) error {
+	if project == uuid.Nil {
+		return ErrInvalidKey
+	}
+	prefix := temporaryPrefix + string(Output) + "/" + project.String() + "/"
+	pages := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{
+		Bucket: &s.bucket, Prefix: &prefix,
+	})
+	var objects []types.ObjectIdentifier
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return storageError(ctx, "list temporary outputs", err)
+		}
+		for _, object := range page.Contents {
+			name, ok := strings.CutPrefix(aws.ToString(object.Key), prefix)
+			id, err := uuid.Parse(name)
+			if !ok || err != nil || name != id.String() {
+				continue
+			}
+			if _, retained := keep[id]; !retained {
+				objects = append(objects, types.ObjectIdentifier{Key: object.Key})
+			}
+		}
+	}
+	for batch := range slices.Chunk(objects, 1000) {
+		deleted, err := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+			Bucket: &s.bucket, Delete: &types.Delete{Objects: batch, Quiet: aws.Bool(true)},
+		})
+		if err != nil {
+			return storageError(ctx, "delete temporary outputs", err)
+		}
+		if len(deleted.Errors) > 0 {
+			return errors.New("could not delete all temporary outputs")
+		}
 	}
 	return nil
 }
