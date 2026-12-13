@@ -1,9 +1,8 @@
 import * as ComicViewer from "@publira/comic-viewer";
+import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-
-import { cn } from "#lib/cn";
 
 interface ReaderNavigationButtonProps {
   children: ReactNode;

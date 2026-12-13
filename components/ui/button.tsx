@@ -1,7 +1,6 @@
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
-
-import { cn } from "#lib/cn";
+import { cn } from "cn";
 
 /**
  * A filled control moves its fill one step toward the ink on hover instead of

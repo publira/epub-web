@@ -1,6 +1,6 @@
+import { cn } from "cn";
 import { X } from "lucide-react";
 
-import { cn } from "#lib/cn";
 import { useDialogScrollLock } from "#lib/hooks";
 
 import { Button } from "./button";

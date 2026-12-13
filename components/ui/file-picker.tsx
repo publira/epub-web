@@ -1,6 +1,5 @@
+import { cn } from "cn";
 import { useCallback, useState } from "react";
-
-import { cn } from "#lib/cn";
 
 interface FilePickerProps extends Omit<React.ComponentProps<"input">, "type"> {
   ctaText: string;

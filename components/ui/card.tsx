@@ -1,4 +1,4 @@
-import { cn } from "#lib/cn";
+import { cn } from "cn";
 
 /**
  * An in-flow surface: a step from the page to `card` and one hairline, not a
