@@ -6,6 +6,8 @@ import { useStore } from "@tanstack/react-store";
 import { useEffect, useEffectEvent, useId, useRef } from "react";
 
 import { getEmptyBuildValues } from "#components/build/build-draft";
+import { UploadPicker } from "#components/editor/upload-picker";
+import { DiscardUploads, UploadStatus } from "#components/editor/upload-status";
 import { formatSizeLabel } from "#lib/format";
 import { useAppConfigPromise, useAppIntl, useDrop } from "#lib/hooks";
 import { localized } from "#lib/i18n";
@@ -28,8 +30,6 @@ import {
   useSelectionOrder,
   whileRunning,
 } from "../editor/editor-state";
-import { UploadPicker } from "../editor/upload-picker";
-import { DiscardUploads, UploadStatus } from "../editor/upload-status";
 import { LimitNotes } from "../limit-notes";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";

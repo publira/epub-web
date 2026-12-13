@@ -23,6 +23,8 @@ import {
   useState,
 } from "react";
 
+import { UploadPicker } from "#components/editor/upload-picker";
+import { DiscardUploads, UploadStatus } from "#components/editor/upload-status";
 import { getSafeImageConcurrency, mapConcurrent } from "#lib/async";
 import {
   compareFilesByLastModified,
@@ -53,8 +55,6 @@ import {
   useFormDraft,
   whileRunning,
 } from "../editor/editor-state";
-import { UploadPicker } from "../editor/upload-picker";
-import { DiscardUploads, UploadStatus } from "../editor/upload-status";
 import { LimitNotes } from "../limit-notes";
 import { AddableSortableTextFields } from "../ui/addable-sortable-text-fields";
 import type { SortableTextFieldItem } from "../ui/addable-sortable-text-fields";
