@@ -22,8 +22,10 @@ type objectInput struct {
 }
 
 func withConversionLimit(multipart, object http.HandlerFunc) http.HandlerFunc {
-	multipartHandler := withTimeout(withLimit(multipart))
-	objectHandler := withObjectConversionLimit(object)
+	return withConversionTransport(withTimeout(withLimit(multipart)), withObjectConversionLimit(object))
+}
+
+func withConversionTransport(multipartHandler, objectHandler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !isJSON(r) {
 			multipartHandler(w, r)

@@ -129,6 +129,36 @@ describe("the API", () => {
     expect(Object.keys(unzipSync(archive))).toHaveLength(3);
   });
 
+  it("inspects an EPUB from a multipart upload", async () => {
+    const build = buildForm(2);
+    build.set("cover", "true");
+    const built = await post(server, "/api/build", build);
+    expect(built.status).toBe(200);
+    const form = new FormData();
+    form.set("epub", await built.blob(), "private.epub");
+
+    const response = await post(server, "/api/v1/inspect", form);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    await expect(response.json()).resolves.toMatchObject({
+      findings: [],
+      summary: {
+        cover: expect.stringMatching(/\.png$/u),
+        direction: "rtl",
+        imageCount: 2,
+        images: [
+          { dimensions: { height: 80, width: 60 }, format: "png" },
+          { dimensions: { height: 80, width: 60 }, format: "png" },
+        ],
+        layout: "pre-paginated",
+        spineCount: 2,
+        title: "テスト本",
+        viewports: [{ height: 80, pages: 2, width: 60 }],
+      },
+      version: "3.0",
+    });
+  });
+
   it("round-trips multilingual metadata and the selected pages in a rebuild", async () => {
     const metadata = {
       contributors: ["翻訳者"],

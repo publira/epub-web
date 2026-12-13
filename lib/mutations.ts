@@ -5,6 +5,8 @@ import type { BuildImageQuality } from "./build-quality";
 import type { BuildViewport } from "./build-viewport";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
 import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
+import { inspectionSchema } from "./inspection";
+import type { Inspection } from "./inspection";
 import { extractMetadataSchema, extractedPageSchema } from "./publication";
 import type {
   BuildMetadata,
@@ -145,6 +147,7 @@ const apiErrorMessageResolvers: Record<
       : intl.t("error.assetSizeLimit.unknown"),
   build_failed: (intl) => intl.t("error.buildFailed"),
   extract_failed: (intl) => intl.t("error.extractFailed"),
+  inspect_failed: (intl) => intl.t("inspection.failed"),
   extract_images_failed: (intl) => intl.t("error.extractFailed"),
   image_long_edge_limit_exceeded: (intl, { maxImageLongEdge }) =>
     isPositive(maxImageLongEdge)
@@ -451,6 +454,23 @@ const extractFormData = (file: File) => {
   data.set("epub", file);
   data.set("include_metadata", "1");
   return data;
+};
+
+export const inspectMutationFn = async ({
+  file,
+  uploads,
+}: ExtractMutationParams): Promise<Inspection> => {
+  const body = new FormData();
+  body.set("epub", file);
+  const response = await sendConversion("/api/v1/inspect", uploads ?? body);
+  if (!response.ok) {
+    throw await toApiError(response, "inspect_failed", "");
+  }
+  try {
+    return inspectionSchema.parse(await response.json());
+  } catch {
+    throw new ApiError("inspect_failed", "");
+  }
 };
 
 export const extractMutationFn = async (

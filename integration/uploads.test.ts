@@ -254,6 +254,40 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       await expect(status(post("/v1/uploads/renew", refs))).resolves.toBe(404);
     });
 
+    it("inspects a confirmed EPUB only in its own session and reuses it for extraction", async () => {
+      const form = new FormData();
+      form.set("title", "Inspection sample");
+      form.set(
+        "images",
+        new Blob([png(40, 50)], { type: "image/png" }),
+        "page.png"
+      );
+      const built = await requireSuccess(
+        fetch(`${server.url}/api/build`, {
+          body: form,
+          headers: sameOrigin,
+          method: "POST",
+        })
+      );
+      const book = new Uint8Array(await built.arrayBuffer());
+      const extractRefs = await uploadBook("本.epub", book);
+      await expect(
+        status(post("/v1/inspect", extractRefs, foreignCookie))
+      ).resolves.toBe(404);
+      const inspected = await requireSuccess(post("/v1/inspect", extractRefs));
+      expect(inspected.headers.get("cache-control")).toBe("private, no-store");
+      await expect(inspected.json()).resolves.toMatchObject({
+        summary: {
+          imageCount: 1,
+          spineCount: 1,
+          viewports: [{ height: 50, pages: 1, width: 40 }],
+        },
+        version: "3.0",
+      });
+
+      await requireSuccess(post("/extract", extractRefs));
+    });
+
     it("builds an EPUB and extracts its images using confirmed objects", async () => {
       const image = png(40, 50);
       const {

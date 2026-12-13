@@ -166,19 +166,8 @@ func Open(ctx context.Context, file Input) (*Book, error) {
 		images[cover].Cover = true
 	}
 	title := extractDocumentTitle(doc)
-	bibliography, omitted := publication.FromEPUB(doc.Metadata)
-	metadata := Metadata{
-		Metadata: bibliography, Layout: doc.Layout.String(), Omitted: omitted,
-		Title: strings.TrimSpace(doc.Metadata.Title), Language: strings.TrimSpace(doc.Metadata.Language),
-	}
-	if len(metadata.Title) > 4096 {
-		metadata.Title = ""
-		metadata.Omitted = true
-	}
-	if len(metadata.Language) > 255 {
-		metadata.Language = ""
-		metadata.Omitted = true
-	}
+	metadata := extractMetadata(doc)
+
 	return &Book{
 		Images:           images,
 		ReadingDirection: readingDirection,
@@ -382,6 +371,23 @@ func (b *Book) writeZIP(ctx context.Context, w io.Writer, withMetadata bool) err
 	}
 
 	return nil
+}
+
+func extractMetadata(doc *epub.Document) Metadata {
+	bibliography, omitted := publication.FromEPUB(doc.Metadata)
+	metadata := Metadata{
+		Metadata: bibliography, Layout: doc.Layout.String(), Omitted: omitted,
+		Title: strings.TrimSpace(doc.Metadata.Title), Language: strings.TrimSpace(doc.Metadata.Language),
+	}
+	if len(metadata.Title) > 4096 {
+		metadata.Title = ""
+		metadata.Omitted = true
+	}
+	if len(metadata.Language) > 255 {
+		metadata.Language = ""
+		metadata.Omitted = true
+	}
+	return metadata
 }
 
 func getFileSize(file io.Seeker) (int64, error) {

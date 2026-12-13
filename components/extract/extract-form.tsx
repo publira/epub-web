@@ -14,6 +14,7 @@ import { formatSizeLabel } from "#lib/format";
 import { useAppConfigPromise, useAppIntl, useDrop } from "#lib/hooks";
 import { localized } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
+import type { Inspection } from "#lib/inspection";
 import type { ExtractedImage, ExtractResult } from "#lib/mutations";
 import {
   ApiError,
@@ -21,6 +22,7 @@ import {
   extractedAssetURL,
   extractMutationFn,
   getApiErrorMessage,
+  inspectMutationFn,
 } from "#lib/mutations";
 import { triggerDownload, triggerURLDownload } from "#lib/utils";
 import { zipAsync } from "#lib/zip";
@@ -37,6 +39,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { ExtractedImagesGallery } from "./extracted-images-gallery";
+import { InspectionReport } from "./inspection-report";
 
 const uploadFile = (file: File) => Promise.resolve(file);
 
@@ -97,6 +100,14 @@ export const ExtractForm = () => {
     null
   );
 
+  const [inspection, setInspection] = useDraftState<Inspection | null>(
+    "extract.inspection",
+    null
+  );
+  const [inspecting, setInspecting] = useDraftState(
+    "extract.inspecting",
+    false
+  );
   const config = useAppConfigPromise();
   const uploads = useDraftUploads("extract");
 
@@ -150,11 +161,16 @@ export const ExtractForm = () => {
     return null;
   };
 
-  const reportError = async (caughtError: unknown) => {
+  const reportError = async (
+    caughtError: unknown,
+    defaultMessageKey:
+      | "error.extractFailed"
+      | "inspection.failed" = "error.extractFailed"
+  ) => {
     const limits = await config;
     setError(() =>
       getApiErrorMessage(caughtError, {
-        defaultMessageKey: "error.extractFailed",
+        defaultMessageKey,
         maxAssetBytes: limits.maxAssetBytes,
         maxImageLongEdge: limits.maxImageLongEdge,
         maxImagePixels: limits.maxImagePixels,
@@ -165,18 +181,21 @@ export const ExtractForm = () => {
     );
   };
 
+  const getUploadRefs = async (file: File) => {
+    const { directUploads } = await config;
+    if (!directUploads) {
+      return;
+    }
+    const queue = uploads.sync([file], uploadFile);
+    if (!queue) {
+      throw new ApiError("missing_epub_file", "");
+    }
+    return queue.ready();
+  };
+
   const mutation = useMutation({
-    mutationFn: async (file: File) => {
-      const { directUploads } = await config;
-      if (!directUploads) {
-        return extractMutationFn({ file });
-      }
-      const queue = uploads.sync([file], uploadFile);
-      if (!queue) {
-        throw new ApiError("missing_epub_file", "");
-      }
-      return extractMutationFn({ file, uploads: await queue.ready() });
-    },
+    mutationFn: async (file: File) =>
+      extractMutationFn({ file, uploads: await getUploadRefs(file) }),
     onError: async (caughtError, file) => {
       if (draft.read().extractFile === file) {
         await reportError(caughtError);
@@ -201,7 +220,7 @@ export const ExtractForm = () => {
   const form = useForm({
     defaultValues: { extractFile: null as File | null },
     onSubmit: async ({ value }) => {
-      if (isSending) {
+      if (isSending || inspecting) {
         return;
       }
       await whileRunning(setIsSending, async () => {
@@ -261,15 +280,52 @@ export const ExtractForm = () => {
   }, [config, extractFile]);
 
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
+  const busy = isSubmitting || inspecting;
+  const actionsDisabled = busy || isClientValidationBlocked;
 
   const handleSubmit: React.SubmitEventHandler<HTMLFormElement> = (e) => {
     e.preventDefault();
     void form.handleSubmit();
   };
 
+  const handleInspect = async () => {
+    const file = draft.read().extractFile;
+    if (!file || busy) {
+      return;
+    }
+    await whileRunning(setInspecting, async () => {
+      setError(null);
+      setInspection(null);
+      const validationError = await getExtractClientValidationError(file);
+      if (draft.read().extractFile !== file) {
+        return;
+      }
+      if (validationError) {
+        setError(() => validationError);
+        setIsClientValidationBlocked(true);
+        return;
+      }
+
+      try {
+        const result = await inspectMutationFn({
+          file,
+          uploads: await getUploadRefs(file),
+        });
+        if (draft.read().extractFile === file) {
+          setInspection(result);
+        }
+      } catch (caughtError) {
+        if (draft.read().extractFile === file) {
+          await reportError(caughtError, "inspection.failed");
+        }
+      }
+    });
+  };
+
   const handleExtractFileChange = async (file: File | null) => {
     const isLatest = select();
     draft.write({ extractFile: file });
+    setInspection(null);
     clearResult();
     setSuccess(null);
     setError(null);
@@ -301,7 +357,7 @@ export const ExtractForm = () => {
     if (fileInput.current?.disabled === false) {
       return handleCardDropFiles(files);
     }
-  }, isSubmitting);
+  }, busy);
 
   const extractedPreviewItems = (extractResult?.images ?? []).map(
     (image, index) => ({
@@ -483,7 +539,7 @@ export const ExtractForm = () => {
                 helperText={t("extract.epubPicker.helper")}
                 aria-labelledby={`${fieldId}-epub-label`}
                 aria-required="true"
-                disabled={isSubmitting}
+                disabled={busy}
                 onFileChange={handleExtractFileChange}
               />
               {field.state.meta.errors.length > 0 && (
@@ -501,10 +557,10 @@ export const ExtractForm = () => {
           })}
         </p>
 
-        <UploadStatus queue={uploads.queue} disabled={isSubmitting} />
+        <UploadStatus queue={uploads.queue} disabled={busy} />
         <DiscardUploads
           queue={uploads.queue}
-          disabled={isSubmitting || downloading || building}
+          disabled={busy || downloading || building}
           onDiscard={() => {
             uploads.read()?.discardAll();
             void handleExtractFileChange(null);
@@ -517,23 +573,30 @@ export const ExtractForm = () => {
             setBuildImport((previous) => (previous?.project ? null : previous));
           }}
         />
-        <Button
-          size="lg"
-          type="submit"
-          disabled={isSubmitting || isClientValidationBlocked}
-        >
-          {isSubmitting && (
-            <span
-              aria-hidden="true"
-              className="size-4 animate-spin rounded-full border-2 border-primary-foreground/35 border-t-primary-foreground"
-            />
-          )}
-          <span>
-            {t(isSubmitting ? "extract.submitting" : "extract.submit")}
-          </span>
-        </Button>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Button size="lg" type="submit" disabled={actionsDisabled}>
+            {isSubmitting && (
+              <span
+                aria-hidden="true"
+                className="size-4 animate-spin rounded-full border-2 border-primary-foreground/35 border-t-primary-foreground"
+              />
+            )}
+            <span>
+              {t(isSubmitting ? "extract.submitting" : "extract.submit")}
+            </span>
+          </Button>
+          <Button
+            size="lg"
+            variant="outline"
+            disabled={!extractFile || actionsDisabled}
+            onClick={handleInspect}
+          >
+            {t(inspecting ? "inspection.running" : "inspection.submit")}
+          </Button>
+        </div>
       </form>
 
+      {inspection && <InspectionReport report={inspection} />}
       {extractResult && (
         <ExtractedImagesGallery
           items={extractedPreviewItems}

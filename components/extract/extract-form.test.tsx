@@ -62,6 +62,67 @@ describe("extract form", () => {
     vi.unstubAllGlobals();
   });
 
+  it("inspects the selected EPUB and translates its findings when switching languages", async () => {
+    const drafts = createDrafts();
+    const file = new File(["epub"], "book.epub", {
+      type: "application/epub+zip",
+    });
+    const fetchReport = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        findings: [{ code: "mixedViewports", severity: "warning" }],
+        omittedFindings: 0,
+        summary: {
+          direction: "rtl",
+          imageCount: 0,
+          images: [],
+          layout: "pre-paginated",
+          omittedViewports: 0,
+          spineCount: 2,
+          spineImageCount: 0,
+          title: "Sample title",
+          viewports: [
+            { height: 600, pages: 1, width: 400 },
+            { height: 400, pages: 1, width: 600 },
+          ],
+        },
+        version: "3.0",
+      })
+    );
+    vi.stubGlobal("fetch", fetchReport);
+    let view: ReturnType<typeof render> | undefined;
+    await act(async () => {
+      view = render(extractFormTree("en", limits, drafts));
+      await limits;
+    });
+    fireEvent.change(getEpubPicker() as HTMLInputElement, {
+      target: { files: [file] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Inspect EPUB" }));
+
+    await expect(
+      screen.findByRole("heading", { name: "EPUB inspection" })
+    ).resolves.toBeTruthy();
+    const warning = screen.getByText(
+      /Fixed-layout entries use different viewport sizes/u
+    );
+    const selected = screen.getByText("Selected: book.epub");
+    expect([warning, selected]).toStrictEqual([
+      expect.any(HTMLElement),
+      expect.any(HTMLElement),
+    ]);
+    await act(async () => {
+      view?.rerender(extractFormTree("ja", limits, drafts));
+      await limits;
+    });
+    await expect(
+      screen.findByText(/固定レイアウト内で異なるサイズ/u)
+    ).resolves.toBeTruthy();
+    expect(fetchReport).toHaveBeenCalledExactlyOnceWith("/api/v1/inspect", {
+      body: expect.any(FormData),
+      method: "POST",
+    });
+  });
+
   it("applies a reset that waited while the page was away", async () => {
     // An extraction finished while the build page was shown.
     const drafts = createDrafts();
