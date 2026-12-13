@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -171,7 +174,19 @@ func (s *Store) PresignPut(ctx context.Context, key Key, size int64, contentType
 		IfNoneMatch:   aws.String("*"),
 		CacheControl:  aws.String("private, no-store"),
 	}, s.presignOptions(key))
-	return signedRequest(ctx, req, err)
+	signed, err := signedRequest(ctx, req, err)
+	if err != nil {
+		return SignedRequest{}, err
+	}
+	u, err := url.Parse(signed.URL)
+	if err != nil {
+		return SignedRequest{}, errors.New("invalid upload URL")
+	}
+	headers := strings.Split(u.Query().Get("X-Amz-SignedHeaders"), ";")
+	if !slices.Contains(headers, "content-length") || !slices.Contains(headers, "if-none-match") {
+		return SignedRequest{}, errors.New("upload URL lacks required ingress restrictions")
+	}
+	return signed, nil
 }
 
 // PresignGet grants a download for one input or output. Manifests are
@@ -253,12 +268,25 @@ func (s *Store) Stat(ctx context.Context, key Key) (Object, error) {
 
 // Open streams an object until ctx is canceled or the caller closes the body.
 func (s *Store) Open(ctx context.Context, key Key) (io.ReadCloser, error) {
+	return s.OpenMatching(ctx, key, "")
+}
+
+// OpenMatching conditionally reads the same revision previously confirmed.
+func (s *Store) OpenMatching(ctx context.Context, key Key, etag string) (io.ReadCloser, error) {
 	if err := key.check(); err != nil {
 		return nil, err
 	}
-	obj, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key.path})
+	input := &s3.GetObjectInput{Bucket: &s.bucket, Key: &key.path}
+	if etag != "" {
+		input.IfMatch = &etag
+	}
+	obj, err := s.client.GetObject(ctx, input)
 	if err != nil {
 		return nil, storageError(ctx, "open temporary object", err)
+	}
+	if etag != "" && aws.ToString(obj.ETag) != etag {
+		_ = obj.Body.Close()
+		return nil, ErrNotFound
 	}
 	return obj.Body, nil
 }

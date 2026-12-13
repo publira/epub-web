@@ -9,6 +9,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 /** The limits the UI checks a request against before sending it. */
 export interface AppConfig {
+  directUploads: boolean;
   maxAssetBytes: number;
   maxImageLongEdge: number;
   maxImagePixels: number;
@@ -190,8 +191,19 @@ export const getPublicURL = (env: Env = process.env): string => {
   return `${url.protocol}//${url.host}${url.pathname}`.replace(/\/$/u, "");
 };
 
+/** Direct uploads require a bucket and a shared 256-bit session secret. */
+export const getDirectUploads = (env: Env = process.env): boolean => {
+  const secret = env.EPUB_WEB_UPLOAD_SESSION_SECRET ?? "";
+  return (
+    Boolean(env.EPUB_WEB_S3_BUCKET) &&
+    /^[A-Za-z0-9_-]{43,}$/u.test(secret) &&
+    secret.length % 4 !== 1
+  );
+};
+
 /** The limits the UI needs, read from the environment of this request. */
 export const getAppConfig = (env: Env = process.env): AppConfig => ({
+  directUploads: getDirectUploads(env),
   maxAssetBytes: getMaxAssetBytes(env),
   maxImageLongEdge: getMaxImageLongEdge(env),
   maxImagePixels: getMaxImagePixels(env),

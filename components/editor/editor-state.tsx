@@ -9,6 +9,9 @@ import {
 } from "react";
 import type { ReactNode, SetStateAction } from "react";
 
+import { UploadQueue } from "#lib/uploads";
+import type { UploadMode } from "#lib/uploads";
+
 /** Values that outlive the forms showing them. */
 export interface Drafts {
   get: (key: string) => unknown;
@@ -175,4 +178,28 @@ export const whileRunning = async (
   } finally {
     setRunning(false);
   }
+};
+
+const noUploadQueue = () => null;
+
+/** Shares the queue across remounts. Only file selection creates a project. */
+export const useDraftUploads = (mode: UploadMode) => {
+  const drafts = useDrafts();
+  const key = `${mode}.uploads`;
+  const read = () => (drafts.get(key) as UploadQueue | undefined) ?? null;
+  const queue = useSyncExternalStore(drafts.subscribe, read, noUploadQueue);
+
+  return {
+    queue,
+    read,
+    sync: (files: readonly File[], prepare: (file: File) => Promise<File>) => {
+      let current = read();
+      if (!current && files.length > 0) {
+        current = new UploadQueue(mode);
+        drafts.set(key, current);
+      }
+      current?.sync(files, prepare);
+      return current;
+    },
+  };
 };

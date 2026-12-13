@@ -15,21 +15,29 @@ import {
 import { localized } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import type { ExtractedImage, ExtractResult } from "#lib/mutations";
-import { extractMutationFn, getApiErrorMessage } from "#lib/mutations";
+import {
+  ApiError,
+  extractMutationFn,
+  getApiErrorMessage,
+} from "#lib/mutations";
 import { triggerDownload } from "#lib/utils";
 
 import {
   useDraftState,
+  useDraftUploads,
   useFormDraft,
   useSelectionOrder,
   whileRunning,
 } from "../editor/editor-state";
+import { UploadStatus } from "../editor/upload-status";
 import { LimitNotes } from "../limit-notes";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { FilePicker } from "../ui/file-picker";
 import { ExtractedImagesGallery } from "./extracted-images-gallery";
+
+const uploadFile = (file: File) => Promise.resolve(file);
 
 // Stable, since the form's effects depend on the images.
 const noImages: ExtractedImage[] = [];
@@ -67,6 +75,7 @@ export const ExtractForm = () => {
   );
 
   const config = useAppConfigPromise();
+  const uploads = useDraftUploads("extract");
 
   const getExtractClientValidationError = useCallback(
     async (file: File | null): Promise<LocalizedText | null> => {
@@ -117,7 +126,17 @@ export const ExtractForm = () => {
   }, [setIsClientValidationBlocked]);
 
   const mutation = useMutation({
-    mutationFn: extractMutationFn,
+    mutationFn: async (params: Parameters<typeof extractMutationFn>[0]) => {
+      const { directUploads } = await config;
+      if (!directUploads) {
+        return extractMutationFn(params);
+      }
+      const queue = uploads.sync([params.file], uploadFile);
+      if (!queue) {
+        throw new ApiError("missing_epub_file", "");
+      }
+      return extractMutationFn({ ...params, uploads: await queue.ready() });
+    },
     onError: async (caughtError) => {
       clearClientValidationBlock();
       const limits = await config;
@@ -138,6 +157,7 @@ export const ExtractForm = () => {
     },
     onSuccess: (result) => {
       clearClientValidationBlock();
+      uploads.read()?.reset();
       setExtractedImages(result.images);
       setExtractResult(result);
       setSuccess(() =>
@@ -199,6 +219,25 @@ export const ExtractForm = () => {
     (s) => s.values.extractFile?.name
   );
   const extractFile = useStore(form.store, (s) => s.values.extractFile);
+
+  const syncUploads = useEffectEvent(async (signal: AbortSignal) => {
+    const { directUploads } = await config;
+    if (!directUploads || signal.aborted) {
+      return;
+    }
+    const file = draft.read().extractFile;
+    const validationError = await getExtractClientValidationError(file);
+    if (!signal.aborted) {
+      uploads.sync(file && !validationError ? [file] : [], uploadFile);
+    }
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void syncUploads(controller.signal);
+    return () => controller.abort();
+  }, [config, extractFile]);
+
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
   const handleSubmit = useCallback<React.SubmitEventHandler<HTMLFormElement>>(
@@ -285,8 +324,10 @@ export const ExtractForm = () => {
     ]
   );
 
-  const { isDragOver: isFormDragOver, dragProps } =
-    useDrop(handleCardDropFiles);
+  const { isDragOver: isFormDragOver, dragProps } = useDrop(
+    handleCardDropFiles,
+    isSubmitting
+  );
 
   const extractedPreviewItems = useMemo(
     () =>
@@ -403,6 +444,7 @@ export const ExtractForm = () => {
           })}
         </p>
 
+        <UploadStatus queue={uploads.queue} disabled={isSubmitting} />
         <Button
           size="lg"
           type="submit"

@@ -42,15 +42,17 @@ import {
 import { localized, resolveEpubLanguage } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import { compressImageFile } from "#lib/image";
-import { buildMutationFn, getApiErrorMessage } from "#lib/mutations";
+import { ApiError, buildMutationFn, getApiErrorMessage } from "#lib/mutations";
 import { triggerDownload } from "#lib/utils";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import {
   useDraftState,
+  useDraftUploads,
   useFormDraft,
   whileRunning,
 } from "../editor/editor-state";
+import { UploadStatus } from "../editor/upload-status";
 import { LimitNotes } from "../limit-notes";
 import { AddableSortableTextFields } from "../ui/addable-sortable-text-fields";
 import type { SortableTextFieldItem } from "../ui/addable-sortable-text-fields";
@@ -184,6 +186,32 @@ export const BuildForm = () => {
   );
 
   const config = useAppConfigPromise();
+  const uploads = useDraftUploads("build");
+
+  const prepareUpload = async (file: File): Promise<File> => {
+    const { maxImageLongEdge, maxImagePixels } = await config;
+    let prepared: File;
+    try {
+      prepared =
+        maxImageLongEdge > 0
+          ? await compressImageFile(file, maxImageLongEdge)
+          : file;
+    } catch {
+      throw new ApiError("upload_image_preparation_failed", "");
+    }
+    if (maxImagePixels > 0) {
+      let pixels: number;
+      try {
+        pixels = await getFileImagePixels(prepared);
+      } catch {
+        throw new ApiError("upload_image_pixels_unreadable", "");
+      }
+      if (pixels > maxImagePixels) {
+        throw new ApiError("image_pixels_limit_exceeded", "");
+      }
+    }
+    return prepared;
+  };
 
   const getBuildClientValidationError = useCallback(
     async (files: File[]): Promise<LocalizedText | null> => {
@@ -257,7 +285,17 @@ export const BuildForm = () => {
   }, [setIsClientValidationBlocked]);
 
   const mutation = useMutation({
-    mutationFn: buildMutationFn,
+    mutationFn: async (params: Parameters<typeof buildMutationFn>[0]) => {
+      const { directUploads } = await config;
+      if (!directUploads) {
+        return buildMutationFn(params);
+      }
+      const queue = uploads.sync(params.files, prepareUpload);
+      if (!queue) {
+        throw new ApiError("no_images_provided", "");
+      }
+      return buildMutationFn({ ...params, uploads: await queue.ready() });
+    },
     onError: async (caughtError) => {
       clearClientValidationBlock();
       const limits = await config;
@@ -277,6 +315,7 @@ export const BuildForm = () => {
     onSuccess: ({ blob, filename }) => {
       clearClientValidationBlock();
       triggerDownload(blob, filename);
+      uploads.read()?.reset();
       setSuccess(() => localized("build.success"));
       setShouldResetForm(true);
     },
@@ -304,36 +343,41 @@ export const BuildForm = () => {
           .map((author) => author.value.trim())
           .filter((name) => name.length > 0);
 
-        let compressedFiles: File[] = [];
-        try {
-          compressedFiles = await compressBuildFiles(value.buildFiles);
-        } catch {
-          setError(() => localized("build.error.compressFailed"));
-          return;
-        }
+        const { directUploads, supportedLanguages } = await config;
+        let files = value.buildFiles;
+        if (directUploads) {
+          if (files.length === 0) {
+            setClientValidationError(localized("error.noImagesProvided"));
+            return;
+          }
+        } else {
+          try {
+            files = await compressBuildFiles(files);
+          } catch {
+            setError(() => localized("build.error.compressFailed"));
+            return;
+          }
 
-        const selectionError =
-          await getBuildClientValidationError(compressedFiles);
-        if (selectionError) {
-          setClientValidationError(selectionError);
-          return;
-        }
+          const selectionError = await getBuildClientValidationError(files);
+          if (selectionError) {
+            setClientValidationError(selectionError);
+            return;
+          }
 
-        const pixelsError =
-          await getImagePixelsValidationError(compressedFiles);
-        if (pixelsError) {
-          setClientValidationError(pixelsError);
-          return;
+          const pixelsError = await getImagePixelsValidationError(files);
+          if (pixelsError) {
+            setClientValidationError(pixelsError);
+            return;
+          }
         }
 
         clearClientValidationBlock();
 
-        const { supportedLanguages } = await config;
         await mutation.mutateAsync({
           authors,
           cover: value.cover,
           direction: value.direction,
-          files: compressedFiles,
+          files,
           language:
             value.language || resolveEpubLanguage(locale, supportedLanguages),
           spread: value.spread,
@@ -362,6 +406,20 @@ export const BuildForm = () => {
     (s) => s.values.buildFiles.length
   );
   const buildFiles = useStore(form.store, (s) => s.values.buildFiles);
+
+  const syncUploads = useEffectEvent(async (signal: AbortSignal) => {
+    const { directUploads } = await config;
+    if (directUploads && !signal.aborted) {
+      uploads.sync(draft.read().buildFiles, prepareUpload);
+    }
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void syncUploads(controller.signal);
+    return () => controller.abort();
+  }, [buildFiles, config]);
+
   const buildCover = useStore(form.store, (s) => s.values.cover);
   const buildDirection = useStore(form.store, (s) => s.values.direction);
   const buildSpread = useStore(form.store, (s) => s.values.spread);
@@ -987,6 +1045,7 @@ export const BuildForm = () => {
           )}
         </form.Field>
 
+        <UploadStatus queue={uploads.queue} disabled={isSubmitting} />
         <Button
           size="lg"
           type="submit"

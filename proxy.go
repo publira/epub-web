@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/publira/epub-web/internal/upload"
 	"nextjs.org/go/proxy"
 )
 
@@ -49,6 +50,10 @@ func Proxy(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, public, http.StatusPermanentRedirect)
 
 		return
+	}
+
+	if r.URL.Path == "/" {
+		upload.SetCookie(w, r)
 	}
 
 	lang, source := resolveLocale(r)

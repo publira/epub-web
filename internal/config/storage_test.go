@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +102,27 @@ func TestInvalidS3DurationsUseDefaults(t *testing.T) {
 				t.Fatal("invalid durations did not default while keeping storage configured")
 			}
 		})
+	}
+}
+
+func TestUploadSessionSecret(t *testing.T) {
+	const name = "EPUB_WEB_UPLOAD_SESSION_SECRET"
+	t.Setenv("EPUB_WEB_S3_BUCKET", "temporary-books")
+	for _, c := range loadCases(t)[name] {
+		t.Run(caseName(c), func(t *testing.T) {
+			var want bool
+			if err := json.Unmarshal(c.Want, &want); err != nil {
+				t.Fatal(err)
+			}
+			setEnv(t, name, c.Env)
+			if got := len(UploadSessionSecret()) > 0; got != want {
+				t.Fatalf("direct upload availability: got %v, want %v", got, want)
+			}
+		})
+	}
+	t.Setenv(name, strings.Repeat("A", 43))
+	t.Setenv("EPUB_WEB_S3_BUCKET", "")
+	if UploadSessionSecret() != nil {
+		t.Fatal("direct uploads require a bucket")
 	}
 }

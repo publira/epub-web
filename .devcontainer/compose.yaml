@@ -1,0 +1,23 @@
+services:
+  workspace:
+    image: ghcr.io/publira/base-images/publira-dev:2026.12.13@sha256:33e69f9c2636f95a9f6858b30bf1946cd5a09b1207446d967fc21530ffcfae34
+    command: sleep infinity
+    # The application and VS Code port forwarding use the same localhost
+    # address for the S3 API, including the host in presigned PUT URLs.
+    network_mode: service:rustfs
+    env_file: rustfs.env
+    volumes:
+      - ..:/workspaces/epub-web
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    command: ["/data"]
+    env_file: rustfs.env
+    environment:
+      RUSTFS_ADDRESS: ":9615"
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - rustfs-data:/data
+
+volumes:
+  rustfs-data:

@@ -4,7 +4,7 @@ Repository-specific conventions for coding agents.
 
 ## Repository overview
 
-A Next.js application that serves one localized page and two EPUB APIs: `POST /api/build` turns images into a fixed-layout EPUB, `POST /api/extract` returns an EPUB's images as a ZIP. EPUB reading and writing lives in [`github.com/publira/epub`](https://github.com/publira/epub); this repository is the web layer around it.
+A Next.js application that serves one localized page, versioned upload endpoints under `/api/v1/uploads`, and two EPUB conversion APIs: `POST /api/build` turns images into a fixed-layout EPUB, `POST /api/extract` returns an EPUB's images as a ZIP. EPUB reading and writing lives in [`github.com/publira/epub`](https://github.com/publira/epub); this repository is the web layer around it.
 
 The APIs are Go Route Handlers and locale negotiation is the Go Proxy (`experimental.goRoutes`). A `route.go` only calls a handler in `internal/api`; keep Go code in `internal/*`, each file paired with a `*_test.go`.
 
@@ -29,6 +29,8 @@ Answer the user in the language of their own prose — quoted logs or UI strings
 `internal/config` reads the environment through getters, never `os.Getenv` at the call site. Every knob is `EPUB_WEB_*`, apart from the `HOSTNAME` and `PORT` the Next.js server binds; a getter falls back to its `Default*` constant on a missing or malformed value, and `0` means unlimited. The page reads the knobs it validates against again in `lib/config.ts`, which parses them exactly as Go does; `internal/config/testdata/cases.json` holds the cases both are tested against. A new knob needs the Go getter, the `lib/config.ts` getter and `AppConfig` field when the client validates against it, the cases, and the README table row. Do not add a shared configuration file, code generation, or build-time values.
 
 ### Routing and middleware
+
+Use a major version in new public API paths (`/api/v{major}/...`). Use `v1` for the first version. Keep backward-compatible changes in the same major version and increment the version for breaking changes.
 
 Upload handlers in `internal/api/handler.go` get `withLog(withFetchSiteCheck(withTimeout(withLimit(...))))`; give a new upload endpoint the same chain. The matcher in `proxy.go` leaves out the API, so uploads never pass through the proxy; keep it that way. The public URLs keep the language and the mode in `?lang=` and `?mode=`; the proxy rewrites them to the prerendered `app/[locale]` pages, which read the language with `next/root-params`, and redirects a request for an internal path to its public URL.
 

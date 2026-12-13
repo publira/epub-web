@@ -1,0 +1,442 @@
+import { getSafeImageConcurrency, mapConcurrent } from "./async";
+import { ApiError, toApiError } from "./mutations";
+
+export type UploadMode = "build" | "extract";
+
+export interface UploadRefs {
+  project: string;
+  assets: string[];
+}
+
+interface Grant {
+  id: string;
+  url?: string;
+  headers?: Record<string, string[]>;
+}
+
+type Prepare = (file: File) => Promise<File>;
+type Status = "queued" | "uploading" | "confirmed" | "failed";
+
+interface Entry {
+  id: string;
+  original: File;
+  prepare: Prepare;
+  file?: File;
+  controller: AbortController;
+  status: Status;
+  requested: boolean;
+  granted: boolean;
+  loaded: number;
+  error?: unknown;
+}
+
+export interface UploadProgress {
+  count: number;
+  complete: number;
+  percent: number;
+  failed: number;
+  error?: unknown;
+}
+
+export const emptyUploadProgress: UploadProgress = {
+  complete: 0,
+  count: 0,
+  failed: 0,
+  percent: 0,
+};
+
+const batchSize = 16;
+const putConcurrency = 4;
+
+const incomplete = () =>
+  new ApiError("upload_incomplete", "One or more uploads are incomplete.");
+
+const post = async <T>(path: string, body: unknown): Promise<T> => {
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1/uploads${path}`, {
+      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    });
+  } catch {
+    throw new ApiError("network_error", "Could not connect to the server.");
+  }
+  if (!response.ok) {
+    throw await toApiError(
+      response,
+      "upload_unavailable",
+      "Upload unavailable."
+    );
+  }
+  return response.status === 204 ? (undefined as T) : response.json();
+};
+
+const put = async (
+  grant: Grant,
+  file: File,
+  signal: AbortSignal,
+  progress: (loaded: number) => void
+): Promise<void> => {
+  if (!grant.url || signal.aborted) {
+    return;
+  }
+  const done = Promise.withResolvers<undefined>();
+  const xhr = new XMLHttpRequest();
+  const abort = () => xhr.abort();
+  xhr.open("PUT", grant.url);
+  for (const [key, values] of Object.entries(grant.headers ?? {})) {
+    xhr.setRequestHeader(key, values.join(", "));
+  }
+  xhr.upload.addEventListener("progress", (event) => progress(event.loaded));
+  xhr.timeout = 5 * 60_000;
+  xhr.addEventListener(
+    "loadend",
+    () => {
+      // The server verifies success even if the PUT response was lost.
+      done.resolve(undefined);
+    },
+    { once: true }
+  );
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    xhr.send(file);
+    await done.promise;
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+};
+
+let activePuts = 0;
+const waitingPuts: (() => void)[] = [];
+const withPutSlot = async (task: () => Promise<void>) => {
+  if (activePuts >= putConcurrency) {
+    const slot = Promise.withResolvers<undefined>();
+    waitingPuts.push(() => slot.resolve(undefined));
+    await slot.promise;
+  } else {
+    activePuts += 1;
+  }
+  try {
+    await task();
+  } finally {
+    const next = waitingPuts.shift();
+    if (next) {
+      next(); // oxlint-disable-line node/callback-return -- transfer the slot even when the PUT throws
+    } else {
+      activePuts -= 1;
+    }
+  }
+};
+
+export class UploadQueue {
+  private readonly mode: UploadMode;
+  private readonly listeners = new Set<() => void>();
+  private readonly discards = new Map<string, string[] | null>();
+  private entries: Entry[] = [];
+  private project?: string;
+  private running?: Promise<void>;
+  private progress = emptyUploadProgress;
+
+  constructor(mode: UploadMode) {
+    this.mode = mode;
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  snapshot = () => this.progress;
+
+  private publish() {
+    let complete = 0;
+    let failed = 0;
+    let loaded = 0;
+    let size = 0;
+    let error: unknown;
+    for (const entry of this.entries) {
+      const bytes = Math.max(1, entry.file?.size ?? entry.original.size);
+      size += bytes;
+      if (entry.status === "confirmed") {
+        complete += 1;
+        loaded += bytes;
+      } else {
+        loaded += Math.min(entry.loaded, bytes);
+      }
+      if (entry.status === "failed") {
+        failed += 1;
+        error ??= entry.error;
+      }
+    }
+    this.progress = {
+      complete,
+      count: this.entries.length,
+      error,
+      failed,
+      percent: size === 0 ? 0 : Math.round((loaded / size) * 100),
+    };
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  sync(files: readonly File[], prepare: Prepare) {
+    if (
+      files.length === this.entries.length &&
+      files.every((file, i) => file === this.entries[i].original)
+    ) {
+      return;
+    }
+    if (files.length === 0) {
+      this.reset();
+      return;
+    }
+
+    this.project ??= crypto.randomUUID();
+    const available = new Map<File, Entry[]>();
+    for (const entry of this.entries) {
+      const matches = available.get(entry.original) ?? [];
+      matches.push(entry);
+      available.set(entry.original, matches);
+    }
+    this.entries = files.map(
+      (file) =>
+        available.get(file)?.shift() ?? {
+          controller: new AbortController(),
+          granted: false,
+          id: crypto.randomUUID(),
+          loaded: 0,
+          original: file,
+          prepare,
+          requested: false,
+          status: "queued",
+        }
+    );
+    const removed = this.discards.get(this.project) ?? [];
+    for (const matches of available.values()) {
+      for (const entry of matches) {
+        entry.controller.abort();
+        if (entry.requested) {
+          removed.push(entry.id);
+        }
+      }
+    }
+    if (removed.length > 0) {
+      this.discards.set(this.project, removed);
+    }
+    this.publish();
+    this.start();
+  }
+
+  reset() {
+    const { project } = this;
+    if (!project) {
+      return;
+    }
+    if (
+      this.entries.some((entry) => entry.requested) ||
+      this.discards.has(project)
+    ) {
+      this.discards.set(project, null);
+    }
+    for (const entry of this.entries) {
+      entry.controller.abort();
+    }
+    this.project = undefined;
+    this.entries = [];
+    this.publish();
+    this.start();
+  }
+
+  retry = () => {
+    for (const entry of this.entries) {
+      if (entry.status === "failed") {
+        entry.status = "queued";
+        entry.loaded = 0;
+        entry.error = undefined;
+      }
+    }
+    this.publish();
+    this.start();
+  };
+
+  async ready(): Promise<UploadRefs> {
+    const { entries } = this;
+    const { project } = this;
+    if (!project || entries.length === 0) {
+      throw incomplete();
+    }
+    while (this.running) {
+      await this.running; // oxlint-disable-line eslint/no-await-in-loop -- wait for all scheduled batches
+    }
+    if (entries !== this.entries) {
+      throw incomplete();
+    }
+    const pending = entries.find((entry) => entry.status !== "confirmed");
+    if (pending) {
+      throw pending.error ?? incomplete();
+    }
+    return { assets: entries.map((entry) => entry.id), project };
+  }
+
+  private start() {
+    this.running ??= Promise.resolve()
+      .then(() => this.drain())
+      .finally(() => {
+        this.running = undefined;
+        if (this.entries.some((entry) => entry.status === "queued")) {
+          this.start();
+        }
+      });
+  }
+
+  private static async discard(project: string, assets: string[] | null) {
+    if (!assets) {
+      await post("/discard", { assets: [], project });
+      return;
+    }
+    for (let i = 0; i < assets.length; i += batchSize) {
+      await post("/discard", {
+        assets: assets.slice(i, i + batchSize),
+        project,
+      }); // oxlint-disable-line eslint/no-await-in-loop -- order discards before replacement grants
+    }
+  }
+
+  private fail(entries: Entry[], error: unknown) {
+    for (const entry of entries) {
+      if (!entry.controller.signal.aborted && entry.status !== "confirmed") {
+        entry.error = error;
+        entry.status = "failed";
+      }
+    }
+    this.publish();
+  }
+
+  private async drain() {
+    // Discards and grants for a project run in order so replacing a file can
+    // free its active slot even when an older PUT is still reaching storage.
+    /* oxlint-disable eslint/no-await-in-loop -- serialize management operations for the project */
+    while (true) {
+      const pending = this.discards.entries().next();
+      if (!pending.done) {
+        const [project, assets] = pending.value;
+        this.discards.delete(project);
+        try {
+          await UploadQueue.discard(project, assets);
+        } catch (error) {
+          if (project === this.project) {
+            const newer = this.discards.get(project) ?? [];
+            this.discards.set(project, [...(assets ?? []), ...newer]);
+            this.fail(
+              this.entries.filter((entry) => entry.status === "queued"),
+              error
+            );
+            return;
+          }
+        }
+        continue;
+      }
+
+      const { project } = this;
+      const queued = this.entries.filter((entry) => entry.status === "queued");
+      const [first] = queued;
+      if (!(project && first)) {
+        return;
+      }
+      const batch = queued
+        .filter((entry) => entry.granted === first.granted)
+        .slice(0, batchSize);
+      await this.uploadBatch(project, batch, first.granted);
+    }
+    /* oxlint-enable eslint/no-await-in-loop */
+  }
+
+  private async uploadBatch(
+    project: string,
+    batch: Entry[],
+    renewing: boolean
+  ) {
+    await mapConcurrent(batch, getSafeImageConcurrency(), async (entry) => {
+      try {
+        entry.file ??= await entry.prepare(entry.original);
+      } catch (error) {
+        this.fail([entry], error);
+      }
+    });
+    const prepared = batch.filter(
+      (entry): entry is Entry & { file: File } =>
+        Boolean(entry.file) && !entry.controller.signal.aborted
+    );
+    if (prepared.length === 0) {
+      return;
+    }
+
+    try {
+      if (renewing) {
+        await this.confirm(project, prepared);
+      }
+      const pending = prepared.filter(
+        (entry) =>
+          entry.status !== "confirmed" && !entry.controller.signal.aborted
+      );
+      if (pending.length === 0) {
+        return;
+      }
+      for (const entry of pending) {
+        entry.requested = true;
+        entry.status = "uploading";
+      }
+      const grants = renewing
+        ? await post<Grant[]>("/renew", {
+            assets: pending.map(({ id }) => id),
+            project,
+          })
+        : await post<Grant[]>("", {
+            files: pending.map(({ id, file }) => ({
+              id,
+              name: file.name,
+              size: file.size,
+            })),
+            mode: this.mode,
+            project,
+          });
+      const byID = new Map(grants.map((grant) => [grant.id, grant]));
+      await mapConcurrent(pending, putConcurrency, (entry) =>
+        withPutSlot(async () => {
+          const grant = byID.get(entry.id);
+          if (grant) {
+            entry.granted = true;
+            await put(grant, entry.file, entry.controller.signal, (loaded) => {
+              entry.loaded = loaded;
+              this.publish();
+            });
+          }
+        })
+      );
+      await this.confirm(project, pending);
+      this.fail(pending, incomplete());
+    } catch (error) {
+      this.fail(prepared, error);
+    }
+  }
+
+  private async confirm(project: string, entries: Entry[]) {
+    const active = entries.filter((entry) => !entry.controller.signal.aborted);
+    if (active.length === 0) {
+      return;
+    }
+    const ids = await post<string[]>("/confirm", {
+      assets: active.map(({ id }) => id),
+      project,
+    });
+    const confirmed = new Set(ids);
+    for (const entry of active) {
+      if (confirmed.has(entry.id)) {
+        entry.status = "confirmed";
+      }
+    }
+    this.publish();
+  }
+}

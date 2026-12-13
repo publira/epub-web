@@ -1,3 +1,4 @@
+.env.development.local
 .next/
 .pnpm-store/
 next-env.d.ts
