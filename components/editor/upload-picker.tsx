@@ -3,10 +3,9 @@
 import { Suspense, useId } from "react";
 import type { ComponentProps } from "react";
 
+import { FilePicker } from "#components/ui/file-picker";
+import { Skeleton } from "#components/ui/skeleton";
 import { useAppConfig, useAppIntl } from "#lib/hooks";
-
-import { FilePicker } from "../ui/file-picker";
-import { Skeleton } from "../ui/skeleton";
 
 type UploadPickerProps = ComponentProps<typeof FilePicker>;
 
