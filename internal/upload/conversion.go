@@ -2,14 +2,19 @@ package upload
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/publira/epub-web/internal/storage"
 )
 
 const ConversionTimeout = 2 * time.Minute
+
+// Splitting a landscape image can produce more bytes than the uploaded image.
+const MaxBuildOutputBytes = 2 * maxProjectSize
 
 type Input struct {
 	Name string
@@ -108,4 +113,59 @@ func (c Conversion) Copy(ctx context.Context, w io.Writer, input Input) error {
 		return fmt.Errorf("%w: confirmed object has a different size", ErrPending)
 	}
 	return nil
+}
+
+// WriteBuild publishes a complete EPUB at a fresh, session-scoped key. Return
+// a signed URL only after the write is complete.
+func (c Conversion) WriteBuild(ctx context.Context, disposition string, produce func(io.Writer) error) (storage.SignedRequest, error) {
+	projectKey := uuid.NewSHA1(c.service.session.ID, c.projectID[:])
+	key, err := c.service.store.Key(storage.Output, projectKey, c.lease, c.service.session.Expires)
+	if err != nil {
+		return storage.SignedRequest{}, err
+	}
+	options := storage.WriteOptions{
+		ContentType:        "application/epub+zip",
+		ContentDisposition: disposition,
+		MaxBytes:           MaxBuildOutputBytes,
+	}
+	err = c.service.store.Write(ctx, key, options, func(w io.Writer) error {
+		output := &countingWriter{Writer: w}
+		if err := produce(output); err != nil {
+			return err
+		}
+		return c.service.edit(ctx, func(state *ledger, _ bool) error {
+			p, err := c.service.project(state, c.projectID, Build, false)
+			if err != nil {
+				return err
+			}
+			if p.Lease != c.lease || !c.service.now().Before(p.LeaseEnd) {
+				return ErrBusy
+			}
+			if output.size > maxTotalSize-state.OutputBytes {
+				return ErrQuota
+			}
+			// Keep the reservation if publication is attempted and its
+			// result is lost. The object may exist until lifecycle cleanup.
+			state.OutputBytes += output.size
+			return nil
+		})
+	})
+	if errors.Is(err, storage.ErrObjectTooLarge) {
+		return storage.SignedRequest{}, ErrQuota
+	}
+	if err != nil {
+		return storage.SignedRequest{}, err
+	}
+	return c.service.store.PresignGet(ctx, key)
+}
+
+type countingWriter struct {
+	io.Writer
+	size int64
+}
+
+func (w *countingWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	w.size += int64(n)
+	return n, err
 }

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 
 const chunk = (type: string, data: Buffer) => {
@@ -10,7 +11,11 @@ const chunk = (type: string, data: Buffer) => {
 };
 
 /** A solid RGB PNG of the given size. */
-export const png = (width: number, height: number): Uint8Array<ArrayBuffer> => {
+export const png = (
+  width: number,
+  height: number,
+  paddingBytes = 0
+): Uint8Array<ArrayBuffer> => {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -24,6 +29,9 @@ export const png = (width: number, height: number): Uint8Array<ArrayBuffer> => {
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
       chunk("IHDR", header),
       chunk("IDAT", deflateSync(pixels)),
+      // A private ancillary chunk lets a small image carry a large,
+      // incompressible payload without requiring a large raster.
+      ...(paddingBytes > 0 ? [chunk("paDd", randomBytes(paddingBytes))] : []),
       chunk("IEND", Buffer.alloc(0)),
     ])
   );

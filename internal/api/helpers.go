@@ -9,7 +9,6 @@ import (
 	"image"
 	"io"
 	"log/slog"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -185,12 +184,12 @@ func buildExtractContentDisposition(epubFilename string) string {
 	return formatContentDisposition(base + ".zip")
 }
 
-func buildEPUBContentDisposition(title string) string {
+func buildEPUBFilename(title string) string {
 	filename := strings.TrimSpace(title)
 	if filename == "" {
 		filename = "Untitled"
 	}
-	return formatContentDisposition(filename + ".epub")
+	return filename + ".epub"
 }
 
 func formatContentDisposition(filename string) string {
@@ -217,7 +216,12 @@ func toASCIIFilename(filename string) string {
 	return result
 }
 
-func extractSpineImageRefs(ctx context.Context, file multipart.File, filename string) (*extractedSpineImages, error) {
+type epubInput interface {
+	io.ReaderAt
+	io.Seeker
+}
+
+func extractSpineImageRefs(ctx context.Context, file epubInput, filename string) (*extractedSpineImages, error) {
 	size, err := getFileSize(file)
 	if err != nil {
 		slog.Error("extract: failed to get file size", "error", err)
@@ -456,7 +460,7 @@ func writeExtractArchive(ctx context.Context, w io.Writer, filename string, refs
 	return nil
 }
 
-func getFileSize(file multipart.File) (int64, error) {
+func getFileSize(file io.Seeker) (int64, error) {
 	currentPos, err := file.Seek(0, io.SeekCurrent)
 	if err != nil {
 		return 0, err

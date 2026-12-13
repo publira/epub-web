@@ -53,8 +53,10 @@ describe("mutations", () => {
       title: "book",
     });
 
-    expect(result.filename).toBe("book.epub");
-    expect(result.blob.size).toBe(blob.size);
+    expect(result).toMatchObject({
+      blob: { size: blob.size },
+      filename: "book.epub",
+    });
   }, 1000);
 
   it("buildMutationFn sends multiple authors", async () => {

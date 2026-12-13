@@ -43,6 +43,8 @@ type objectStore interface {
 	PresignPut(context.Context, storage.Key, int64, string) (storage.SignedRequest, error)
 	Stat(context.Context, storage.Key) (storage.Object, error)
 	OpenMatching(context.Context, storage.Key, string) (io.ReadCloser, error)
+	Write(context.Context, storage.Key, storage.WriteOptions, func(io.Writer) error) error
+	PresignGet(context.Context, storage.Key) (storage.SignedRequest, error)
 }
 
 type Service struct {
@@ -56,12 +58,13 @@ func New(store *storage.Store, session Session) Service {
 }
 
 type ledger struct {
-	Projects map[uuid.UUID]*project
-	Assets   int
-	Bytes    int64
-	Minute   int64
-	Requests int
-	Total    int
+	Projects    map[uuid.UUID]*project
+	Assets      int
+	Bytes       int64
+	OutputBytes int64
+	Minute      int64
+	Requests    int
+	Total       int
 }
 
 type project struct {

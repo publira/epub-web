@@ -2,7 +2,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { X } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import type { MouseEventHandler } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
 import { formatLastModified } from "#lib/format";
 
@@ -24,6 +24,7 @@ interface SortableImagePreviewCardProps {
   layout?: BuildImagePreviewLayout;
   disabled?: boolean;
   onRemove: MouseEventHandler<HTMLButtonElement>;
+  uploadStatus?: ReactNode;
 }
 
 export const ImagePreviewCard = ({
@@ -62,6 +63,7 @@ export const SortableImagePreviewCard = ({
   layout,
   disabled,
   onRemove,
+  uploadStatus,
 }: SortableImagePreviewCardProps) => {
   const format = useFormatter();
   const t = useTranslations();
@@ -126,6 +128,7 @@ export const SortableImagePreviewCard = ({
       <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
         {formatLastModified(format, preview.lastModified)}
       </p>
+      {uploadStatus}
     </div>
   );
 };

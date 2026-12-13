@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"image"
 	"io"
@@ -12,6 +11,13 @@ import (
 
 	"github.com/publira/epub"
 )
+
+func buildTestDocument(t *testing.T, req BuildRequest, images []buildImage) (*epub.Document, error) {
+	t.Helper()
+	scratch := &buildScratch{ctx: t.Context()}
+	t.Cleanup(scratch.close)
+	return buildDocument(t.Context(), req, images, scratch)
+}
 
 func TestBuildViewport(t *testing.T) {
 	cover := image.Pt(100, 65)
@@ -119,7 +125,7 @@ func TestBuildViewport(t *testing.T) {
 			req := tt.req
 			req.Title = "Viewport"
 			req.Language = "en"
-			doc, err := buildDocument(context.Background(), req, inputs)
+			doc, err := buildTestDocument(t, req, inputs)
 			if err != nil {
 				t.Fatal(err)
 			}

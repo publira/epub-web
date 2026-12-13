@@ -122,7 +122,14 @@ describe(UploadQueue, () => {
       ).length,
     }).toStrictEqual({ peak: 4, signs: 1 });
 
-    queue.retry();
+    const failed = queue
+      .snapshot()
+      .files.find(({ status }) => status === "failed");
+    expect(failed).toMatchObject({
+      error: { code: "upload_incomplete" },
+      file: { name: "retry.png" },
+    });
+    queue.retry(failed?.id);
     const original = await queue.ready();
     expect({
       attempts: [
@@ -137,8 +144,10 @@ describe(UploadQueue, () => {
 
     queue.sync(files.toReversed(), prepare);
     const reordered = await queue.ready();
-    expect(reordered.assets).toStrictEqual(original.assets.toReversed());
-    expect(reordered.project).toBe(original.project);
+    expect(reordered).toStrictEqual({
+      assets: original.assets.toReversed(),
+      project: original.project,
+    });
   });
 
   it("aborts replaced files and discards them before signing their replacements", async () => {

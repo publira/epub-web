@@ -6,18 +6,20 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/upload"
 )
 
 var conversionSlots = make(chan struct{}, 4)
 
 type objectInput struct {
-	file *os.File
-	info upload.Input
+	reader *io.SectionReader
+	info   upload.Input
 }
 
-func withConversionLimit(next http.HandlerFunc) http.HandlerFunc {
-	multipartHandler := withLimit(next)
+func withConversionLimit(multipart, object http.HandlerFunc) http.HandlerFunc {
+	multipartHandler := withTimeout(withLimit(multipart))
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !isJSON(r) {
 			multipartHandler(w, r)
@@ -33,9 +35,13 @@ func withConversionLimit(next http.HandlerFunc) http.HandlerFunc {
 			writeUploadError(w, upload.ErrBusy)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), upload.ConversionTimeout)
+		timeout := upload.ConversionTimeout
+		if configured := config.RequestTimeout(); configured > 0 {
+			timeout = min(configured, timeout)
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
-		next(w, r.WithContext(ctx))
+		object(w, r.WithContext(ctx))
 	}
 }
 
@@ -48,12 +54,30 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		writeUploadError(w, err)
 		return
 	}
-	withObjectInputs(w, r, request.uploadRefs, upload.Build, func(files []objectInput) {
+	req := normalizeBuildRequest(request.BuildRequest)
+	withObjectInputs(w, r, request.uploadRefs, upload.Build, func(conversion upload.Conversion, files []objectInput) {
 		images := make([]buildImage, len(files))
 		for i, f := range files {
-			images[i] = buildImage{name: f.info.Name, size: f.info.Size, reader: f.file}
+			images[i] = buildImage{name: f.info.Name, size: f.info.Size, reader: f.reader}
 		}
-		writeBuild(w, r, normalizeBuildRequest(request.BuildRequest), images)
+		writeBuild(w, r, req, images, upload.MaxBuildOutputBytes, func(doc *epub.Document) error {
+			ctx := r.Context()
+			filename := buildEPUBFilename(req.Title)
+			signed, err := conversion.WriteBuild(ctx, formatContentDisposition(filename), func(out io.Writer) error {
+				return epub.Encode(out, doc)
+			})
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+			if err != nil {
+				writeUploadError(w, err)
+				return err
+			}
+			return writeUploadJSON(w, struct {
+				URL      string `json:"url"`
+				Filename string `json:"filename"`
+			}{URL: signed.URL, Filename: filename})
+		})
 	})
 }
 
@@ -63,13 +87,13 @@ func handleObjectExtract(w http.ResponseWriter, r *http.Request) {
 		writeUploadError(w, err)
 		return
 	}
-	withObjectInputs(w, r, request, upload.Extract, func(files []objectInput) {
+	withObjectInputs(w, r, request, upload.Extract, func(_ upload.Conversion, files []objectInput) {
 		f := files[0]
-		writeExtract(w, r, f.file, f.info.Name, f.info.Size)
+		writeExtract(w, r, f.reader, f.info.Name, f.info.Size)
 	})
 }
 
-func withObjectInputs(w http.ResponseWriter, r *http.Request, refs uploadRefs, mode upload.Mode, consume func([]objectInput)) {
+func withObjectInputs(w http.ResponseWriter, r *http.Request, refs uploadRefs, mode upload.Mode, consume func(upload.Conversion, []objectInput)) {
 	service, err := uploadService(r)
 	if err != nil {
 		writeUploadError(w, err)
@@ -82,34 +106,30 @@ func withObjectInputs(w http.ResponseWriter, r *http.Request, refs uploadRefs, m
 		return
 	}
 	defer conversion.End(ctx)
-	dir, err := os.MkdirTemp("", "epub-web-inputs-*")
+	file, err := os.CreateTemp("", "epub-web-inputs-*")
 	if err != nil {
 		writeUploadError(w, err)
 		return
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-
-	files := make([]objectInput, 0, len(conversion.Inputs))
 	defer func() {
-		for _, f := range files {
-			_ = f.file.Close()
-		}
+		_ = file.Close()
+		_ = os.Remove(file.Name())
 	}()
+
+	// Each input is limited to its confirmed size and the sum was checked
+	// before downloading. Sections keep only one file descriptor per book.
+	files := make([]objectInput, 0, len(conversion.Inputs))
+	var offset int64
 	for _, input := range conversion.Inputs {
-		file, err := os.CreateTemp(dir, "*")
-		if err != nil {
-			writeUploadError(w, err)
-			return
-		}
-		files = append(files, objectInput{file: file, info: input})
 		if err := conversion.Copy(ctx, file, input); err != nil {
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
 			writeUploadError(w, err)
 			return
 		}
-		if _, err := file.Seek(0, io.SeekStart); err != nil {
-			writeUploadError(w, err)
-			return
-		}
+		files = append(files, objectInput{reader: io.NewSectionReader(file, offset, input.Size), info: input})
+		offset += input.Size
 	}
-	consume(files)
+	consume(conversion, files)
 }

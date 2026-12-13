@@ -247,6 +247,126 @@ describe("build form EPUB language", () => {
     ).toBeTruthy();
   });
 
+  it("uploads during editing and downloads the signed EPUB after all files confirm", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    const start = Promise.withResolvers<undefined>();
+    const finish = Promise.withResolvers<undefined>();
+    const downloadUrl = "http://127.0.0.1:9615/book.epub?signature=test";
+    const download = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function download(this: HTMLAnchorElement) {
+        expect(this.href).toBe(downloadUrl);
+        expect(this.download).toBe("My book.epub");
+      });
+
+    class StorageRequest extends EventTarget {
+      readonly upload = new EventTarget();
+      open = vi.fn<() => void>();
+      abort = vi.fn<() => void>();
+      send() {
+        start.resolve(undefined);
+        void finish.promise.then(() =>
+          this.dispatchEvent(new Event("loadend"))
+        );
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", StorageRequest);
+    const signed: string[] = [];
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          assets: string[];
+          files: { id: string }[];
+        };
+        switch (input) {
+          case "/api/v1/uploads": {
+            signed.push(...body.files.map(({ id }) => id));
+            return Promise.resolve(
+              Response.json(signed.map((id) => ({ id, url: downloadUrl })))
+            );
+          }
+          case "/api/v1/uploads/confirm": {
+            return Promise.resolve(Response.json(body.assets));
+          }
+          case "/api/v1/uploads/discard": {
+            return Promise.resolve(new Response(null, { status: 204 }));
+          }
+          case "/api/build": {
+            return Promise.resolve(
+              Response.json({ filename: "My book.epub", url: downloadUrl })
+            );
+          }
+          default: {
+            throw new Error("Unexpected request.");
+          }
+        }
+      });
+
+    const limits = Promise.resolve({ ...config, directUploads: true });
+    await act(async () => {
+      render(buildFormTree("en", limits, createDrafts()));
+      await limits;
+    });
+    const picker = document.querySelector("input[type=file][accept^=image]");
+    fireEvent.change(picker as HTMLInputElement, {
+      target: {
+        files: [
+          new File(["a"], "a.png", { lastModified: 2, type: "image/png" }),
+          new File(["b"], "b.png", { lastModified: 1, type: "image/png" }),
+        ],
+      },
+    });
+    await start.promise;
+    await screen.findByRole("progressbar", {
+      name: "Upload progress for a.png",
+    });
+    expect(
+      screen.getByRole("progressbar", { name: "Upload progress" })
+    ).toBeDefined();
+    fireEvent.change(screen.getByRole("textbox", { name: /^Title/u }), {
+      target: { value: "My book" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /sort by date/iu }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Generate and download EPUB" })
+    );
+    expect(fetcher.mock.calls.map(([input]) => input)).toStrictEqual([
+      "/api/v1/uploads",
+    ]);
+    await act(async () => {
+      finish.resolve(undefined);
+      await finish.promise;
+    });
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenCalledTimes(4);
+    });
+    const requests = fetcher.mock.calls.map(([input, init]) => [
+      input,
+      JSON.parse(String(init?.body)) as unknown,
+    ]);
+    expect(requests.map(([input]) => input)).toStrictEqual([
+      "/api/v1/uploads",
+      "/api/v1/uploads/confirm",
+      "/api/build",
+      "/api/v1/uploads/discard",
+    ]);
+    expect(requests[2][1]).toStrictEqual({
+      assets: signed.toReversed(),
+      authors: [],
+      cover: true,
+      direction: "rtl",
+      language: "en",
+      layout: "pre-paginated",
+      project: expect.any(String),
+      spread: "right",
+      title: "My book",
+      viewport: "auto",
+    });
+    expect(download).toHaveBeenCalledOnce();
+  });
+
   it("recalculates viewport dimensions as the cover and image order change", async () => {
     vi.spyOn(URL, "createObjectURL").mockImplementation(
       (file) => `blob:${(file as File).name}` as `blob:${string}`
