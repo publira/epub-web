@@ -61,7 +61,7 @@ export const EditorStateProvider = ({
   <DraftsContext value={drafts ?? pageDrafts}>{children}</DraftsContext>
 );
 
-const useDrafts = (): Drafts => {
+export const useDrafts = (): Drafts => {
   const local = useRef<Drafts | null>(null);
   const drafts = use(DraftsContext);
   if (drafts) {

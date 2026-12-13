@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 
 import { unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -53,7 +54,13 @@ const getDownload = async (response: Response) => {
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   const body = await response.text();
   expect(body.length).toBeLessThan(4096);
-  return JSON.parse(body) as { filename: string; size?: number; url: string };
+  return JSON.parse(body) as {
+    asset?: string;
+    filename: string;
+    project?: string;
+    size?: number;
+    url: string;
+  };
 };
 
 interface Extraction {
@@ -125,7 +132,8 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       path: string,
       body: object,
       session = cookie,
-      origin = server.url
+      origin = server.url,
+      method = "POST"
     ) =>
       fetch(`${server.url}/api${path}`, {
         body: JSON.stringify(body),
@@ -135,7 +143,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
           Cookie: session,
           Origin: origin,
         },
-        method: "POST",
+        method,
       });
 
     const sign = async (
@@ -191,6 +199,135 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       expect(cookieHeader(response)).toMatch(/HttpOnly; Secure; SameSite=Lax/u);
       expect(response.headers.get("cache-control")).toContain("private");
       expect(cookie).not.toBe(foreignCookie);
+    });
+
+    it("resumes completed uploads and outputs, rejects stale writes, and discards the saved draft", async () => {
+      const path = "/v1/uploads/draft";
+      const [session] = cookieHeader(await visit()).split(";");
+      const request = (method: string, body: object) =>
+        post(path, body, session, server.url, method);
+      const initial = await requireSuccess(request("POST", {}));
+      const scope = (await initial.json()) as {
+        scope: string;
+        revision: string;
+      };
+      const version = ({ revision }: { revision: string }) => ({
+        revision,
+        scope: scope.scope,
+      });
+
+      const project = randomUUID();
+      const image = png(40, 50);
+      const file = fileFor("draft.png", image);
+      const grantResponse = await requireSuccess(
+        post("/v1/uploads", { files: [file], mode: "build", project }, session)
+      );
+      const [grant] = (await grantResponse.json()) as Grant[];
+      await requireSuccess(put(grant, image));
+      const input = { asset: file.id, kind: "input", project };
+      const document = {
+        editor: { title: "Recovery test" },
+        projects: [project],
+        refs: [input],
+        version: 1,
+      };
+      const saved = await requireSuccess(
+        request("PUT", { ...version(scope), document })
+      );
+      const savedVersion = version((await saved.json()) as typeof scope);
+      const reopened = await requireSuccess(request("POST", {}));
+      const resumed = await requireSuccess(
+        request("POST", { resume: savedVersion })
+      );
+      expect({
+        reopened: await reopened.json(),
+        restored: await resumed.json(),
+        cacheControl: resumed.headers.get("cache-control"),
+      }).toMatchObject({
+        reopened: { ...savedVersion, saved: true },
+        restored: { available: [input], discarded: [], document },
+        cacheControl: "private, no-store",
+      });
+      const foreign = status(
+        post(path, { resume: savedVersion }, foreignCookie)
+      );
+
+      const built = await getDownload(
+        await requireSuccess(
+          post(
+            "/build",
+            { assets: [file.id], project, title: document.editor.title },
+            session
+          )
+        )
+      );
+      const output = { asset: built.asset, kind: "output", project };
+      const updated = await requireSuccess(
+        fetch(`${server.url}/api${path}`, {
+          body: new Uint8Array(
+            gzipSync(
+              JSON.stringify({
+                ...savedVersion,
+                document: {
+                  ...document,
+                  editor: {
+                    ...document.editor,
+                    description: "draft ".repeat(12_000),
+                  },
+                  refs: [input, output],
+                },
+              })
+            )
+          ),
+          headers: {
+            ...sameOrigin,
+            "Content-Encoding": "gzip",
+            "Content-Type": "application/json",
+            Cookie: session,
+            Origin: server.url,
+          },
+          method: "PUT",
+        })
+      );
+      const current = version((await updated.json()) as typeof scope);
+      const restored = await requireSuccess(
+        request("POST", { resume: current })
+      );
+      expect({
+        built,
+        foreign: await foreign,
+        restored: await restored.json(),
+        stale: await status(request("PUT", { ...savedVersion, document })),
+      }).toMatchObject({
+        built: { asset: expect.any(String), project },
+        foreign: 401,
+        restored: { available: [input, output] },
+        stale: 409,
+      });
+
+      const download = () =>
+        fetch(
+          `${server.url}/api/v1/uploads/download?${new URLSearchParams({ asset: built.asset ?? "", kind: "output", project })}`,
+          { headers: { ...sameOrigin, Cookie: session }, redirect: "manual" }
+        );
+      const redirected = await download();
+      const location = redirected.headers.get("location");
+      const epub = await readEPUB(await requireSuccess(fetch(location ?? "")));
+      expect({ code: redirected.status, page: firstPNG(epub) }).toStrictEqual({
+        code: 307,
+        page: image,
+      });
+      await requireSuccess(request("DELETE", current));
+      const discarded = await requireSuccess(request("POST", {}));
+      expect({
+        discarded: await discarded.json(),
+        download: await status(download()),
+        stale: await status(request("PUT", { ...current, document })),
+      }).toMatchObject({
+        discarded: { deleting: false, saved: false },
+        download: 404,
+        stale: 409,
+      });
     });
 
     it("rejects a different size at ingress, renews an authorized grant and prevents overwrite", async () => {

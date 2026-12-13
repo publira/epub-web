@@ -86,6 +86,8 @@ const archiveDownloadSchema = z.object({
 });
 
 const buildDownloadSchema = archiveDownloadSchema.extend({
+  asset: z.uuid().optional(),
+  project: z.uuid().optional(),
   size: z.int().positive(),
 });
 
@@ -99,10 +101,9 @@ export class ApiError extends Error {
   }
 }
 
-interface ExtractMutationParams {
-  file: File;
-  uploads?: UploadRefs;
-}
+type ExtractMutationParams =
+  | { file: File; uploads?: undefined }
+  | { file: UploadSource; uploads: UploadRefs };
 
 interface BuildMutationParams {
   title: string;
@@ -390,7 +391,7 @@ export type ExtractResult = {
   spreadStartIndex: number;
   title: string;
   zipFilename: string;
-} & ({ zipBlob?: Blob } | { project: string; archive: string });
+} & ({ zipBlob?: Blob } | { project: string; archive: string | null });
 
 const mimeTypeSchema = z
   .string()
@@ -435,7 +436,14 @@ const directExtractSchema = archiveDownloadSchema.extend({
 const extractDownloadPath = "/api/v1/uploads/download";
 
 export const extractedAssetURL = (project: string, asset: string) =>
-  `${extractDownloadPath}?${new URLSearchParams({ asset, project })}`;
+  storageAssetURL(project, asset);
+
+export const storageAssetURL = (
+  project: string,
+  asset: string,
+  kind?: "input" | "output"
+) =>
+  `${extractDownloadPath}?${new URLSearchParams({ asset, project, ...(kind && { kind }) })}`;
 
 export const downloadExtractedSelection = async (refs: UploadRefs) => {
   const res = await sendConversion(extractDownloadPath, refs);
@@ -449,10 +457,12 @@ export const downloadExtractedSelection = async (refs: UploadRefs) => {
   }
 };
 
-const extractFormData = (file: File) => {
+const epubFormData = (file: File, includeMetadata = false) => {
   const data = new FormData();
   data.set("epub", file);
-  data.set("include_metadata", "1");
+  if (includeMetadata) {
+    data.set("include_metadata", "1");
+  }
   return data;
 };
 
@@ -460,9 +470,10 @@ export const inspectMutationFn = async ({
   file,
   uploads,
 }: ExtractMutationParams): Promise<Inspection> => {
-  const body = new FormData();
-  body.set("epub", file);
-  const response = await sendConversion("/api/v1/inspect", uploads ?? body);
+  const response = await sendConversion(
+    "/api/v1/inspect",
+    uploads ?? epubFormData(file)
+  );
   if (!response.ok) {
     throw await toApiError(response, "inspect_failed", "");
   }
@@ -478,7 +489,7 @@ export const extractMutationFn = async (
 ): Promise<ExtractResult> => {
   const res = await sendConversion(
     "/api/extract",
-    params.uploads ?? extractFormData(params.file)
+    params.uploads ?? epubFormData(params.file, true)
   );
 
   if (!res.ok) {

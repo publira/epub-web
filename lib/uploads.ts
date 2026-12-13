@@ -17,6 +17,7 @@ export interface StoredImage {
   type: string;
   lastModified: number;
   url: string;
+  input?: true;
 }
 
 export type UploadSource = File | StoredImage;
@@ -174,6 +175,41 @@ export class UploadQueue {
     this.mode = mode;
   }
 
+  static restore(
+    mode: UploadMode,
+    project: string | undefined,
+    files: StoredImage[],
+    retained: readonly string[],
+    missing: string[] = []
+  ) {
+    const queue = new UploadQueue(mode);
+    queue.project = project;
+    queue.sync(files, (file) => Promise.resolve(file));
+    queue.projectUsed = project !== undefined;
+    if (project && missing.length > 0) {
+      queue.discards.set(project, missing);
+    }
+    for (const id of retained) {
+      if (id !== queue.project) {
+        queue.retainedProjects.add(id);
+      }
+    }
+    queue.publish();
+    return queue;
+  }
+
+  containsProject(project: string) {
+    return this.project === project || this.retainedProjects.has(project);
+  }
+
+  draftState() {
+    return {
+      files: this.progress.files,
+      project: this.project,
+      retained: [...this.retainedProjects],
+    };
+  }
+
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -253,7 +289,7 @@ export class UploadQueue {
           loaded: 0,
           original: file,
           prepare,
-          requested: false,
+          requested: "project" in file && file.input === true,
           status: "project" in file ? "confirmed" : "queued",
         }
     );
@@ -342,7 +378,7 @@ export class UploadQueue {
     while (this.running) {
       await this.running; // oxlint-disable-line eslint/no-await-in-loop -- wait for all scheduled batches
     }
-    if (entries !== this.entries) {
+    if (entries !== this.entries || project !== this.project) {
       throw incomplete();
     }
     const pending = entries.find((entry) => entry.status !== "confirmed");
@@ -351,7 +387,9 @@ export class UploadQueue {
     }
     const sources = Object.fromEntries(
       entries.flatMap(({ original }) =>
-        "project" in original ? [[original.id, original.project]] : []
+        "project" in original && !original.input
+          ? [[original.id, original.project]]
+          : []
       )
     );
     this.projectUsed = true;

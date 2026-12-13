@@ -96,10 +96,12 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			return writeUploadJSON(w, struct {
-				URL      string `json:"url"`
-				Filename string `json:"filename"`
-				Size     int64  `json:"size"`
-			}{URL: signed.URL, Filename: filename, Size: signed.Size})
+				URL      string    `json:"url"`
+				Filename string    `json:"filename"`
+				Size     int64     `json:"size"`
+				Project  uuid.UUID `json:"project"`
+				Asset    uuid.UUID `json:"asset"`
+			}{URL: signed.URL, Filename: filename, Size: signed.Size, Project: request.Project, Asset: signed.ID})
 		})
 	})
 }

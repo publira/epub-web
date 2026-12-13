@@ -29,13 +29,8 @@ func (s Service) Discard(ctx context.Context, projectID uuid.UUID, ids []uuid.UU
 			p = &project{Assets: make(map[uuid.UUID]asset)}
 			state.Projects[projectID] = p
 		}
-		if len(ids) == 0 && !p.Discarded {
-			p.Discarded = true
-			p.Extracted = nil
-			p.Archive = uuid.Nil
-			for id, a := range p.Assets {
-				p.Assets[id] = asset{Discarded: true, Sealed: a.Sealed}
-			}
+		if len(ids) == 0 {
+			p.revoke()
 		}
 		if !p.Discarded {
 			for _, id := range ids {
@@ -143,4 +138,17 @@ func (s Service) sealObjects(ctx context.Context, projectID uuid.UUID, targets [
 		}
 	}
 	return errors.Join(cleanupErr, ctx.Err())
+}
+
+func (p *project) revoke() {
+	if p.Discarded {
+		return
+	}
+	p.Discarded = true
+	p.Extracted = nil
+	p.Archive = uuid.Nil
+	p.BuildOutputs = nil
+	for id, a := range p.Assets {
+		p.Assets[id] = asset{Discarded: true, Sealed: a.Sealed}
+	}
 }

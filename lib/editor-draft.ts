@@ -1,0 +1,119 @@
+import { gzipSync } from "fflate";
+import * as z from "zod";
+
+import { ApiError, toApiError } from "./mutations";
+
+const path = "/api/v1/uploads/draft";
+const maxDocumentBytes = 192 * 1024;
+// Leave headroom under Fetch's 64 KiB limit on outstanding keepalive bodies.
+const maxKeepaliveBytes = 60 * 1024;
+
+interface DraftRequestBody {
+  body: BodyInit;
+  compressed?: boolean;
+}
+
+export const draftRefSchema = z.object({
+  asset: z.uuid(),
+  kind: z.enum(["input", "output"]),
+  project: z.uuid(),
+});
+
+export type DraftRef = z.infer<typeof draftRefSchema>;
+
+export const draftRefKey = ({ project, asset, kind }: DraftRef) =>
+  [project, asset, kind].join("/");
+
+interface DraftDocument<Editor = unknown> {
+  version: 1;
+  projects: string[];
+  refs: DraftRef[];
+  editor: Editor;
+}
+
+const draftStatusSchema = z.object({
+  deleting: z.boolean(),
+  expires: z.iso.datetime({ offset: true }),
+  revision: z.uuid(),
+  saved: z.boolean(),
+  scope: z.uuid(),
+});
+
+export type DraftStatus = z.infer<typeof draftStatusSchema>;
+type DraftVersion = Pick<DraftStatus, "revision" | "scope">;
+
+const restoredDraftSchema = z.object({
+  available: z.array(draftRefSchema),
+  discarded: z.array(z.uuid()),
+  document: z.object({ editor: z.unknown(), version: z.literal(1) }),
+});
+
+const request = async (
+  method: string,
+  { body, compressed }: DraftRequestBody,
+  keepalive = false
+) => {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      body,
+      headers: {
+        "Content-Type": "application/json",
+        ...(compressed && { "Content-Encoding": "gzip" }),
+      },
+      keepalive,
+      method,
+    });
+  } catch {
+    throw new ApiError("network_error", "Could not connect to the server.");
+  }
+  if (!response.ok) {
+    throw await toApiError(response, "upload_unavailable", "");
+  }
+  return response.json();
+};
+
+const version = ({ revision, scope }: DraftVersion) => ({ revision, scope });
+
+export const readEditorDraft = async () =>
+  draftStatusSchema.parse(await request("POST", { body: "{}" }));
+
+export const resumeEditorDraft = async (status: DraftVersion) =>
+  restoredDraftSchema.parse(
+    await request("POST", { body: JSON.stringify({ resume: version(status) }) })
+  );
+
+export const encodeEditorDraft = (
+  status: DraftVersion,
+  document: DraftDocument | null,
+  writeId: string,
+  supersedes?: string
+): DraftRequestBody | null => {
+  const body = JSON.stringify({
+    ...version(status),
+    document,
+    writeId,
+    supersedes,
+  });
+  const bytes = new TextEncoder().encode(body);
+  if (bytes.byteLength > maxDocumentBytes) {
+    return null;
+  }
+  if (bytes.byteLength <= maxKeepaliveBytes) {
+    return { body };
+  }
+  const compressed = gzipSync(bytes);
+  return compressed.byteLength <= maxKeepaliveBytes
+    ? { body: compressed, compressed: true }
+    : null;
+};
+
+export const saveEditorDraft = async (
+  body: DraftRequestBody,
+  keepalive: boolean
+) => draftStatusSchema.parse(await request("PUT", body, keepalive));
+
+export const discardEditorDraft = async (status: DraftVersion) =>
+  draftStatusSchema.parse(
+    await request("DELETE", { body: JSON.stringify(version(status)) })
+  );

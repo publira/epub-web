@@ -20,7 +20,7 @@ interface ExtractedImagesGalleryProps {
   items: ExtractedPreviewItem[];
   selected: string[];
   onToggle: (key: string) => void;
-  onDownloadAllImages: () => void;
+  onDownloadAllImages?: () => void;
   onDownloadImage: React.MouseEventHandler<HTMLButtonElement>;
   onDownloadSelected: () => void;
   onTransfer: () => void;
@@ -102,14 +102,19 @@ export const ExtractedImagesGallery = ({
         {t("gallery.heading", { count: items.length })}
       </h3>
       <div className="mb-3 flex flex-row-reverse flex-wrap items-center justify-between gap-2">
-        <Button size="sm" variant="ghost" onClick={() => setIsViewerOpen(true)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={items.length === 0}
+          onClick={() => setIsViewerOpen(true)}
+        >
           {t("common.openInComicViewer")}
         </Button>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="outline"
-            disabled={downloading}
+            disabled={downloading || !onDownloadAllImages}
             onClick={onDownloadAllImages}
           >
             {t("gallery.downloadAll")}

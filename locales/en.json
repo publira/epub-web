@@ -216,6 +216,27 @@
     },
     "unzipFailed": "Failed to unpack the ZIP file."
   },
+  "draft": {
+    "available": "Resume your saved draft?",
+    "conflict": "The saved draft changed in another tab. Changes in this tab are no longer saved.",
+    "continue": "Continue without draft recovery",
+    "deleting": "Draft discarded. File cleanup is pending.",
+    "discard": "Discard draft and delete files",
+    "discardError": "Could not confirm draft deletion. Try again.",
+    "downloadBuild": "Download generated EPUB",
+    "expired": "Your temporary session expired. Reload the page to start a new session.",
+    "expires": "Available until {time}.",
+    "loadError": "Could not check for a saved draft.",
+    "missingOutputs": "Some previous results are unavailable. Run the conversion again to recreate them.",
+    "quota": "This draft exceeds the temporary storage allowance. Remove some content and try again.",
+    "reload": "Reload and check saved draft",
+    "reselect": "Select these files again to continue: {files}",
+    "resume": "Resume draft",
+    "resumeError": "Could not restore the draft. Try again.",
+    "retry": "Retry",
+    "saveError": "Could not save the latest changes to your draft.",
+    "saved": "Draft saved until {time}."
+  },
   "extract": {
     "dropEpub": "Drop an EPUB file here.",
     "dropOverlay": "Drop an EPUB file here",
@@ -359,7 +380,7 @@
       "title": "2. What we process and where"
     },
     "section3": {
-      "body": "With temporary storage enabled, an anonymous session cookie links your browser to its projects and lets you manage them without an account. Project identifiers, expiry times, byte counts and request counts help enforce limits. Application logs record operational details such as route, status and timing. Hosting and storage providers may process connection details such as IP addresses to deliver and protect the service.",
+      "body": "With temporary storage enabled, an anonymous session cookie links your browser to its projects and lets you manage them without an account. The service saves editing settings, metadata and file references in temporary storage so you can resume the draft in the same browser until the session expires. Project identifiers, expiry times, byte counts and request counts help enforce limits. Application logs record operational details such as route, status and timing. Hosting and storage providers may process connection details such as IP addresses to deliver and protect the service.",
       "title": "3. Anonymous sessions and operational data"
     },
     "section4": {

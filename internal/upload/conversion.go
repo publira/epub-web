@@ -171,6 +171,7 @@ func (c Conversion) Copy(ctx context.Context, w io.Writer, input Input) error {
 type ArchiveDownload struct {
 	storage.SignedRequest
 	Size int64
+	ID   uuid.UUID
 }
 
 // WriteBuild publishes a complete EPUB at a fresh, session-scoped key. Return
@@ -206,12 +207,18 @@ func (c Conversion) writeArchive(ctx context.Context, options storage.WriteOptio
 	}
 	if err := c.updateProject(ctx, func(_ *ledger, p *project) error {
 		delete(p.PendingOutputs, c.lease)
+		if c.mode == Build {
+			if p.BuildOutputs == nil {
+				p.BuildOutputs = make(map[uuid.UUID]bool)
+			}
+			p.BuildOutputs[c.lease] = true
+		}
 		return nil
 	}); err != nil {
 		return ArchiveDownload{}, err
 	}
 	signed, err := c.service.store.PresignGet(ctx, key)
-	return ArchiveDownload{SignedRequest: signed, Size: size}, err
+	return ArchiveDownload{SignedRequest: signed, Size: size, ID: c.lease}, err
 }
 
 // WriteZIP publishes a complete selection or full extraction ZIP.

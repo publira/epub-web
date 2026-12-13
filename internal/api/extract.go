@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/extract"
+	"github.com/publira/epub-web/internal/storage"
 	"github.com/publira/epub-web/internal/upload"
 	"golang.org/x/sync/errgroup"
 )
@@ -155,7 +156,12 @@ func handleExtractDownload(w http.ResponseWriter, r *http.Request) {
 		writeUploadError(w, err)
 		return
 	}
-	signed, err := service.ExtractDownload(r.Context(), project, id)
+	var signed storage.SignedRequest
+	if kind := r.URL.Query().Get("kind"); kind != "" {
+		signed, err = service.DraftDownload(r.Context(), upload.DraftRef{Project: project, Asset: id, Kind: kind})
+	} else {
+		signed, err = service.ExtractDownload(r.Context(), project, id)
+	}
 	if err != nil {
 		writeUploadError(w, err)
 		return

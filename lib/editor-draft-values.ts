@@ -1,0 +1,443 @@
+import * as z from "zod";
+
+import { getEmptyBuildValues } from "#components/build/build-draft";
+import type { Drafts } from "#components/editor/editor-state";
+
+import { imageFormats, imagePresets } from "./build-quality";
+import { draftRefKey, draftRefSchema } from "./editor-draft";
+import type { DraftRef } from "./editor-draft";
+import { extractedAssetURL, storageAssetURL } from "./mutations";
+import type { ExtractResult } from "./mutations";
+import { extractMetadataSchema, extractedPageSchema } from "./publication";
+import { UploadQueue } from "./uploads";
+import type { StoredImage, UploadMode, UploadSource } from "./uploads";
+
+const viewport = z.object({
+  height: z.string(),
+  mode: z.enum(["original", "auto", "manual"]),
+  normalizeRaster: z.boolean(),
+  width: z.string(),
+});
+
+const fileInfo = z.object({
+  lastModified: z.number(),
+  name: z.string(),
+  ref: draftRefSchema.optional(),
+  size: z.int().nonnegative(),
+  type: z.string(),
+});
+
+const buildMetadata = extractMetadataSchema
+  .omit({ language: true, layout: true, omitted: true, title: true })
+  .extend({ reuseIdentifier: z.boolean() });
+
+const build = z.object({
+  authors: z.array(
+    z.object({
+      fileAs: z.string().optional(),
+      id: z.string(),
+      value: z.string(),
+    })
+  ),
+  buildAssets: z
+    .array(
+      z.object({
+        file: fileInfo,
+        id: z.string(),
+        importKey: z.string().optional(),
+        options: z.object({
+          placement: z.enum(["auto", "center", "left", "right"]).optional(),
+          split: z.enum(["auto", "keep", "split"]).optional(),
+        }),
+      })
+    )
+    .max(256),
+  cover: z.boolean(),
+  coverAssetId: z.string(),
+  direction: z.enum(["ltr", "rtl"]),
+  imageQuality: z.object({
+    format: z.enum(imageFormats),
+    jpegQuality: z.string().nullable(),
+    longEdge: z.string().nullable(),
+    preset: z.enum(imagePresets),
+  }),
+  language: z.string(),
+  layout: z.enum(["pre-paginated", "reflowable"]),
+  metadata: buildMetadata,
+  splitPolicy: z.enum(["auto", "keep"]),
+  spread: z.enum(["left", "center", "right"]),
+  title: z.string(),
+  viewport,
+});
+
+const queue = z.object({
+  project: z.uuid().optional(),
+  retained: z.array(z.uuid()).max(24),
+});
+
+const buildOutputSchema = z.object({
+  asset: z.uuid(),
+  filename: z.string(),
+  project: z.uuid(),
+});
+
+export type BuildDraftOutput = z.infer<typeof buildOutputSchema>;
+
+const extractOutput = z.object({
+  archive: z.uuid().nullable(),
+  images: z
+    .array(z.object({ page: extractedPageSchema.optional(), source: fileInfo }))
+    .max(256),
+  metadata: extractMetadataSchema.optional(),
+  project: z.uuid(),
+  readingDirection: z.enum(["ltr", "rtl"]),
+  spreadStartIndex: z.int().nonnegative(),
+  title: z.string(),
+  zipFilename: z.string(),
+});
+
+const editorSchema = z.object({
+  build,
+  buildImport: z
+    .object({
+      coverAssetId: z.string().optional(),
+      direction: z.enum(["ltr", "rtl"]),
+      metadata: extractMetadataSchema,
+      project: z.uuid().optional(),
+      viewport,
+    })
+    .nullish(),
+  buildOutput: buildOutputSchema.nullish(),
+  buildQueue: queue.optional(),
+  extractFile: fileInfo.nullable(),
+  extractQueue: queue.optional(),
+  extractResult: extractOutput.optional(),
+  languagePicked: z.boolean(),
+  selected: z.array(z.string()).max(256),
+});
+
+type SavedFile = z.infer<typeof fileInfo>;
+
+const outputRef = (project: string, asset: string): DraftRef => ({
+  asset,
+  kind: "output",
+  project,
+});
+
+const describeFile = (file: UploadSource, ref?: DraftRef): SavedFile => ({
+  lastModified: file.lastModified,
+  name: file.name,
+  ref:
+    "project" in file
+      ? {
+          asset: file.id,
+          kind: file.input ? "input" : "output",
+          project: file.project,
+        }
+      : ref,
+  size: file.size,
+  type: file.type,
+});
+
+const getQueueSnapshot = (drafts: Drafts, mode: UploadMode) =>
+  (drafts.get(`${mode}.uploads`) as UploadQueue | undefined)?.draftState();
+
+const emptyBuild = getEmptyBuildValues();
+
+const retainedProjects = (value: z.infer<typeof queue> | undefined) =>
+  value?.project ? [...value.retained, value.project] : (value?.retained ?? []);
+
+const saveExtraction = (
+  result: ExtractResult | null | undefined,
+  addRef: (ref: DraftRef | undefined) => void
+) => {
+  if (!result || !("project" in result)) {
+    return;
+  }
+  const { archive, images, ...details } = result;
+  if (archive) {
+    addRef(outputRef(result.project, archive));
+  }
+  return {
+    ...details,
+    archive,
+    images: images.flatMap((image) => {
+      if (!("source" in image)) {
+        return [];
+      }
+      const source = describeFile(image.source);
+      addRef(source.ref);
+      return [{ page: image.page, source }];
+    }),
+  };
+};
+
+/** Snapshot only serializable editing values and authorized references. */
+export const captureDraft = (drafts: Drafts) => {
+  const values =
+    (drafts.get("build.values") as typeof emptyBuild | undefined) ?? emptyBuild;
+  const languagePicked = drafts.get("build.isLanguagePicked") === true;
+  const buildQueue = getQueueSnapshot(drafts, "build");
+  const extractQueue = getQueueSnapshot(drafts, "extract");
+  const extractFile = (
+    drafts.get("extract.values") as
+      | { extractFile: UploadSource | null }
+      | undefined
+  )?.extractFile;
+  const result = drafts.get("extract.result") as
+    | ExtractResult
+    | null
+    | undefined;
+  const buildImport = drafts.get("build.import") as z.infer<
+    typeof editorSchema
+  >["buildImport"];
+  const currentOutput = drafts.get("build.result") as
+    | BuildDraftOutput
+    | null
+    | undefined;
+  const buildResult =
+    currentOutput &&
+    (currentOutput.project === buildQueue?.project ||
+      buildQueue?.retained.includes(currentOutput.project))
+      ? currentOutput
+      : null;
+  const refs = new Map<string, DraftRef>();
+  const projects = new Set<string>();
+
+  const addRef = (ref: DraftRef | undefined) => {
+    if (ref) {
+      refs.set(draftRefKey(ref), ref);
+      projects.add(ref.project);
+    }
+  };
+
+  const saveQueue = (snapshot: ReturnType<typeof getQueueSnapshot>) => {
+    if (!snapshot) {
+      return;
+    }
+    const { project, retained } = snapshot;
+    if (project) {
+      projects.add(project);
+    }
+    for (const id of retained) {
+      projects.add(id);
+    }
+    return { project, retained };
+  };
+
+  const saveFiles = (snapshot: ReturnType<typeof getQueueSnapshot>) => {
+    const ids = new Map<UploadSource, string[]>();
+    for (const { file, id } of snapshot?.files ?? []) {
+      const occurrences = ids.get(file) ?? [];
+      occurrences.push(id);
+      ids.set(file, occurrences);
+    }
+    return (file: UploadSource) => {
+      const asset = ids.get(file)?.shift();
+      const ref =
+        snapshot?.project && asset
+          ? { asset, kind: "input" as const, project: snapshot.project }
+          : undefined;
+      const saved = describeFile(file, ref);
+      addRef(saved.ref);
+      return saved;
+    };
+  };
+
+  const saveBuildFile = saveFiles(buildQueue);
+  const savedBuild = {
+    ...values,
+    buildAssets: values.buildAssets.map((asset) => ({
+      ...asset,
+      file: saveBuildFile(asset.file),
+      // Local extraction uses a Blob URL as a transient gallery key.
+      importKey: "project" in asset.file ? asset.importKey : undefined,
+    })),
+    language: languagePicked ? values.language : "",
+  };
+
+  const extractResult = saveExtraction(result, addRef);
+  if (buildResult) {
+    addRef(outputRef(buildResult.project, buildResult.asset));
+  }
+
+  const editor = {
+    build: savedBuild,
+    buildImport,
+    buildOutput: buildResult,
+    buildQueue: saveQueue(buildQueue),
+    extractFile: extractFile ? saveFiles(extractQueue)(extractFile) : null,
+    extractQueue: saveQueue(extractQueue),
+    extractResult,
+    languagePicked,
+    selected: extractResult
+      ? ((drafts.get("extract.selected") as string[] | undefined) ?? [])
+      : [],
+  };
+  if (
+    projects.size === 0 &&
+    !editor.extractFile &&
+    !extractResult &&
+    !buildImport &&
+    !languagePicked &&
+    JSON.stringify(savedBuild) === JSON.stringify(emptyBuild)
+  ) {
+    return null;
+  }
+  return {
+    editor,
+    projects: [...projects],
+    refs: [...refs.values()],
+    version: 1 as const,
+  };
+};
+
+export const restoreDraft = (
+  drafts: Drafts,
+  data: unknown,
+  available: DraftRef[],
+  discarded: string[]
+) => {
+  // Validate the entire document before changing any editor state.
+  const editor = editorSchema.parse(data);
+  const found = new Set(available.map(draftRefKey));
+  const missingFiles: string[] = [];
+  let missingOutputs = 0;
+  const readFile = (
+    { ref, ...file }: SavedFile,
+    missing: () => void
+  ): StoredImage | null => {
+    if (!ref || !found.has(draftRefKey(ref))) {
+      missing();
+      return null;
+    }
+    return {
+      ...file,
+      id: ref.asset,
+      ...(ref.kind === "input" && { input: true as const }),
+      project: ref.project,
+      url:
+        ref.kind === "input"
+          ? storageAssetURL(ref.project, ref.asset, "input")
+          : extractedAssetURL(ref.project, ref.asset),
+    };
+  };
+
+  const buildAssets = editor.build.buildAssets.flatMap((entry) => {
+    const file = readFile(entry.file, () => missingFiles.push(entry.file.name));
+    return file ? [{ ...entry, file }] : [];
+  });
+  const extractFile = editor.extractFile
+    ? readFile(editor.extractFile, () =>
+        missingFiles.push(editor.extractFile?.name ?? "")
+      )
+    : null;
+  const { buildOutput } = editor;
+  const validBuildOutput =
+    buildOutput &&
+    found.has(draftRefKey(outputRef(buildOutput.project, buildOutput.asset)));
+  if (buildOutput && !validBuildOutput) {
+    missingOutputs += 1;
+  }
+  let extractResult: ExtractResult | null = null;
+  if (editor.extractResult) {
+    const { archive, images, ...details } = editor.extractResult;
+    const recoveredArchive =
+      archive && found.has(draftRefKey(outputRef(details.project, archive)))
+        ? archive
+        : null;
+    if (archive && !recoveredArchive) {
+      missingOutputs += 1;
+    }
+    const recoveredImages = images.flatMap(({ page, source }) => {
+      const file = readFile(source, () => {
+        missingOutputs += 1;
+      });
+      return file
+        ? [
+            {
+              mimeType: file.type,
+              name: file.name,
+              page,
+              source: file,
+              url: file.url,
+            },
+          ]
+        : [];
+    });
+    if (recoveredArchive || recoveredImages.length > 0) {
+      extractResult = {
+        ...details,
+        archive: recoveredArchive,
+        images: recoveredImages,
+        spreadStartIndex: Math.min(
+          details.spreadStartIndex,
+          recoveredImages.length
+        ),
+      };
+    }
+  }
+  const revoked = new Set(discarded);
+  const activeProject = (project: string | undefined, hasInputs: boolean) =>
+    project && hasInputs && !revoked.has(project) ? project : undefined;
+  const activeExtract = activeProject(
+    editor.extractQueue?.project,
+    !!extractFile
+  );
+  const activeBuild = activeProject(
+    editor.buildQueue?.project,
+    buildAssets.length > 0
+  );
+  const missingBuildAssets = editor.build.buildAssets.flatMap(
+    ({ file: { ref } }) =>
+      ref &&
+      ref.kind === "input" &&
+      ref.project === activeBuild &&
+      !found.has(draftRefKey(ref))
+        ? [ref.asset]
+        : []
+  );
+
+  drafts.set(
+    "build.uploads",
+    UploadQueue.restore(
+      "build",
+      activeBuild,
+      buildAssets.map(({ file }) => file),
+      retainedProjects(editor.buildQueue).filter((id) => !revoked.has(id)),
+      missingBuildAssets
+    )
+  );
+  drafts.set(
+    "extract.uploads",
+    UploadQueue.restore(
+      "extract",
+      activeExtract,
+      extractFile ? [extractFile] : [],
+      retainedProjects(editor.extractQueue).filter((id) => !revoked.has(id))
+    )
+  );
+  drafts.set("build.isLanguagePicked", editor.languagePicked);
+  drafts.set("build.values", {
+    ...editor.build,
+    buildAssets,
+    coverAssetId: buildAssets.some(({ id }) => id === editor.build.coverAssetId)
+      ? editor.build.coverAssetId
+      : "",
+  });
+  drafts.set("build.import", editor.buildImport ?? null);
+  drafts.set("build.result", validBuildOutput ? buildOutput : null);
+  drafts.set("extract.values", { extractFile });
+  drafts.set("extract.result", extractResult);
+  const recoveredKeys = new Set(
+    extractResult?.images.map((image) =>
+      "source" in image ? image.source.id : ""
+    )
+  );
+  drafts.set(
+    "extract.selected",
+    editor.selected.filter((id) => recoveredKeys.has(id))
+  );
+
+  return { missingFiles, missingOutputs };
+};

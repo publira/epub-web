@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import { DraftRecovery } from "#components/editor/draft-recovery";
 import { EditorProviders } from "#components/editor/editor-providers";
 import { ModeTabPanel } from "#components/editor/mode-tabs";
 import { LanguageSwitcher } from "#components/i18n/language-switcher";
@@ -43,7 +44,9 @@ const EditorLayout = async ({ children }: LayoutProps<"/[locale]">) => {
             </Card>
           </header>
 
-          <ModeTabPanel>{children}</ModeTabPanel>
+          <DraftRecovery>
+            <ModeTabPanel>{children}</ModeTabPanel>
+          </DraftRecovery>
         </main>
 
         <footer className="pb-4">
