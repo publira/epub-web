@@ -1,10 +1,7 @@
 import { useCallback, useState } from "react";
 import { twJoin, twMerge } from "tailwind-merge";
 
-interface FilePickerProps extends Omit<
-  React.InputHTMLAttributes<HTMLInputElement>,
-  "type"
-> {
+interface FilePickerProps extends Omit<React.ComponentProps<"input">, "type"> {
   ctaText: string;
   helperText?: string;
   onFileChange?: (file: File | null) => void;

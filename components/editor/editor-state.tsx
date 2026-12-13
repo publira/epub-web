@@ -10,7 +10,7 @@ import {
 import type { ReactNode, SetStateAction } from "react";
 
 import { UploadQueue } from "#lib/uploads";
-import type { UploadMode } from "#lib/uploads";
+import type { UploadMode, UploadSource } from "#lib/uploads";
 
 /** Values that outlive the forms showing them. */
 export interface Drafts {
@@ -192,7 +192,10 @@ export const useDraftUploads = (mode: UploadMode) => {
   return {
     queue,
     read,
-    sync: (files: readonly File[], prepare: (file: File) => Promise<File>) => {
+    sync: (
+      files: readonly UploadSource[],
+      prepare: (file: File) => Promise<File>
+    ) => {
       let current = read();
       if (!current && files.length > 0) {
         current = new UploadQueue(mode);

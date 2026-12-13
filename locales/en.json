@@ -155,7 +155,12 @@
   "gallery": {
     "download": "Download",
     "downloadAll": "Download all",
-    "heading": "Extracted images ({count, number})"
+    "heading": "Extracted images ({count, number})",
+    "downloadSelected": "Download selected",
+    "select": "Select",
+    "selectImage": "Select {name}",
+    "transfer": "Add to Build",
+    "transferred": "{count, plural, one {# image added} other {# images added}} to Build."
   },
   "limits": {
     "assetSize": "Up to {size} per image",
@@ -229,6 +234,7 @@
     "retry": "Retry failed uploads",
     "retryFile": "Retry upload for {name}",
     "retryOne": "Retry upload",
-    "unavailable": "Temporary uploads are unavailable. Try again later."
+    "unavailable": "Temporary uploads are unavailable. Try again later.",
+    "cancel": "Cancel upload"
   }
 }

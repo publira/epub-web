@@ -43,6 +43,7 @@ import { localized, resolveEpubLanguage } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import { compressImageFile } from "#lib/image";
 import { ApiError, buildMutationFn, getApiErrorMessage } from "#lib/mutations";
+import type { UploadSource } from "#lib/uploads";
 import { triggerDownload, triggerURLDownload } from "#lib/utils";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
@@ -62,11 +63,11 @@ import { DropOverlay } from "../ui/drop-overlay";
 import { FilePicker } from "../ui/file-picker";
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
+import { getEmptyBuildValues } from "./build-draft";
 import {
   BuildViewportControls,
   getBuildViewport,
 } from "./build-viewport-controls";
-import type { ViewportValues } from "./build-viewport-controls";
 import { SortableImagePreviewList } from "./sortable-image-preview-list";
 import { useBuildImagePreviews } from "./use-build-image-previews";
 
@@ -81,10 +82,6 @@ const getViewerFirstPageSpread = (
   return spread === "left" ? "left" : "right";
 };
 
-const defaultAuthorFields: SortableTextFieldItem[] = [
-  { id: "author-1", value: "" },
-];
-
 // A new field takes an ID none of the current ones has, including those of a
 // form taken back from its draft.
 const createAuthorField = (
@@ -96,21 +93,6 @@ const createAuthorField = (
   );
   return { id: `author-${last + 1}`, value: "" };
 };
-
-const emptyViewport: ViewportValues = { height: "", mode: "auto", width: "" };
-
-// The language is left empty until the supported languages arrive, and then
-// follows the interface language until the user picks one.
-const getEmptyValues = () => ({
-  authors: defaultAuthorFields,
-  buildFiles: [] as File[],
-  cover: true,
-  direction: "rtl",
-  language: "",
-  spread: "right",
-  title: "",
-  viewport: emptyViewport,
-});
 
 interface EpubLanguageSelectProps {
   disabled: boolean;
@@ -214,7 +196,7 @@ export const BuildForm = () => {
   };
 
   const getBuildClientValidationError = useCallback(
-    async (files: File[]): Promise<LocalizedText | null> => {
+    async (files: UploadSource[]): Promise<LocalizedText | null> => {
       if (files.length === 0) {
         return localized("error.noImagesProvided");
       }
@@ -257,7 +239,11 @@ export const BuildForm = () => {
   );
 
   const compressBuildFiles = useCallback(
-    async (files: File[]): Promise<File[]> => {
+    async (sources: UploadSource[]): Promise<File[]> => {
+      const files = sources.filter((source) => source instanceof File);
+      if (files.length !== sources.length) {
+        throw new ApiError("upload_unavailable", "");
+      }
       const { maxImageLongEdge } = await config;
       if (maxImageLongEdge <= 0) {
         return [...files];
@@ -331,7 +317,7 @@ export const BuildForm = () => {
   );
 
   const form = useForm({
-    defaultValues: getEmptyValues(),
+    defaultValues: getEmptyBuildValues(),
     onSubmit: async ({ value }) => {
       const viewport = getBuildViewport(value.viewport);
       if (isSending || !viewport) {
@@ -368,7 +354,9 @@ export const BuildForm = () => {
             return;
           }
 
-          const pixelsError = await getImagePixelsValidationError(files);
+          const pixelsError = await getImagePixelsValidationError(
+            files.filter((source) => source instanceof File)
+          );
           if (pixelsError) {
             setClientValidationError(pixelsError);
             return;
@@ -405,7 +393,7 @@ export const BuildForm = () => {
       return;
     }
 
-    form.reset(getEmptyValues());
+    form.reset(getEmptyBuildValues());
     setIsLanguagePicked(false);
     setShouldResetForm(false);
   }, [form, setIsLanguagePicked, setShouldResetForm, shouldResetForm]);
@@ -692,8 +680,18 @@ export const BuildForm = () => {
   );
 
   const revalidateIfBlocked = useEffectEvent(
-    async (nextBuildFiles: File[], signal: AbortSignal) => {
+    async (nextBuildFiles: UploadSource[], signal: AbortSignal) => {
       if (!isClientValidationBlocked) {
+        return;
+      }
+
+      const { directUploads } = await config;
+      if (directUploads) {
+        const message = await getBuildClientValidationError(nextBuildFiles);
+        if (!signal.aborted) {
+          setIsClientValidationBlocked(Boolean(message));
+          setError(() => message);
+        }
         return;
       }
 

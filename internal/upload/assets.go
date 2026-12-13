@@ -281,6 +281,8 @@ func (s Service) Discard(ctx context.Context, projectID uuid.UUID, ids []uuid.UU
 		if len(ids) == 0 {
 			p.Discarded = true
 			p.Assets = nil
+			p.Extracted = nil
+			p.Archive = uuid.Nil
 			return nil
 		}
 		for _, id := range ids {

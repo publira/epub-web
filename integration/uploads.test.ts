@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 
 import { unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -52,6 +52,25 @@ const getDownload = async (response: Response) => {
   const body = await response.text();
   expect(body.length).toBeLessThan(4096);
   return JSON.parse(body) as { filename: string; url: string };
+};
+
+interface Extraction {
+  archive: string;
+  filename: string;
+  images: { id: string; name: string; mimeType: string; size: number }[];
+  project: string;
+  readingDirection: "ltr" | "rtl";
+  spreadStartIndex: number;
+  title: string;
+  url: string;
+}
+
+const readExtraction = async (res: Response) => {
+  expect(res.headers.get("content-type")).toBe("application/json");
+  expect(res.headers.get("X-EPUB-Image-MIME-Types")).toBeNull();
+  const body = await res.text();
+  expect(body.length).toBeLessThan(4096);
+  return JSON.parse(body) as Extraction;
 };
 
 const readPageMarkup = async (response: Response) => {
@@ -144,6 +163,29 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       return refs;
     };
 
+    const uploadBook = async (name: string, book: Uint8Array<ArrayBuffer>) => {
+      const {
+        grants: [grant],
+        refs,
+      } = await sign("extract", [fileFor(name, book)]);
+      await requireSuccess(put(grant, book));
+      await requireSuccess(post("/v1/uploads/confirm", refs));
+      return refs;
+    };
+
+    const extractDownload = (
+      project: string,
+      asset: string,
+      session = cookie
+    ) =>
+      fetch(
+        `${server.url}/api/v1/uploads/download?${new URLSearchParams({ asset, project })}`,
+        {
+          headers: { ...sameOrigin, Cookie: session },
+          redirect: "manual",
+        }
+      );
+
     it("sets a private, authenticated cookie on the first visit", async () => {
       const response = await visit();
       expect(cookieHeader(response)).toMatch(/HttpOnly; Secure; SameSite=Lax/u);
@@ -206,7 +248,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       } = await sign("build", [fileFor("page.png", image)]);
       await requireSuccess(put(grant, image));
       const confirmed = await requireSuccess(post("/v1/uploads/confirm", refs));
-      await expect(confirmed.json()).resolves.toStrictEqual(refs.assets);
+      const confirmedAssets: unknown = await confirmed.json();
       const built = await requireSuccess(
         post("/build", {
           ...refs,
@@ -222,23 +264,88 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       const pages = Object.entries(unzipSync(book)).filter(([name]) =>
         name.startsWith("item/xhtml/")
       );
-      expect(pages).toHaveLength(1);
       const [[, page]] = pages;
-      expect(new TextDecoder().decode(page)).toContain(
-        'content="width=123, height=456"'
-      );
+      expect([confirmedAssets, pages.length, text(page)]).toStrictEqual([
+        refs.assets,
+        1,
+        expect.stringContaining('content="width=123, height=456"'),
+      ]);
 
-      const {
-        grants: [bookGrant],
-        refs: extractRefs,
-      } = await sign("extract", [fileFor("本.epub", book)]);
-      await requireSuccess(put(bookGrant, book));
-      await requireSuccess(post("/v1/uploads/confirm", extractRefs));
-      const extracted = await requireSuccess(post("/extract", extractRefs));
-      expect(extracted.headers.get("content-type")).toBe("application/zip");
-      expect(
-        Object.keys(unzipSync(new Uint8Array(await extracted.arrayBuffer())))
-      ).toHaveLength(1);
+      const extractRefs = await uploadBook("本.epub", book);
+      const extracted = await readExtraction(
+        await requireSuccess(post("/extract", extractRefs))
+      );
+      const zip = await requireSuccess(fetch(extracted.url));
+      expect({
+        decoded: Object.values(
+          unzipSync(new Uint8Array(await zip.arrayBuffer()))
+        ).map(digest),
+        extracted,
+        mime: zip.headers.get("content-type"),
+      }).toMatchObject({
+        decoded: [digest(image)],
+        extracted: {
+          filename: "本.zip",
+          title: "直接アップロード",
+          spreadStartIndex: 1,
+          images: [{ mimeType: "image/png", size: image.length }],
+        },
+        mime: "application/zip",
+      });
+      const [pageImage] = extracted.images;
+      const redirect = await extractDownload(extracted.project, pageImage.id);
+      const location = redirect.headers.get("Location");
+      if (!location) {
+        throw new Error(`Image preview did not redirect: ${redirect.status}`);
+      }
+      const preview = await requireSuccess(fetch(location));
+      expect({
+        disposition: preview.headers.get("content-disposition"),
+        digest: digest(new Uint8Array(await preview.arrayBuffer())),
+        mime: preview.headers.get("content-type"),
+        redirect: redirect.status,
+      }).toStrictEqual({
+        disposition: expect.stringContaining(pageImage.name),
+        digest: digest(image),
+        mime: "image/png",
+        redirect: 307,
+      });
+
+      const reuse = {
+        assets: [pageImage.id],
+        project: randomUUID(),
+        sources: { [pageImage.id]: extracted.project },
+      };
+      const rebuilt = await getDownload(
+        await requireSuccess(post("/build", reuse))
+      );
+      const rebuiltFile = await requireSuccess(fetch(rebuilt.url));
+      const rebuiltFiles = unzipSync(
+        new Uint8Array(await rebuiltFile.arrayBuffer())
+      );
+      const access = await Promise.all([
+        status(extractDownload(extracted.project, extracted.archive)),
+        status(extractDownload(extracted.project, pageImage.id, foreignCookie)),
+        status(extractDownload(extracted.project, pageImage.id, "")),
+        status(post("/build", reuse, foreignCookie)),
+      ]);
+      expect({
+        access,
+        digest: digest(rebuiltFiles["item/image/p-001.png"]),
+      }).toStrictEqual({
+        access: [307, 404, 401, 404],
+        digest: digest(image),
+      });
+
+      await requireSuccess(
+        post("/v1/uploads/discard", { assets: [], project: extracted.project })
+      );
+      await expect(
+        Promise.all([
+          status(post("/build", reuse)),
+          status(extractDownload(extracted.project, pageImage.id)),
+        ])
+      ).resolves.toStrictEqual([404, 404]);
     });
 
     it("builds a private EPUB larger than 32 MiB from a small request in the requested order", async () => {
@@ -263,7 +370,6 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         })
       );
       const { filename, url } = await getDownload(response);
-      expect(filename).toBe(`${title}.epub`);
       const unsigned = new URL(url);
       const lifetime = Number(unsigned.searchParams.get("X-Amz-Expires"));
       unsigned.search = "";
@@ -271,21 +377,22 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       const book = new Uint8Array(await download.arrayBuffer());
       expect({
         disposition: download.headers.get("content-disposition"),
+        filename,
         large: book.byteLength > 32 * mebibyte,
         private: (await status(fetch(unsigned))) >= 400,
         shortLived: lifetime > 0 && lifetime <= 60,
         type: download.headers.get("content-type"),
       }).toStrictEqual({
         disposition: expect.stringContaining(encodeURIComponent(filename)),
+        filename: `${title}.epub`,
         large: true,
         private: true,
         shortLived: true,
         type: "application/epub+zip",
       });
       const files = unzipSync(book);
-      expect(text(files.mimetype)).toBe("application/epub+zip");
       const opf = text(files["item/standard.opf"]);
-      for (const field of [
+      const metadata = [
         title,
         "Author One",
         "著者",
@@ -294,20 +401,87 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         "pre-paginated",
         "cover-image",
         "page-spread-left",
-      ]) {
-        expect(opf).toContain(field);
-      }
-      // The first referenced asset is the cover. The two body dimensions
-      // tie, so automatic sizing picks the first body image in this order.
-      expect(text(files["item/xhtml/p-001.xhtml"])).toContain(
-        'content="width=50, height=65"'
-      );
-      expect(
-        ["p-001", "p-002", "p-003"].map((id) =>
+      ];
+      // The body dimensions tie, so automatic sizing picks the first body image.
+      expect({
+        mime: text(files.mimetype),
+        opf: metadata.filter((field) => opf.includes(field)),
+        page: text(files["item/xhtml/p-001.xhtml"]),
+        sources: ["p-001", "p-002", "p-003"].map((id) =>
           digest(files[`item/image/${id}.png`])
-        )
-      ).toStrictEqual(images.toReversed().map(digest));
-    }, 60_000);
+        ),
+      }).toStrictEqual({
+        mime: "application/epub+zip",
+        opf: metadata,
+        page: expect.stringContaining('content="width=50, height=65"'),
+        sources: images.toReversed().map(digest),
+      });
+
+      const extractRefs = await uploadBook(`${title}.epub`, book);
+      const extracted = await readExtraction(
+        await requireSuccess(post("/extract", extractRefs))
+      );
+      expect(extracted).toMatchObject({
+        filename: `${title}.zip`,
+        images: images.toReversed().map((image, index) => ({
+          mimeType: "image/png",
+          name: `p-00${index + 1}.png`,
+          size: image.length,
+        })),
+        readingDirection: "ltr",
+        spreadStartIndex: 1,
+        title,
+      });
+      const zip = await requireSuccess(fetch(extracted.url));
+      const zipBytes = new Uint8Array(await zip.arrayBuffer());
+      expect({
+        disposition: zip.headers.get("content-disposition"),
+        files: Object.values(unzipSync(zipBytes)).map(digest),
+        large: zipBytes.byteLength > 32 * mebibyte,
+      }).toStrictEqual({
+        disposition: expect.stringContaining(
+          encodeURIComponent(extracted.filename)
+        ),
+        files: images.toReversed().map(digest),
+        large: true,
+      });
+
+      const [first, , last] = extracted.images;
+      const selection = await requireSuccess(
+        post("/v1/uploads/download", {
+          assets: [last.id, first.id],
+          project: extracted.project,
+        })
+      );
+      const { url: selectedURL } = await getDownload(selection);
+      const selected = await requireSuccess(fetch(selectedURL));
+      expect(
+        Object.values(
+          unzipSync(new Uint8Array(await selected.arrayBuffer()))
+        ).map(digest)
+      ).toStrictEqual([digest(images[0]), digest(images[2])]);
+    }, 120_000);
+
+    it("rejects malformed EPUBs and expired sessions without returning download metadata", async () => {
+      const refs = await uploadBook("invalid.epub", new Uint8Array([1, 2, 3]));
+      await expect(status(post("/extract", refs, foreignCookie))).resolves.toBe(
+        404
+      );
+      const data = `${randomUUID()}~1`;
+      const mac = createHmac("sha256", Buffer.alloc(32, 13))
+        .update(data)
+        .digest("base64url");
+      await expect(
+        status(post("/extract", refs, `__Host-epub-web-upload=${data}.${mac}`))
+      ).resolves.toBe(401);
+      await expect(
+        readJSONError(await post("/extract", refs))
+      ).resolves.toStrictEqual({
+        body: { code: "invalid_epub", message: "Failed to decode EPUB." },
+        contentType: "application/json",
+        status: 400,
+      });
+    });
 
     it("matches multipart viewports and spread splitting for every sizing mode", async () => {
       const inputs = [png(71, 45), png(40, 50)];

@@ -3,16 +3,15 @@ import * as z from "zod";
 import type { BuildViewport } from "./build-viewport";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
 import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
-import type { UploadRefs } from "./uploads";
+import type { StoredImage, UploadRefs, UploadSource } from "./uploads";
 import { parseFilename } from "./utils";
 import { unzipAsync } from "./zip";
 
-export interface ExtractedImage {
+export type ExtractedImage = {
   name: string;
-  blob: Blob;
   mimeType: string;
   url: string;
-}
+} & ({ blob: Blob } | { source: StoredImage });
 
 const imageMimeTypes: Record<string, string> = {
   gif: "image/gif",
@@ -98,7 +97,7 @@ interface BuildMutationParams {
   spread: string;
   language: string;
   cover: boolean;
-  files: File[];
+  files: UploadSource[];
   viewport?: BuildViewport;
   uploads?: UploadRefs;
 }
@@ -268,6 +267,9 @@ const buildFormData = (params: BuildMutationParams) => {
     data.append("authors", author);
   }
   for (const file of params.files) {
+    if ("project" in file) {
+      throw new ApiError("upload_unavailable", "");
+    }
     data.append("images", file);
   }
   return data;
@@ -311,14 +313,52 @@ export const buildMutationFn = async (
 
 export type ReadingDirection = "ltr" | "rtl";
 
-export interface ExtractResult {
+export type ExtractResult = {
   images: ExtractedImage[];
   readingDirection: ReadingDirection;
   spreadStartIndex: number;
   title: string;
-  zipBlob: Blob;
   zipFilename: string;
-}
+} & ({ zipBlob: Blob } | { project: string; archive: string });
+
+const directExtractSchema = buildDownloadSchema.extend({
+  archive: z.uuid(),
+  images: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        mimeType: z
+          .string()
+          .regex(/^image\//iu)
+          .max(127),
+        name: z.string().min(1).max(255),
+        size: z.int().positive(),
+      })
+    )
+    .min(1)
+    .max(256),
+  project: z.uuid(),
+  readingDirection: z.enum(["ltr", "rtl"]),
+  spreadStartIndex: z.int().nonnegative(),
+  title: z.string().max(4096),
+});
+
+const extractDownloadPath = "/api/v1/uploads/download";
+
+export const extractedAssetURL = (project: string, asset: string) =>
+  `${extractDownloadPath}?${new URLSearchParams({ asset, project })}`;
+
+export const downloadExtractedSelection = async (refs: UploadRefs) => {
+  const res = await sendConversion(extractDownloadPath, refs);
+  if (!res.ok) {
+    throw await toApiError(res, "extract_failed", "Failed to extract images.");
+  }
+  try {
+    return buildDownloadSchema.parse(await res.json());
+  } catch {
+    throw new ApiError("extract_failed", "");
+  }
+};
 
 const extractFormData = (file: File) => {
   const data = new FormData();
@@ -336,6 +376,41 @@ export const extractMutationFn = async (
 
   if (!res.ok) {
     throw await toApiError(res, "extract_failed", "Failed to extract images.");
+  }
+
+  if (params.uploads) {
+    try {
+      const result = directExtractSchema.parse(await res.json());
+      const lastModified = Date.now();
+      const images = result.images.map(({ id, mimeType, name, size }) => {
+        const url = extractedAssetURL(result.project, id);
+        return {
+          mimeType,
+          name,
+          source: {
+            id,
+            lastModified,
+            name,
+            project: result.project,
+            size,
+            type: mimeType,
+            url,
+          },
+          url,
+        };
+      });
+      return {
+        archive: result.archive,
+        images,
+        project: result.project,
+        readingDirection: result.readingDirection,
+        spreadStartIndex: Math.min(result.spreadStartIndex, images.length),
+        title: result.title,
+        zipFilename: result.filename,
+      };
+    } catch {
+      throw new ApiError("extract_failed", "");
+    }
   }
 
   const zipBlob = await res.blob();

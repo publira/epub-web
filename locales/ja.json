@@ -155,7 +155,12 @@
   "gallery": {
     "download": "ダウンロード",
     "downloadAll": "全ダウンロード",
-    "heading": "抽出された画像 ({count, number})"
+    "heading": "抽出された画像 ({count, number})",
+    "downloadSelected": "選択した画像をダウンロード",
+    "select": "選択",
+    "selectImage": "{name} を選択",
+    "transfer": "作成に追加",
+    "transferred": "{count} 枚の画像を作成モードに追加しました。"
   },
   "limits": {
     "assetSize": "画像1枚あたり最大 {size}",
@@ -229,6 +234,7 @@
     "retry": "失敗したアップロードを再試行",
     "retryFile": "{name} のアップロードを再試行",
     "retryOne": "アップロードを再試行",
-    "unavailable": "一時アップロードを利用できません。時間をおいて再試行してください。"
+    "unavailable": "一時アップロードを利用できません。時間をおいて再試行してください。",
+    "cancel": "アップロードをキャンセル"
   }
 }

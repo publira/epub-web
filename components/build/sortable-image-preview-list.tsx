@@ -24,7 +24,7 @@ import {
   getResizedImageDimensions,
 } from "#lib/image";
 import type { PreviewImageDimensions } from "#lib/image";
-import type { UploadQueue } from "#lib/uploads";
+import type { UploadQueue, UploadSource } from "#lib/uploads";
 
 import { FileUploadStatus, useUploadProgress } from "../editor/upload-status";
 import { ScrollRow } from "../ui/scroll-row";
@@ -68,10 +68,10 @@ export const SortableImagePreviewList = ({
   const { maxImageLongEdge } = useAppConfig();
   const uploadProgress = useUploadProgress(uploads);
   const dimensionCache = useRef(
-    new WeakMap<File, Promise<PreviewImageDimensions>>()
+    new WeakMap<UploadSource, Promise<PreviewImageDimensions>>()
   );
   const [dimensions, setDimensions] = useState(
-    new Map<File, PreviewImageDimensions | null>()
+    new Map<UploadSource, PreviewImageDimensions | null>()
   );
 
   useEffect(() => {
@@ -116,7 +116,9 @@ export const SortableImagePreviewList = ({
     const { original, oriented } = measured;
     const resized = getResizedImageDimensions(
       oriented,
-      file.type.startsWith("image/") ? maxImageLongEdge : 0
+      !("project" in file) && file.type.startsWith("image/")
+        ? maxImageLongEdge
+        : 0
     );
     const compressed =
       resized.width !== oriented.width || resized.height !== oriented.height;

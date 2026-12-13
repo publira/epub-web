@@ -3,24 +3,23 @@
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
-import { useCallback, useEffect, useEffectEvent, useId, useMemo } from "react";
+import { useEffect, useEffectEvent, useId, useRef } from "react";
 
+import { getEmptyBuildValues } from "#components/build/build-draft";
 import { formatSizeLabel } from "#lib/format";
-import {
-  useAppConfigPromise,
-  useAppIntl,
-  useDrop,
-  useImageDimensions,
-} from "#lib/hooks";
+import { useAppConfigPromise, useAppIntl, useDrop } from "#lib/hooks";
 import { localized } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
-import type { ExtractedImage, ExtractResult } from "#lib/mutations";
+import type { ExtractResult } from "#lib/mutations";
 import {
   ApiError,
+  downloadExtractedSelection,
+  extractedAssetURL,
   extractMutationFn,
   getApiErrorMessage,
 } from "#lib/mutations";
-import { triggerDownload } from "#lib/utils";
+import { triggerDownload, triggerURLDownload } from "#lib/utils";
+import { zipAsync } from "#lib/zip";
 
 import {
   useDraftState,
@@ -29,7 +28,7 @@ import {
   useSelectionOrder,
   whileRunning,
 } from "../editor/editor-state";
-import { UploadStatus } from "../editor/upload-status";
+import { UploadStatus, useUploadProgress } from "../editor/upload-status";
 import { LimitNotes } from "../limit-notes";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -39,17 +38,11 @@ import { ExtractedImagesGallery } from "./extracted-images-gallery";
 
 const uploadFile = (file: File) => Promise.resolve(file);
 
-// Stable, since the form's effects depend on the images.
-const noImages: ExtractedImage[] = [];
-
 export const ExtractForm = () => {
   const fieldId = useId();
+  const fileInput = useRef<HTMLInputElement>(null);
   const intl = useAppIntl();
   const { format, t } = intl;
-  const [extractedImages, setExtractedImages] = useDraftState<ExtractedImage[]>(
-    "extract.images",
-    noImages
-  );
   const [extractResult, setExtractResult] = useDraftState<ExtractResult | null>(
     "extract.result",
     null
@@ -77,157 +70,153 @@ export const ExtractForm = () => {
   const config = useAppConfigPromise();
   const uploads = useDraftUploads("extract");
 
-  const getExtractClientValidationError = useCallback(
-    async (file: File | null): Promise<LocalizedText | null> => {
-      if (!file) {
-        return localized("extract.error.selectEpub");
-      }
+  const progress = useUploadProgress(uploads.queue);
+  const [selected, setSelected] = useDraftState<string[]>(
+    "extract.selected",
+    []
+  );
+  const [transferred, setTransferred] = useDraftState("extract.transferred", 0);
+  const [downloading, setDownloading] = useDraftState(
+    "extract.downloading",
+    false
+  );
+  const [, setBuildValues] = useDraftState(
+    "build.values",
+    getEmptyBuildValues()
+  );
+  const [building] = useDraftState("build.isSending", false);
 
-      const isEpub =
-        file.type === "application/epub+zip" || /\.epub$/iu.test(file.name);
-      if (!isEpub) {
-        return localized("error.missingEpubFile");
-      }
-
-      const { maxUploadMB } = await config;
-      if (maxUploadMB > 0) {
-        const maxUploadBytes = maxUploadMB * 1024 * 1024;
-        if (file.size > maxUploadBytes) {
-          return localized("error.requestTooLarge.known", {
-            size: maxUploadMB,
-          });
+  const clearResult = () => {
+    setExtractResult((previous) => {
+      for (const image of previous?.images ?? []) {
+        if ("blob" in image) {
+          URL.revokeObjectURL(image.url);
         }
       }
-
       return null;
-    },
-    [config]
-  );
+    });
+    setSelected([]);
+    setTransferred(0);
+  };
 
-  const setClientValidationError = useCallback(
-    (message: LocalizedText) => {
-      setError(() => message);
-      setSuccess(null);
-      setExtractedImages([]);
-      setExtractResult(null);
-      setIsClientValidationBlocked(true);
-    },
-    [
-      setError,
-      setExtractResult,
-      setExtractedImages,
-      setIsClientValidationBlocked,
-      setSuccess,
-    ]
-  );
+  const getExtractClientValidationError = async (
+    file: File | null
+  ): Promise<LocalizedText | null> => {
+    if (!file) {
+      return localized("extract.error.selectEpub");
+    }
+    if (!(
+      file.type === "application/epub+zip" || /\.epub$/iu.test(file.name)
+    )) {
+      return localized("error.missingEpubFile");
+    }
+    const { maxUploadMB } = await config;
+    if (maxUploadMB > 0 && file.size > maxUploadMB * 1024 * 1024) {
+      return localized("error.requestTooLarge.known", { size: maxUploadMB });
+    }
+    return null;
+  };
 
-  const clearClientValidationBlock = useCallback(() => {
-    setIsClientValidationBlocked(false);
-  }, [setIsClientValidationBlocked]);
+  const reportError = async (caughtError: unknown) => {
+    const limits = await config;
+    setError(() =>
+      getApiErrorMessage(caughtError, {
+        defaultMessageKey: "error.extractFailed",
+        maxAssetBytes: limits.maxAssetBytes,
+        maxImageLongEdge: limits.maxImageLongEdge,
+        maxImagePixels: limits.maxImagePixels,
+        maxPages: limits.maxPages,
+        maxUploadMB: limits.maxUploadMB,
+        requestTimeoutMs: limits.requestTimeoutMs,
+      })
+    );
+  };
 
   const mutation = useMutation({
-    mutationFn: async (params: Parameters<typeof extractMutationFn>[0]) => {
+    mutationFn: async (file: File) => {
       const { directUploads } = await config;
       if (!directUploads) {
-        return extractMutationFn(params);
+        return extractMutationFn({ file });
       }
-      const queue = uploads.sync([params.file], uploadFile);
+      const queue = uploads.sync([file], uploadFile);
       if (!queue) {
         throw new ApiError("missing_epub_file", "");
       }
-      return extractMutationFn({ ...params, uploads: await queue.ready() });
+      return extractMutationFn({ file, uploads: await queue.ready() });
     },
-    onError: async (caughtError) => {
-      clearClientValidationBlock();
-      const limits = await config;
-      setError(() =>
-        getApiErrorMessage(caughtError, {
-          defaultMessageKey: "error.extractFailed",
-          maxAssetBytes: limits.maxAssetBytes,
-          maxImageLongEdge: limits.maxImageLongEdge,
-          maxImagePixels: limits.maxImagePixels,
-          maxPages: limits.maxPages,
-          maxUploadMB: limits.maxUploadMB,
-          requestTimeoutMs: limits.requestTimeoutMs,
-        })
-      );
-      setSuccess(null);
-      setExtractedImages([]);
-      setExtractResult(null);
+    onError: async (caughtError, file) => {
+      if (draft.read().extractFile === file) {
+        await reportError(caughtError);
+      }
     },
-    onSuccess: (result) => {
-      clearClientValidationBlock();
-      uploads.read()?.reset();
-      setExtractedImages(result.images);
+    onSuccess: (result, file) => {
+      if (draft.read().extractFile !== file) {
+        return;
+      }
+      // The gallery and any Build inputs retain the successful project for
+      // the remainder of the storage session.
+      uploads.read()?.reset(false);
       setExtractResult(result);
       setSuccess(() =>
         localized("extract.success", { count: result.images.length })
       );
+      draft.write({ extractFile: null });
       setShouldResetForm(true);
     },
   });
 
   const form = useForm({
-    defaultValues: {
-      extractFile: null as File | null,
-    },
+    defaultValues: { extractFile: null as File | null },
     onSubmit: async ({ value }) => {
       if (isSending) {
         return;
       }
-
       await whileRunning(setIsSending, async () => {
-        const validationError = await getExtractClientValidationError(
-          value.extractFile
-        );
-        if (validationError) {
-          setClientValidationError(validationError);
+        const file = value.extractFile;
+        const validationError = await getExtractClientValidationError(file);
+        if (file !== draft.read().extractFile) {
+          return;
+        }
+        if (validationError || !file) {
+          setError(
+            () => validationError ?? localized("extract.error.selectEpub")
+          );
+          setIsClientValidationBlocked(true);
           return;
         }
 
-        const selectedFile = value.extractFile;
-        if (!selectedFile) {
-          setClientValidationError(localized("extract.error.selectEpub"));
-          return;
-        }
-
-        clearClientValidationBlock();
+        setIsClientValidationBlocked(false);
         setError(null);
         setSuccess(null);
-        setExtractedImages([]);
-        setExtractResult(null);
-        await mutation.mutateAsync({ file: selectedFile });
+        clearResult();
+        await mutation.mutateAsync(file).catch(() => {
+          // The mutation reports failures to the form.
+        });
       });
     },
   });
 
-  // Restores the draft first, so a reset that waited for this page is saved.
   const draft = useFormDraft("extract.values", form);
   const select = useSelectionOrder("extract.selection");
-
   useEffect(() => {
-    if (!shouldResetForm) {
-      return;
+    if (shouldResetForm) {
+      form.reset({ extractFile: null });
+      setShouldResetForm(false);
     }
-
-    form.reset({ extractFile: null });
-    setShouldResetForm(false);
   }, [form, setShouldResetForm, shouldResetForm]);
 
-  const extractFilename = useStore(
-    form.store,
-    (s) => s.values.extractFile?.name
-  );
   const extractFile = useStore(form.store, (s) => s.values.extractFile);
+  useEffect(() => {
+    if (!extractFile && fileInput.current) {
+      fileInput.current.value = "";
+    }
+  }, [extractFile]);
 
   const syncUploads = useEffectEvent(async (signal: AbortSignal) => {
     const { directUploads } = await config;
-    if (!directUploads || signal.aborted) {
-      return;
-    }
     const file = draft.read().extractFile;
     const validationError = await getExtractClientValidationError(file);
-    if (!signal.aborted) {
+    if (directUploads && !signal.aborted && file === draft.read().extractFile) {
       uploads.sync(file && !validationError ? [file] : [], uploadFile);
     }
   });
@@ -240,154 +229,154 @@ export const ExtractForm = () => {
 
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
-  const handleSubmit = useCallback<React.SubmitEventHandler<HTMLFormElement>>(
-    (e) => {
-      e.preventDefault();
-      form.handleSubmit();
-    },
-    [form]
-  );
+  const handleSubmit: React.SubmitEventHandler<HTMLFormElement> = (e) => {
+    e.preventDefault();
+    void form.handleSubmit();
+  };
 
-  const handleExtractFileChange = useCallback(
-    async (file: File | null) => {
-      const isLatest = select();
-      form.setFieldValue("extractFile", file);
+  const handleExtractFileChange = async (file: File | null) => {
+    const isLatest = select();
+    draft.write({ extractFile: file });
+    clearResult();
+    setSuccess(null);
+    setError(null);
+    setIsClientValidationBlocked(false);
+    if (!file) {
+      uploads.read()?.reset();
+      return;
+    }
 
-      const validationError = await getExtractClientValidationError(file);
-      if (!isLatest()) {
-        return;
-      }
-      if (validationError) {
-        setClientValidationError(validationError);
-        return;
-      }
+    const validationError = await getExtractClientValidationError(file);
+    if (isLatest() && validationError) {
+      setError(() => validationError);
+      setIsClientValidationBlocked(true);
+    }
+  };
 
-      clearClientValidationBlock();
-      setError(null);
-      setSuccess(null);
-      setExtractedImages([]);
-      setExtractResult(null);
-    },
-    [
-      clearClientValidationBlock,
-      form,
-      getExtractClientValidationError,
-      select,
-      setClientValidationError,
-      setError,
-      setExtractResult,
-      setExtractedImages,
-      setSuccess,
-    ]
-  );
-
-  const handleCardDropFiles = useCallback(
-    async (droppedFiles: readonly File[]) => {
-      const droppedEpub = droppedFiles.find((file) =>
-        /\.epub$/iu.test(file.name)
-      );
-      if (!droppedEpub) {
-        setClientValidationError(localized("extract.dropEpub"));
-        return;
-      }
-
-      const isLatest = select();
-      const validationError =
-        await getExtractClientValidationError(droppedEpub);
-      // A newer pick or drop, perhaps on another language's page, wins.
-      if (!isLatest()) {
-        return;
-      }
-      if (validationError) {
-        setClientValidationError(validationError);
-        return;
-      }
-
-      clearClientValidationBlock();
-      setError(null);
-      setSuccess(null);
-      setExtractedImages([]);
-      setExtractResult(null);
-      // A language switch may come while the limits are on the way.
-      draft.write({ ...draft.read(), extractFile: droppedEpub });
-    },
-    [
-      clearClientValidationBlock,
-      draft,
-      getExtractClientValidationError,
-      select,
-      setClientValidationError,
-      setError,
-      setExtractResult,
-      setExtractedImages,
-      setSuccess,
-    ]
-  );
+  const handleCardDropFiles = async (droppedFiles: readonly File[]) => {
+    const droppedEpub = droppedFiles.find((file) =>
+      /\.epub$/iu.test(file.name)
+    );
+    if (!droppedEpub) {
+      setError(() => localized("extract.dropEpub"));
+      return;
+    }
+    await handleExtractFileChange(droppedEpub);
+  };
 
   const { isDragOver: isFormDragOver, dragProps } = useDrop(
     handleCardDropFiles,
     isSubmitting
   );
 
-  const extractedPreviewItems = useMemo(
-    () =>
-      extractedImages.map((image) => ({
-        ...image,
-        key: `${image.name}:${image.blob.size}`,
-        sizeLabel: formatSizeLabel(format, image.blob.size),
-      })),
-    [extractedImages, format]
+  const extractedPreviewItems = (extractResult?.images ?? []).map(
+    (image, index) => ({
+      ...image,
+      key: "source" in image ? image.source.id : image.url + index,
+      sizeLabel: formatSizeLabel(
+        format,
+        "blob" in image ? image.blob.size : image.source.size
+      ),
+    })
   );
-
-  const revalidateIfBlocked = useEffectEvent(async (signal: AbortSignal) => {
-    if (!isClientValidationBlocked) {
-      return;
-    }
-
-    const validationError = await getExtractClientValidationError(extractFile);
-    if (signal.aborted) {
-      return;
-    }
-
-    if (validationError) {
-      setError(() => validationError);
-      return;
-    }
-
-    setIsClientValidationBlocked(false);
-    setError(null);
-  });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void revalidateIfBlocked(controller.signal);
-    return () => {
-      controller.abort();
-    };
-  }, [extractFile]);
-  const dimensionTargets = useMemo(
-    () =>
-      extractedPreviewItems.map((item) => ({ blob: item.blob, key: item.key })),
-    [extractedPreviewItems]
+  const selectedImages = extractedPreviewItems.filter((image) =>
+    selected.includes(image.key)
   );
-  const previewDimensions = useImageDimensions(dimensionTargets);
+  const toggleSelection = (key: string) => {
+    setSelected((previous) =>
+      previous.includes(key)
+        ? previous.filter((item) => item !== key)
+        : [...previous, key]
+    );
+    setTransferred(0);
+  };
 
-  const handleDownloadImage = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      const { imageKey } = (e.currentTarget as HTMLButtonElement).dataset;
-      const image = extractedPreviewItems.find((img) => img.key === imageKey);
-      if (image) {
+  const handleDownloadImage: React.MouseEventHandler<HTMLButtonElement> = (
+    e
+  ) => {
+    const image = extractedPreviewItems.find(
+      ({ key }) => key === e.currentTarget.dataset.imageKey
+    );
+    if (image) {
+      if ("blob" in image) {
         triggerDownload(image.blob, image.name);
+      } else {
+        triggerURLDownload(image.url, image.name);
       }
-    },
-    [extractedPreviewItems]
-  );
-
-  const handleDownloadAllImages = useCallback(() => {
-    if (extractResult) {
-      triggerDownload(extractResult.zipBlob, extractResult.zipFilename);
     }
-  }, [extractResult]);
+  };
+
+  const handleDownloadAllImages = () => {
+    if (extractResult) {
+      if ("zipBlob" in extractResult) {
+        triggerDownload(extractResult.zipBlob, extractResult.zipFilename);
+      } else {
+        triggerURLDownload(
+          extractedAssetURL(extractResult.project, extractResult.archive),
+          extractResult.zipFilename
+        );
+      }
+    }
+  };
+
+  const handleDownloadSelected = async () => {
+    if (!extractResult || selectedImages.length === 0 || downloading) {
+      return;
+    }
+    await whileRunning(setDownloading, async () => {
+      setError(null);
+      try {
+        if ("project" in extractResult) {
+          const { url, filename } = await downloadExtractedSelection({
+            assets: selectedImages.map(({ key }) => key),
+            project: extractResult.project,
+          });
+          triggerURLDownload(url, filename);
+        } else {
+          const entries = await Promise.all(
+            selectedImages.flatMap((image, index) =>
+              "blob" in image
+                ? [
+                    image.blob
+                      .bytes()
+                      .then(
+                        (bytes) =>
+                          [
+                            `${String(index + 1).padStart(3, "0")}-${image.name}`,
+                            bytes,
+                          ] as const
+                      ),
+                  ]
+                : []
+            )
+          );
+          const archive = await zipAsync(Object.fromEntries(entries));
+          triggerDownload(
+            new Blob([new Uint8Array(archive)], { type: "application/zip" }),
+            "selected-images.zip"
+          );
+        }
+      } catch (caughtError) {
+        await reportError(caughtError);
+      }
+    });
+  };
+
+  const handleTransfer = () => {
+    const files = selectedImages.map((image) =>
+      "source" in image
+        ? image.source
+        : new File([image.blob], image.name, { type: image.mimeType })
+    );
+    setBuildValues((previous) => ({
+      ...previous,
+      buildFiles: [
+        ...previous.buildFiles,
+        ...files.filter((file) => !previous.buildFiles.includes(file)),
+      ],
+    }));
+    setTransferred(files.length);
+  };
 
   return (
     <Card className="relative min-w-0 space-y-2 p-fluid-sm" {...dragProps}>
@@ -420,6 +409,7 @@ export const ExtractForm = () => {
                 <span className="sr-only">{t("common.required")}</span>
               </label>
               <FilePicker
+                ref={fileInput}
                 id={`${fieldId}-epub`}
                 accept=".epub,application/epub+zip"
                 ctaText={t("extract.epubPicker.cta")}
@@ -440,11 +430,20 @@ export const ExtractForm = () => {
 
         <p className="m-0 text-muted-foreground">
           {t("extract.selected", {
-            name: extractFilename ?? t("extract.selectedNone"),
+            name: extractFile?.name ?? t("extract.selectedNone"),
           })}
         </p>
 
         <UploadStatus queue={uploads.queue} disabled={isSubmitting} />
+        {progress.count > progress.complete && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => handleExtractFileChange(null)}
+          >
+            {t("upload.cancel")}
+          </Button>
+        )}
         <Button
           size="lg"
           type="submit"
@@ -462,16 +461,21 @@ export const ExtractForm = () => {
         </Button>
       </form>
 
-      {extractedImages.length > 0 && (
+      {extractResult && (
         <ExtractedImagesGallery
-          extractedCount={extractedImages.length}
           items={extractedPreviewItems}
-          previewDimensions={previewDimensions}
           onDownloadAllImages={handleDownloadAllImages}
           onDownloadImage={handleDownloadImage}
-          readingDirection={extractResult?.readingDirection ?? "rtl"}
-          spreadStartIndex={extractResult?.spreadStartIndex ?? 0}
-          viewerTitle={extractResult?.title ?? "Untitled"}
+          readingDirection={extractResult.readingDirection}
+          spreadStartIndex={extractResult.spreadStartIndex}
+          viewerTitle={extractResult.title}
+          selected={selected}
+          onToggle={toggleSelection}
+          onDownloadSelected={handleDownloadSelected}
+          onTransfer={handleTransfer}
+          downloading={downloading}
+          transferDisabled={building || transferred > 0}
+          transferred={transferred}
         />
       )}
       {error && (

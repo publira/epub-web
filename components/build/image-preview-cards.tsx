@@ -5,12 +5,13 @@ import { useFormatter, useTranslations } from "next-intl";
 import type { MouseEventHandler, ReactNode } from "react";
 
 import { formatLastModified } from "#lib/format";
+import type { UploadSource } from "#lib/uploads";
 
 import { BuildImageThumbnail } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
 
 export interface ImagePreview {
-  file: File;
+  file: UploadSource;
   id: string;
   mimeType: string;
   index: number;

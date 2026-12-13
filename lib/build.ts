@@ -1,15 +1,18 @@
 import { formatMiBFromBytes } from "./format";
 import { localized } from "./i18n";
 import type { LocalizedText } from "./i18n";
+import type { UploadSource } from "./uploads";
 
-export const compareFilesByName = (a: File, b: File): number =>
+export const compareFilesByName = (a: UploadSource, b: UploadSource): number =>
   a.name.localeCompare(b.name, undefined, {
     numeric: true,
     sensitivity: "base",
   });
 
-export const compareFilesByLastModified = (a: File, b: File): number =>
-  a.lastModified - b.lastModified;
+export const compareFilesByLastModified = (
+  a: UploadSource,
+  b: UploadSource
+): number => a.lastModified - b.lastModified;
 
 export const getFileImagePixels = async (file: File): Promise<number> => {
   const bitmap = await createImageBitmap(file);
@@ -18,11 +21,13 @@ export const getFileImagePixels = async (file: File): Promise<number> => {
   return pixels;
 };
 
-export const buildFileKey = (file: File) =>
-  `${file.name}:${file.size}:${file.lastModified}`;
+export const buildFileKey = (file: UploadSource) =>
+  "project" in file
+    ? `${file.project}:${file.id}`
+    : `${file.name}:${file.size}:${file.lastModified}`;
 
 export const validateSelectedBuildFiles = (
-  files: File[],
+  files: UploadSource[],
   options: {
     maxPages: number;
     maxUploadMB: number;
