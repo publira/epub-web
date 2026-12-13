@@ -1,6 +1,7 @@
 import { cva } from "class-variance-authority";
 import { useCallback } from "react";
-import { twMerge } from "tailwind-merge";
+
+import { cn } from "#lib/cn";
 
 const selectInputStyles = cva(
   "h-10 w-full rounded-control border border-input bg-card px-3 py-2 text-sm text-foreground transition-colors duration-state ease-state outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
@@ -26,7 +27,7 @@ export const SelectInput = ({
 
   return (
     <select
-      className={twMerge(selectInputStyles(), className)}
+      className={cn(selectInputStyles(), className)}
       onChange={handleChange}
       {...props}
     />

@@ -1,6 +1,7 @@
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
-import { twMerge } from "tailwind-merge";
+
+import { cn } from "#lib/cn";
 
 /**
  * A filled control moves its fill one step toward the ink on hover instead of
@@ -67,7 +68,7 @@ export const Button = ({
   variant,
   ...props
 }: ButtonProps) => {
-  const classes = twMerge(buttonVariants({ active, size, variant }), className);
+  const classes = cn(buttonVariants({ active, size, variant }), className);
 
   // eslint-disable-next-line react/button-has-type
   return <button className={classes} type={type} {...props} />;

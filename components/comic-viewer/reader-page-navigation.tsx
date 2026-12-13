@@ -2,7 +2,8 @@ import * as ComicViewer from "@publira/comic-viewer";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { twMerge } from "tailwind-merge";
+
+import { cn } from "#lib/cn";
 
 interface ReaderNavigationButtonProps {
   children: ReactNode;
@@ -20,7 +21,7 @@ const ReaderNavigationButton = ({
   direction,
 }: ReaderNavigationButtonProps) => {
   const t = useTranslations();
-  const buttonClassName = twMerge(
+  const buttonClassName = cn(
     "pointer-events-auto absolute top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-white/15 bg-slate-950/80 text-slate-50 shadow-floating backdrop-blur transition-colors duration-state ease-state hover:bg-primary focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40",
     className
   );
