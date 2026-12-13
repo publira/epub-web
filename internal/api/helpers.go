@@ -118,6 +118,36 @@ func parseMultipartBuildMetadata(r *http.Request, req *BuildRequest) error {
 	return req.Metadata.Validate()
 }
 
+func parseMultipartBuildChapters(r *http.Request, req *BuildRequest, count int) error {
+	fields := r.MultipartForm.Value["chapters"]
+	switch len(fields) {
+	case 0:
+		return nil
+	case 1:
+		return parseBuildChapters([]byte(fields[0]), req, count)
+	default:
+		return publication.ErrChapters
+	}
+}
+
+func parseBuildChapters(raw []byte, req *BuildRequest, count int) error {
+	if raw == nil {
+		return nil
+	}
+	if len(raw) > publication.MaxChapterJSON {
+		return publication.ErrChapters
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req.Chapters); err != nil {
+		return publication.ErrChapters
+	}
+	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return publication.ErrChapters
+	}
+	return publication.ValidateChapters(req.Chapters, count)
+}
+
 func parseMultipartImageOptions(r *http.Request, req *BuildRequest, count int) error {
 	fields := r.MultipartForm.Value["image_options"]
 	switch len(fields) {
@@ -292,6 +322,8 @@ func encodeExtractImageMimeTypes(images []extract.Image) string {
 
 func buildRequestError(err error) error {
 	switch {
+	case errors.Is(err, publication.ErrChapters):
+		return newBadRequestError("invalid_chapters", "Invalid chapter markers for the submitted images.", err)
 	case errors.Is(err, publication.ErrMetadata):
 		return newBadRequestError("invalid_metadata", "Publication metadata is invalid or exceeds its size limit.", err)
 	case errors.Is(err, build.ErrNoImages):

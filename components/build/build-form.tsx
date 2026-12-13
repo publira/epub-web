@@ -32,6 +32,12 @@ import {
   validateSelectedBuildFiles,
 } from "#lib/build";
 import type { BuildImageOptions, BuildSplitPolicy } from "#lib/build";
+import {
+  chapterTitlesFit,
+  getChapterEntries,
+  getChapterRows,
+  maxChapters,
+} from "#lib/build-chapters";
 import { getBuildImageQuality } from "#lib/build-quality";
 import { formatLanguageName, formatSizeLabel } from "#lib/format";
 import {
@@ -60,6 +66,7 @@ import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
+import { BuildChapterControls } from "./build-chapter-controls";
 import { applyBuildImport, getEmptyBuildValues } from "./build-draft";
 import type { BuildImport } from "./build-draft";
 import {
@@ -277,6 +284,13 @@ export const BuildForm = () => {
           return;
         }
         const metadata = getBuildMetadata(value.metadata, value.authors);
+        const chapters = getChapterEntries(
+          getChapterRows(value.chapters, value.buildAssets)
+        );
+        if (chapters.length > maxChapters || !chapterTitlesFit(chapters)) {
+          setError(() => localized("build.chapters.invalid"));
+          return;
+        }
         const coverIndex = value.buildAssets.findIndex(
           ({ id }) => id === value.coverAssetId
         );
@@ -301,6 +315,7 @@ export const BuildForm = () => {
         await mutation
           .mutateAsync({
             authors,
+            ...(chapters.length > 0 && { chapters }),
             cover,
             ...(cover && coverIndex !== -1 && { cover_index: coverIndex }),
             ...(metadata && { metadata }),
@@ -519,9 +534,13 @@ export const BuildForm = () => {
   const handleRemoveImage = (id: string) => {
     setError(null);
     setSuccess(null);
-    form.setFieldValue("buildAssets", (assets) =>
-      assets.filter((asset) => asset.id !== id)
-    );
+    const values = draft.read();
+    const assets = values.buildAssets.filter((asset) => asset.id !== id);
+    draft.write({
+      ...values,
+      buildAssets: assets,
+      chapters: getChapterRows(values.chapters, assets, true),
+    });
   };
 
   const handleReplaceImage = (id: string, file: File) => {
@@ -551,7 +570,7 @@ export const BuildForm = () => {
   const handleRemoveAllImages = () => {
     setError(null);
     setSuccess(null);
-    form.setFieldValue("buildAssets", []);
+    draft.write({ ...draft.read(), buildAssets: [], chapters: [] });
   };
 
   const handleSortByName = () => {
@@ -1049,6 +1068,17 @@ export const BuildForm = () => {
             )}
           </form.Field>
         )}
+
+        <form.Field name="chapters">
+          {(field) => (
+            <BuildChapterControls
+              assets={buildAssets}
+              disabled={isSubmitting}
+              markers={field.state.value}
+              onChange={field.handleChange}
+            />
+          )}
+        </form.Field>
 
         <UploadStatus
           queue={uploads.queue}

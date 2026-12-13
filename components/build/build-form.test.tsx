@@ -462,6 +462,15 @@ describe("build form EPUB language", () => {
     const cover = new File(["cover"], "cover.png", { type: "image/png" });
     const body = new File(["body"], "body.png", { type: "image/png" });
     const source: BuildImport = {
+      chapters: [
+        { assetId: "body", id: "opening", title: "序章" },
+        {
+          assetId: "cover",
+          id: "cover-note",
+          parentId: "opening",
+          title: "Cover note",
+        },
+      ],
       coverAssetId: "cover",
       direction: "ltr",
       metadata: {
@@ -553,11 +562,16 @@ describe("build form EPUB language", () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
     const data = fetcher.mock.lastCall?.[1]?.body as FormData;
     expect({
+      chapters: JSON.parse(String(data.get("chapters"))) as unknown,
       coverIndex: data.get("cover_index"),
       language: data.get("language"),
       metadata: JSON.parse(String(data.get("metadata"))) as unknown,
       pages: JSON.parse(String(data.get("image_options"))) as unknown,
     }).toStrictEqual({
+      chapters: [
+        { depth: 0, imageIndex: 0, title: "序章" },
+        { depth: 1, imageIndex: 1, title: "Cover note" },
+      ],
       coverIndex: "1",
       language: "zh-Hant",
       metadata: {
@@ -567,6 +581,65 @@ describe("build form EPUB language", () => {
       },
       pages: [{ placement: "left", split: "keep" }, { split: "keep" }],
     });
+  });
+
+  it("previews chapters after nesting, sorting, and removing their start images", async () => {
+    const drafts = createDrafts();
+    const limits = Promise.resolve(config);
+    drafts.set("build.values", {
+      ...getEmptyBuildValues(),
+      buildAssets: ["z", "a", "b"].map((id) => ({
+        file: new File([id], `${id}.png`, { type: "image/png" }),
+        id,
+        options: {},
+      })),
+    });
+    await act(async () => {
+      render(buildFormTree("en", limits, drafts));
+      await limits;
+    });
+    const summary = await screen.findByText("Chapters and table of contents");
+    fireEvent.click(summary);
+    const controls = within(summary.closest("details") as HTMLDetailsElement);
+    const add = () =>
+      fireEvent.click(controls.getByRole("button", { name: "Add chapter" }));
+    const title = (entry: number, value: string) =>
+      fireEvent.change(
+        controls.getByRole("textbox", { name: `Title for chapter ${entry}` }),
+        {
+          target: { value },
+        }
+      );
+    add();
+    title(1, "序章");
+    add();
+    title(2, "آخر فصل");
+    // Blank markers stay editable and are omitted from the preview.
+    add();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Nest chapter 2 under the previous chapter",
+      })
+    );
+    const preview = () =>
+      controls.getByText("Table of contents preview")
+        .nextElementSibling as HTMLElement;
+    expect(within(preview()).getAllByRole("list")).toHaveLength(1);
+    expect(within(preview()).getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Sort by name" }));
+    const titles = () =>
+      [...preview().querySelectorAll("bdi")].map((label) => label.textContent);
+    expect(titles()).toStrictEqual(["آخر فصل", "序章"]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove a.png from the selection" })
+    );
+    expect(titles()).toStrictEqual(["序章"]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove z.png from the selection" })
+    );
+    expect(
+      screen.getByText("Page numbers will be used for the table of contents.")
+    ).toBeTruthy();
   });
 
   it("recalculates viewport dimensions as the cover and image order change", async () => {

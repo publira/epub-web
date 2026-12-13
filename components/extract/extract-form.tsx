@@ -10,6 +10,7 @@ import { getEmptyBuildValues } from "#components/build/build-draft";
 import { UploadPicker } from "#components/editor/upload-picker";
 import { DiscardUploads, UploadStatus } from "#components/editor/upload-status";
 import { createBuildAsset } from "#lib/build";
+import { importChapterMarkers } from "#lib/build-chapters";
 import { formatSizeLabel } from "#lib/format";
 import { useAppConfigPromise, useAppIntl, useDrop } from "#lib/hooks";
 import { localized } from "#lib/i18n";
@@ -366,6 +367,7 @@ export const ExtractForm = () => {
   const extractedPreviewItems = (extractResult?.images ?? []).map(
     (image, index) => ({
       ...image,
+      sourceIndex: index,
       key: "source" in image ? image.source.id : image.url + index,
       sizeLabel: formatSizeLabel(
         format,
@@ -482,6 +484,16 @@ export const ExtractForm = () => {
       ],
     }));
     if (extractResult.metadata) {
+      const chapters = importChapterMarkers(
+        extractResult.chapters ?? [],
+        new Map(
+          selectedImages.map(({ sourceIndex }, index) => [
+            sourceIndex,
+            imported[index].id,
+          ])
+        ),
+        extractedPreviewItems[0].key
+      );
       const coverIndex = selectedImages.findIndex(({ page }) => page?.cover);
       const firstViewport = selectedImages[0]?.page?.viewport;
       const uniform =
@@ -492,6 +504,7 @@ export const ExtractForm = () => {
             page.viewport.height === firstViewport.height
         );
       setBuildImport({
+        chapters,
         coverAssetId: imported[coverIndex]?.id,
         direction: extractResult.readingDirection,
         metadata: extractResult.metadata,

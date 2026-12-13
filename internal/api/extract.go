@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/extract"
+	"github.com/publira/epub-web/internal/publication"
 	"github.com/publira/epub-web/internal/storage"
 	"github.com/publira/epub-web/internal/upload"
 	"golang.org/x/sync/errgroup"
@@ -116,14 +117,15 @@ func publishExtraction(w http.ResponseWriter, r *http.Request, project uuid.UUID
 	// The result is already committed when the response begins.
 	_ = writeUploadJSON(w, struct {
 		extractDownload
-		Project          uuid.UUID        `json:"project"`
-		Archive          uuid.UUID        `json:"archive"`
-		Images           []extractImage   `json:"images"`
-		ReadingDirection string           `json:"readingDirection"`
-		SpreadStartIndex int              `json:"spreadStartIndex"`
-		Title            string           `json:"title"`
-		Metadata         extract.Metadata `json:"metadata"`
-	}{extractDownload{filename, signed.URL}, project, archive, images, book.ReadingDirection, book.SpreadStartIndex, title, book.Metadata})
+		Project          uuid.UUID             `json:"project"`
+		Archive          uuid.UUID             `json:"archive"`
+		Images           []extractImage        `json:"images"`
+		ReadingDirection string                `json:"readingDirection"`
+		SpreadStartIndex int                   `json:"spreadStartIndex"`
+		Title            string                `json:"title"`
+		Metadata         extract.Metadata      `json:"metadata"`
+		Chapters         []publication.Chapter `json:"chapters,omitempty"`
+	}{extractDownload{filename, signed.URL}, project, archive, images, book.ReadingDirection, book.SpreadStartIndex, title, book.Metadata, book.Chapters})
 	return nil
 }
 

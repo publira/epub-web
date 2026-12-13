@@ -35,14 +35,15 @@ type BuildRequest struct {
 	Spread          string
 	Language        string
 	Cover           bool
-	CoverIndex      *int                 `json:"cover_index"`
-	Metadata        publication.Metadata `json:"metadata"`
-	ViewportMode    string               `json:"viewport"`
-	ViewportWidth   string               `json:"viewport_width"`
-	ViewportHeight  string               `json:"viewport_height"`
-	NormalizeRaster bool                 `json:"normalize_raster"`
-	SplitPolicy     string               `json:"split_policy"`
-	ImageOptions    []build.ImageOptions `json:"-"`
+	CoverIndex      *int                  `json:"cover_index"`
+	Metadata        publication.Metadata  `json:"metadata"`
+	Chapters        []publication.Chapter `json:"-"`
+	ViewportMode    string                `json:"viewport"`
+	ViewportWidth   string                `json:"viewport_width"`
+	ViewportHeight  string                `json:"viewport_height"`
+	NormalizeRaster bool                  `json:"normalize_raster"`
+	SplitPolicy     string                `json:"split_policy"`
+	ImageOptions    []build.ImageOptions  `json:"-"`
 	build.ImageQualityOptions
 }
 
@@ -109,6 +110,10 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	files := r.MultipartForm.File["images"]
+	if err := parseMultipartBuildChapters(r, &req, len(files)); err != nil {
+		writeHandledRequestError(w, buildRequestError(err))
+		return
+	}
 	if err := parseMultipartImageOptions(r, &req, len(files)); err != nil {
 		writeHandledRequestError(w, buildRequestError(err))
 		return

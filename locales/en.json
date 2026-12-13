@@ -17,6 +17,24 @@
     }
   },
   "build": {
+    "chapters": {
+      "add": "Add chapter",
+      "automatic": "Page numbers will be used for the table of contents.",
+      "help": "Chapters follow the image order. A chapter on a split image starts at its first page in reading order. Entries with blank titles are skipped.",
+      "image": "{index}. {name}",
+      "invalid": "Use up to 256 chapters, 1 KiB per title and 16 KiB of title text in total.",
+      "label": "Chapters and table of contents",
+      "nest": "Nest under previous chapter",
+      "nestEntry": "Nest chapter {entry} under the previous chapter",
+      "preview": "Table of contents preview",
+      "previewTarget": "Image {index} · {name}",
+      "promote": "Move up a level",
+      "promoteEntry": "Move chapter {entry} up a level",
+      "remove": "Remove",
+      "removeEntry": "Remove chapter {entry}",
+      "start": "Start image for chapter {entry}",
+      "title": "Title for chapter {entry}"
+    },
     "viewport": {
       "label": "Fixed-layout page size",
       "automatic": "Automatic uniform size",
@@ -128,7 +146,7 @@
       "identifier": "Publication identifier",
       "identifierMode": "Publication identity",
       "identifierRequired": "Enter an identifier to reuse it.",
-      "importDescription": "Apply the source title, creators, publication details and page settings, or keep the current draft settings. The added images stay in the draft either way.",
+      "importDescription": "Apply the source title, creators, publication details, page settings and chapter markers, or keep the current draft settings. The added images stay in the draft either way.",
       "importTitle": "Metadata from the extracted EPUB",
       "invalid": "Publication metadata is invalid or exceeds the size limit. Shorten long entries or remove some values.",
       "keepDraft": "Keep draft settings",
@@ -141,7 +159,7 @@
       "portrait": "Portrait",
       "publicationDate": "Publication date",
       "publishers": "Publishers",
-      "rebuildLimits": "Rebuilding creates an EPUB from the selected images. Original text, stylesheets, annotations, navigation and other unsupported structure are discarded.",
+      "rebuildLimits": "Rebuilding creates an EPUB from the selected images. Original text, stylesheets, annotations and unsupported navigation are discarded.",
       "remove": "Remove",
       "removeEntry": "Remove {field}, entry {index}",
       "renditionOrientation": "Reading orientation",

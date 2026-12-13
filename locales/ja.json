@@ -17,6 +17,24 @@
     }
   },
   "build": {
+    "chapters": {
+      "add": "章を追加",
+      "automatic": "目次にはページ番号が使われます。",
+      "help": "章は画像の順番に並びます。画像を分割した場合、章は読み順で最初のページから始まります。タイトルが空の項目は目次に含まれません。",
+      "image": "{index}. {name}",
+      "invalid": "章は256件まで、タイトルは1件あたり1 KiBまで、全タイトルの合計は16 KiBまでです。",
+      "label": "章と目次",
+      "nest": "前の章の下に移動",
+      "nestEntry": "章 {entry} を前の章の下に移動",
+      "preview": "目次のプレビュー",
+      "previewTarget": "画像 {index} ・ {name}",
+      "promote": "階層を1つ上げる",
+      "promoteEntry": "章 {entry} の階層を1つ上げる",
+      "remove": "削除",
+      "removeEntry": "章 {entry} を削除",
+      "start": "章 {entry} の開始画像",
+      "title": "章 {entry} のタイトル"
+    },
     "viewport": {
       "label": "固定レイアウトのページサイズ",
       "automatic": "自動でサイズを統一",
@@ -128,7 +146,7 @@
       "identifier": "出版物の識別子",
       "identifierMode": "出版物の識別方法",
       "identifierRequired": "再利用する識別子を入力してください。",
-      "importDescription": "元の EPUB のタイトル、著者、書誌情報、ページ設定を適用するか、現在の下書き設定を保持できます。追加した画像はどちらの場合も下書きに残ります。",
+      "importDescription": "元の EPUB のタイトル、著者、書誌情報、ページ設定、章マーカーを適用するか、現在の下書き設定を保持できます。追加した画像はどちらの場合も下書きに残ります。",
       "importTitle": "抽出した EPUB のメタデータ",
       "invalid": "出版物のメタデータが無効か、サイズ制限を超えています。長い項目を短くするか、一部の値を削除してください。",
       "keepDraft": "下書き設定を保持",
@@ -141,7 +159,7 @@
       "portrait": "縦向き",
       "publicationDate": "出版日",
       "publishers": "出版社",
-      "rebuildLimits": "選択した画像から EPUB を再構築します。元のテキスト、スタイルシート、注釈、ナビゲーションなど、対応していない構造は引き継がれません。",
+      "rebuildLimits": "選択した画像から EPUB を再構築します。元のテキスト、スタイルシート、注釈、対応していないナビゲーションは引き継がれません。",
       "remove": "削除",
       "removeEntry": "{field}の項目 {index} を削除",
       "renditionOrientation": "閲覧時の画面の向き",

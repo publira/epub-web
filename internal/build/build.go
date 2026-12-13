@@ -52,6 +52,7 @@ type Options struct {
 	Cover           bool
 	CoverIndex      *int
 	Metadata        publication.Metadata
+	Chapters        []publication.Chapter
 	ViewportMode    string
 	ViewportWidth   string
 	ViewportHeight  string
@@ -179,6 +180,9 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 	if err := req.Metadata.Validate(); err != nil {
 		return nil, err
 	}
+	if err := publication.ValidateChapters(req.Chapters, len(images)); err != nil {
+		return nil, err
+	}
 	if req.CoverIndex != nil && (!req.Cover || *req.CoverIndex < 0 || *req.CoverIndex >= len(images)) {
 		return nil, ErrImageOptions
 	}
@@ -238,10 +242,15 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 		// An explicit ID that matches no generated asset suppresses that fallback.
 		doc.Metadata.CoverAssetID = "no-cover"
 	}
+	var firstPages []*epub.Page
+	if len(req.Chapters) > 0 {
+		firstPages = make([]*epub.Page, len(images))
+	}
 	for i, input := range images {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		firstPage := len(doc.Pages)
 		input.Reader = buildReader{ctx, input.Reader}
 		if err := addBuildImage(doc, input, sources[i], plan[i], viewport, req.NormalizeRaster, quality, scratch); err != nil {
 			if ctx.Err() != nil {
@@ -254,7 +263,11 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 			slog.Warn("build: failed to add image")
 			return nil, fmt.Errorf("%w: %w", ErrAddImage, err)
 		}
+		if firstPages != nil {
+			firstPages[i] = doc.Pages[firstPage]
+		}
 	}
+	doc.TOC = publication.BuildTOC(req.Chapters, firstPages)
 	return doc, nil
 }
 
