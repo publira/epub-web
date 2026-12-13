@@ -6,7 +6,11 @@ import type { MouseEventHandler } from "react";
 
 import { formatLastModified } from "#lib/format";
 
+import { BuildImageThumbnail } from "./build-page-preview";
+import type { BuildImagePreviewLayout } from "./build-page-preview";
+
 export interface ImagePreview {
+  file: File;
   id: string;
   mimeType: string;
   index: number;
@@ -17,20 +21,27 @@ export interface ImagePreview {
 
 interface SortableImagePreviewCardProps {
   preview: ImagePreview;
+  layout?: BuildImagePreviewLayout;
   disabled?: boolean;
   onRemove: MouseEventHandler<HTMLButtonElement>;
 }
 
-export const ImagePreviewCard = ({ preview }: { preview: ImagePreview }) => {
+export const ImagePreviewCard = ({
+  preview,
+  layout,
+}: {
+  preview: ImagePreview;
+  layout?: BuildImagePreviewLayout;
+}) => {
   const format = useFormatter();
 
   return (
     <div className="w-32 shrink-0">
       <div className="mb-2 flex aspect-square cursor-grabbing items-center justify-center overflow-hidden rounded-control bg-muted shadow-floating ring-2 ring-ring">
-        <img
-          src={preview.url}
-          alt={preview.name}
-          className="h-full w-full object-cover"
+        <BuildImageThumbnail
+          layout={layout}
+          name={preview.name}
+          url={preview.url}
         />
       </div>
       <p
@@ -48,6 +59,7 @@ export const ImagePreviewCard = ({ preview }: { preview: ImagePreview }) => {
 
 export const SortableImagePreviewCard = ({
   preview,
+  layout,
   disabled,
   onRemove,
 }: SortableImagePreviewCardProps) => {
@@ -78,10 +90,10 @@ export const SortableImagePreviewCard = ({
         {...attributes}
         {...listeners}
       >
-        <img
-          src={preview.url}
-          alt={preview.name}
-          className="h-full w-full object-cover"
+        <BuildImageThumbnail
+          layout={layout}
+          name={preview.name}
+          url={preview.url}
         />
         {disabled && (
           <div
@@ -106,6 +118,11 @@ export const SortableImagePreviewCard = ({
       >
         {preview.name}
       </p>
+      {layout?.cover && (
+        <p className="m-0 text-xs text-muted-foreground">
+          {t("build.viewport.cover")}
+        </p>
+      )}
       <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
         {formatLastModified(format, preview.lastModified)}
       </p>

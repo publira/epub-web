@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import type { BuildViewport } from "./build-viewport";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
 import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
 import { parseFilename } from "./utils";
@@ -90,6 +91,7 @@ interface BuildMutationParams {
   language: string;
   cover: boolean;
   files: File[];
+  viewport?: BuildViewport;
 }
 
 interface ErrorMessageOptions {
@@ -130,6 +132,9 @@ const apiErrorMessageResolvers: Record<
   invalid_image: (intl) => intl.t("error.invalidImage"),
   invalid_layout: (intl) => intl.t("error.invalidLayout"),
   invalid_spread: (intl) => intl.t("error.invalidSpread"),
+  invalid_viewport_dimensions: (intl) =>
+    intl.t("build.viewport.invalidDimensions"),
+  invalid_viewport_mode: (intl) => intl.t("build.viewport.invalidMode"),
   missing_epub_file: (intl) => intl.t("error.missingEpubFile"),
   network_error: (intl) => intl.t("error.network"),
   no_images_found: (intl) => intl.t("error.noImagesFound"),
@@ -196,6 +201,13 @@ export const buildMutationFn = async (
   data.set("language", params.language);
   if (params.cover) {
     data.set("cover", "true");
+  }
+  if (params.viewport) {
+    data.set("viewport", params.viewport.mode);
+    if (params.viewport.mode === "manual") {
+      data.set("viewport_width", String(params.viewport.dimensions.width));
+      data.set("viewport_height", String(params.viewport.dimensions.height));
+    }
   }
   for (const author of params.authors) {
     data.append("authors", author);

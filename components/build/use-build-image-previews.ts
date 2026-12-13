@@ -5,24 +5,25 @@ import { buildFileKey } from "#lib/build";
 import type { ImagePreview } from "./image-preview-cards";
 
 export const useBuildImagePreviews = (buildFiles: File[]): ImagePreview[] => {
-  const objectUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const objectUrlCacheRef = useRef<Map<File, string>>(new Map());
   const [imagePreviews, setImagePreviews] = useState<ImagePreview[]>([]);
 
   useEffect(() => {
     const cache = objectUrlCacheRef.current;
-    const activeKeys = new Set<string>();
+    const activeFiles = new Set<File>();
 
     const previews = buildFiles.map((file, index) => {
       const key = buildFileKey(file);
-      activeKeys.add(key);
+      activeFiles.add(file);
 
-      let url = cache.get(key);
+      let url = cache.get(file);
       if (!url) {
         url = URL.createObjectURL(file);
-        cache.set(key, url);
+        cache.set(file, url);
       }
 
       return {
+        file,
         id: `${key}:${index}`,
         index,
         lastModified: file.lastModified,
@@ -32,10 +33,10 @@ export const useBuildImagePreviews = (buildFiles: File[]): ImagePreview[] => {
       };
     });
 
-    for (const [key, url] of cache) {
-      if (!activeKeys.has(key)) {
+    for (const [file, url] of cache) {
+      if (!activeFiles.has(file)) {
         URL.revokeObjectURL(url);
-        cache.delete(key);
+        cache.delete(file);
       }
     }
 

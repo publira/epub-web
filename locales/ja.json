@@ -17,6 +17,20 @@
     }
   },
   "build": {
+    "viewport": {
+      "label": "固定レイアウトのページサイズ",
+      "automatic": "自動でサイズを統一",
+      "manual": "指定したサイズに統一",
+      "original": "元のページサイズを維持",
+      "width": "幅（px）",
+      "height": "高さ（px）",
+      "dimensions": "ページサイズ: {width, number} × {height, number} px",
+      "pending": "画像のサイズを読み取り中…",
+      "unreadable": "サイズを読み取れない画像があります。",
+      "cover": "表紙",
+      "invalidDimensions": "幅と高さに 1〜2,147,483,647 ピクセルの整数を入力してください。",
+      "invalidMode": "有効なページサイズの設定を選択してください。"
+    },
     "addAuthor": "追加",
     "authorPlaceholder": "著者名を入力",
     "authors": "著者",

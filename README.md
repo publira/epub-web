@@ -4,7 +4,7 @@ A web application that builds EPUB files from images and extracts the images fro
 
 ## Features
 
-- **Build**: Generates a fixed-layout EPUB from multiple image files.
+- **Build**: Generates a fixed-layout EPUB from multiple image files. Preview a uniform page size chosen automatically or set it yourself. You can also keep each page's original size.
 - **Extract**: Extracts the images from an existing EPUB file and downloads them as a ZIP file.
 
 The interface is available in English and Japanese. On the first visit it follows the browser's language setting (`Accept-Language`). A language chosen from the on-screen language menu or with `/?lang=ja` or `/?lang=en` is reflected in the URL's `lang` parameter and saved in the `epub-web-locale` cookie for a year, so the server renders later visits in it.
@@ -116,10 +116,20 @@ Requests are sent as `multipart/form-data`. Errors are returned as JSON (`{"code
 - `images`: **[required]** Image files
 - `title`: EPUB title
 - `direction`: Page progression direction (`rtl` / `ltr`)
-- `layout`: Layout (such as `pre-paginated`)
+- `layout`: `pre-paginated` (default) or `reflowable`
 - `spread`: Spread placement (`left` / `right` / `center`)
 - `language`: Language code (for example, `ja`)
 - `cover`: `true` makes the first image the cover
+- `viewport`: `auto` (default), `manual`, or `original` for fixed-layout output
+- `viewport_width` and `viewport_height`: Both required for `manual`. Each is a decimal integer from 1 to 2,147,483,647 pixels.
+
+Automatic sizing uses the most frequent exact width and height among body pages after landscape spreads are split. Ties go to the first page of the tied size in reading order. An explicitly designated cover stays whole and supplies the dimensions when it is the only page. Automatic and manual sizing center each image in the common viewport and preserve its aspect ratio and uploaded bytes. Landscape splitting still encodes the two halves, and the browser's existing resizing for the configured image limit happens before upload. The page limit counts the cover and both halves of every split spread.
+
+Clients that rely on the former per-page sizing can send `viewport=original`. For reflowable output, the API ignores all three viewport fields and retains the existing image layout.
+
+##### Fixed-layout verification
+
+EPUBCheck 5.4.0 passed with zero errors or warnings for automatic RTL and LTR books with a differently sized cover, body pages of mixed sizes, and an odd-width spread. Manual sizing, original sizing, and a cover-only book also passed. Thorium Reader 3.5.1 on Linux displayed the automatic RTL book with centered padding on the landscape cover and a square outlier and full-page rendering for the matching portrait body. Apple Books and Kobo were unavailable for testing.
 
 #### `POST /api/extract` (extract images)
 

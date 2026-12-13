@@ -60,6 +60,11 @@ import { DropOverlay } from "../ui/drop-overlay";
 import { FilePicker } from "../ui/file-picker";
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
+import {
+  BuildViewportControls,
+  getBuildViewport,
+} from "./build-viewport-controls";
+import type { ViewportValues } from "./build-viewport-controls";
 import { SortableImagePreviewList } from "./sortable-image-preview-list";
 import { useBuildImagePreviews } from "./use-build-image-previews";
 
@@ -90,6 +95,8 @@ const createAuthorField = (
   return { id: `author-${last + 1}`, value: "" };
 };
 
+const emptyViewport: ViewportValues = { height: "", mode: "auto", width: "" };
+
 // The language is left empty until the supported languages arrive, and then
 // follows the interface language until the user picks one.
 const getEmptyValues = () => ({
@@ -100,6 +107,7 @@ const getEmptyValues = () => ({
   language: "",
   spread: "right",
   title: "",
+  viewport: emptyViewport,
 });
 
 interface EpubLanguageSelectProps {
@@ -282,7 +290,8 @@ export const BuildForm = () => {
   const form = useForm({
     defaultValues: getEmptyValues(),
     onSubmit: async ({ value }) => {
-      if (isSending) {
+      const viewport = getBuildViewport(value.viewport);
+      if (isSending || !viewport) {
         return;
       }
 
@@ -329,6 +338,7 @@ export const BuildForm = () => {
             value.language || resolveEpubLanguage(locale, supportedLanguages),
           spread: value.spread,
           title,
+          viewport,
         });
       });
     },
@@ -356,6 +366,8 @@ export const BuildForm = () => {
   const buildDirection = useStore(form.store, (s) => s.values.direction);
   const buildSpread = useStore(form.store, (s) => s.values.spread);
   const buildTitle = useStore(form.store, (s) => s.values.title);
+  const viewportValues = useStore(form.store, (s) => s.values.viewport);
+  const viewport = getBuildViewport(viewportValues);
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
   const imagePreviews = useBuildImagePreviews(buildFiles);
@@ -830,6 +842,17 @@ export const BuildForm = () => {
           </form.Field>
         </div>
 
+        <form.Field name="viewport">
+          {(field) => (
+            <BuildViewportControls
+              id={`${fieldId}-viewport`}
+              value={field.state.value}
+              onChange={field.handleChange}
+              disabled={isSubmitting}
+            />
+          )}
+        </form.Field>
+
         <form.Field
           name="buildFiles"
           validators={{
@@ -926,15 +949,22 @@ export const BuildForm = () => {
               {t("build.dragHint")}
             </p>
 
-            <SortableImagePreviewList
-              sensors={sensors}
-              imagePreviews={imagePreviews}
-              activePreview={activePreview}
-              isSubmitting={isSubmitting}
-              onDragStart={handleDragStart}
-              onDragEnd={handleDragEnd}
-              onRemoveImage={handleRemoveImage}
-            />
+            <Suspense
+              fallback={<div className="h-32 rounded-control bg-muted" />}
+            >
+              <SortableImagePreviewList
+                sensors={sensors}
+                cover={buildCover}
+                direction={buildDirection}
+                viewport={viewport}
+                imagePreviews={imagePreviews}
+                activePreview={activePreview}
+                isSubmitting={isSubmitting}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+                onRemoveImage={handleRemoveImage}
+              />
+            </Suspense>
           </div>
         )}
 
@@ -960,7 +990,7 @@ export const BuildForm = () => {
         <Button
           size="lg"
           type="submit"
-          disabled={isSubmitting || isClientValidationBlocked}
+          disabled={isSubmitting || isClientValidationBlocked || !viewport}
         >
           {isSubmitting && (
             <span

@@ -123,6 +123,58 @@ describe("the API", () => {
     expect(Object.keys(unzipSync(archive))).toHaveLength(3);
   });
 
+  it("uses one fixed-layout viewport and extracts unchanged unsplit images", async () => {
+    const cover = png(120, 60);
+    const body = png(60, 80);
+    const outlier = png(70, 70);
+    const images = [cover, outlier, body, body];
+    const build = buildForm(0);
+    build.set("cover", "true");
+    for (const image of images) {
+      build.append(
+        "images",
+        new Blob([image], { type: "image/png" }),
+        "page.png"
+      );
+    }
+
+    const built = await post(server, "/api/build", build);
+    expect(built.status).toBe(200);
+    const epub = await built.blob();
+    const files = unzipSync(new Uint8Array(await epub.arrayBuffer()));
+    const pages = Object.entries(files)
+      .filter(([name]) => name.startsWith("item/xhtml/"))
+      .map(([, bytes]) => new TextDecoder().decode(bytes));
+    expect(pages).toHaveLength(4);
+    for (const page of pages) {
+      expect(page).toContain('content="width=60, height=80"');
+      expect(page.match(/preserveAspectRatio="xMidYMid meet"/gu)).toHaveLength(
+        2
+      );
+    }
+
+    const extract = new FormData();
+    extract.set("epub", epub, "viewport.epub");
+    const extracted = await post(server, "/api/extract", extract);
+    expect(extracted.status).toBe(200);
+    expect(
+      Object.values(unzipSync(new Uint8Array(await extracted.arrayBuffer())))
+    ).toStrictEqual(images);
+  });
+
+  it("rejects invalid manual viewport dimensions", async () => {
+    const form = buildForm(1);
+    form.set("viewport", "manual");
+    form.set("viewport_width", "2147483648");
+    form.set("viewport_height", "80");
+
+    const response = await post(server, "/api/build", form);
+
+    await expect(readJSONError(response)).resolves.toStrictEqual(
+      jsonError(400, "invalid_viewport_dimensions")
+    );
+  });
+
   it("rejects a request from another site", async () => {
     const response = await fetch(`${server.url}/api/build`, {
       body: buildForm(1),
@@ -215,6 +267,22 @@ describe("the API limits", () => {
 
     await expect(readJSONError(response)).resolves.toStrictEqual(
       jsonError(413, "request_too_large")
+    );
+  });
+
+  it("counts the cover and both split halves against the page limit", async () => {
+    const build = buildForm(1);
+    build.set("cover", "true");
+    build.append(
+      "images",
+      new Blob([png(121, 80)], { type: "image/png" }),
+      "spread.png"
+    );
+
+    const response = await post(server, "/api/build", build);
+
+    await expect(readJSONError(response)).resolves.toStrictEqual(
+      jsonError(400, "page_limit_exceeded")
     );
   });
 
