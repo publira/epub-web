@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,26 +36,13 @@ var (
 	ErrTotalSize = errors.New("upload total size limit exceeded")
 )
 
-type objectStore interface {
-	Key(storage.Kind, uuid.UUID, uuid.UUID, time.Time) (storage.Key, error)
-	ReadManifest(context.Context, storage.Key) ([]byte, string, error)
-	SaveManifest(context.Context, storage.Key, string, []byte) error
-	PresignPut(context.Context, storage.Key, int64, string) (storage.SignedRequest, error)
-	Stat(context.Context, storage.Key) (storage.Object, error)
-	OpenMatching(context.Context, storage.Key, string) (io.ReadCloser, error)
-	Write(context.Context, storage.Key, storage.WriteOptions, func(io.Writer) error) error
-	PresignGet(context.Context, storage.Key) (storage.SignedRequest, error)
-	Seal(context.Context, storage.Key) error
-	DeleteOutputs(context.Context, uuid.UUID, map[uuid.UUID]bool) error
-}
-
 type Service struct {
-	store   objectStore
+	store   storage.Backend
 	session Session
 	now     func() time.Time
 }
 
-func New(store *storage.Store, session Session) Service {
+func New(store storage.Backend, session Session) Service {
 	return Service{store: store, session: session, now: time.Now}
 }
 
@@ -93,8 +79,8 @@ type asset struct {
 	Size      int64
 	Attempts  int
 	Discarded bool
-	ETag      string
-	Sealed    bool `json:",omitempty"`
+	Revision  string `json:"ETag"`
+	Sealed    bool   `json:",omitempty"`
 }
 
 func (s Service) ledgerKey() (storage.Key, error) {
@@ -103,7 +89,7 @@ func (s Service) ledgerKey() (storage.Key, error) {
 
 // update retries only the side-effect-free manifest change. Conditional writes
 // make the quota and draft transitions atomic across requests and replicas.
-func update[T any](ctx context.Context, store objectStore, key storage.Key,
+func update[T any](ctx context.Context, store storage.Backend, key storage.Key,
 	change func(*T, bool) error,
 ) error {
 	for range 12 {

@@ -97,8 +97,8 @@ func TestInvalidS3DurationsUseDefaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if settings.Bucket != "temporary-books" || settings.PresignTTL != DefaultS3PresignTTL ||
-				settings.Retention != DefaultS3Retention {
+			if settings.Bucket != "temporary-books" || settings.PresignTTL != DefaultStoragePresignTTL ||
+				settings.Retention != DefaultStorageRetention {
 				t.Fatal("invalid durations did not default while keeping storage configured")
 			}
 		})
@@ -107,22 +107,54 @@ func TestInvalidS3DurationsUseDefaults(t *testing.T) {
 
 func TestUploadSessionSecret(t *testing.T) {
 	const name = "EPUB_WEB_UPLOAD_SESSION_SECRET"
-	t.Setenv("EPUB_WEB_S3_BUCKET", "temporary-books")
-	for _, c := range loadCases(t)[name] {
-		t.Run(caseName(c), func(t *testing.T) {
-			var want bool
-			if err := json.Unmarshal(c.Want, &want); err != nil {
-				t.Fatal(err)
-			}
-			setEnv(t, name, c.Env)
-			if got := len(UploadSessionSecret()) > 0; got != want {
-				t.Fatalf("direct upload availability: got %v, want %v", got, want)
+	for _, provider := range []string{"EPUB_WEB_S3_BUCKET", "EPUB_WEB_GCS_BUCKET"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Setenv("EPUB_WEB_S3_BUCKET", "")
+			t.Setenv("EPUB_WEB_GCS_BUCKET", "")
+			t.Setenv(provider, "temporary-books")
+			for _, c := range loadCases(t)[name] {
+				t.Run(caseName(c), func(t *testing.T) {
+					var want bool
+					if err := json.Unmarshal(c.Want, &want); err != nil {
+						t.Fatal(err)
+					}
+					setEnv(t, name, c.Env)
+					if got := len(UploadSessionSecret()) > 0; got != want {
+						t.Fatalf("direct upload availability: got %v, want %v", got, want)
+					}
+				})
 			}
 		})
 	}
 	t.Setenv(name, strings.Repeat("A", 43))
 	t.Setenv("EPUB_WEB_S3_BUCKET", "")
+	t.Setenv("EPUB_WEB_GCS_BUCKET", "")
 	if UploadSessionSecret() != nil {
 		t.Fatal("direct uploads require a bucket")
+	}
+}
+
+func TestGCSSettings(t *testing.T) {
+	t.Setenv("EPUB_WEB_GCS_BUCKET", "temporary-books.example")
+	t.Setenv("EPUB_WEB_GCS_SIGNER_EMAIL", "storage@example.iam.gserviceaccount.com")
+	t.Setenv("EPUB_WEB_GCS_PRESIGN_TTL", "169h")
+	t.Setenv("EPUB_WEB_GCS_RETENTION", "48h")
+	t.Setenv("EPUB_WEB_S3_BUCKET", "not/a/bucket")
+
+	settings, err := GCS()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Bucket != "temporary-books.example" ||
+		settings.SignerEmail != "storage@example.iam.gserviceaccount.com" ||
+		settings.PresignTTL != DefaultStoragePresignTTL || settings.Retention != 48*time.Hour {
+		t.Fatalf("unexpected settings: %+v", settings)
+	}
+	if retention, err := StorageRetention(); err != nil || retention != settings.Retention {
+		t.Fatalf("GCS session retention: %v, %v", retention, err)
+	}
+	t.Setenv("EPUB_WEB_GCS_SIGNER_EMAIL", "")
+	if _, err := StorageRetention(); err == nil {
+		t.Fatal("missing GCS signing identity accepted")
 	}
 }

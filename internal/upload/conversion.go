@@ -17,10 +17,10 @@ const ConversionTimeout = 2 * time.Minute
 const MaxBuildOutputBytes = 2 * maxProjectSize
 
 type Input struct {
-	Name string
-	Size int64
-	key  storage.Key
-	etag string
+	Name     string
+	Size     int64
+	key      storage.Key
+	revision string
 }
 
 type Conversion struct {
@@ -110,7 +110,7 @@ func (s Service) begin(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID
 			if !ok || a.Discarded {
 				return ErrMissing
 			}
-			if a.ETag == "" {
+			if a.Revision == "" {
 				return ErrPending
 			}
 			if err := allowedFile(mode, a.Size); err != nil {
@@ -121,7 +121,7 @@ func (s Service) begin(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID
 				return err
 			}
 			total += a.Size
-			inputs[i] = Input{Name: a.Name, Size: a.Size, key: key, etag: a.ETag}
+			inputs[i] = Input{Name: a.Name, Size: a.Size, key: key, revision: a.Revision}
 		}
 		if resolved != len(sources) {
 			return ErrInvalid
@@ -151,9 +151,9 @@ func (c Conversion) End(ctx context.Context) {
 }
 
 // Copy verifies the entire bounded download before handing it to EPUB or image
-// decoders. Only the ETag and size recorded on confirmation are accepted.
+// decoders. Only the revision and size recorded on confirmation are accepted.
 func (c Conversion) Copy(ctx context.Context, w io.Writer, input Input) error {
-	body, err := c.service.store.OpenMatching(ctx, input.key, input.etag)
+	body, err := c.service.store.OpenMatching(ctx, input.key, input.revision)
 	if err != nil {
 		return err
 	}

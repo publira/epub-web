@@ -90,9 +90,12 @@ const readEPUB = async (response: Response) =>
 const firstPNG = (archive: ReturnType<typeof unzipSync>) =>
   Object.entries(archive).find(([name]) => name.endsWith(".png"))?.[1];
 
-// Run against a disposable private bucket on the production storage provider.
-describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
-  "direct uploads against S3",
+// Run against a disposable private bucket on the selected storage provider.
+const gcs = Boolean(process.env.EPUB_WEB_GCS_BUCKET);
+const signature = gcs ? "Goog" : "Amz";
+
+describe.runIf(gcs || Boolean(process.env.EPUB_WEB_S3_BUCKET))(
+  `direct uploads against ${gcs ? "GCS" : "S3"}`,
   () => {
     let server: RunningServer;
     let cookie: string;
@@ -111,6 +114,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
     const visit = () => requireSuccess(fetch(`${server.url}/?lang=en`));
     beforeAll(async () => {
       server = await startServer({
+        EPUB_WEB_GCS_PRESIGN_TTL: "60s",
         EPUB_WEB_MAX_IMAGE_LONG_EDGE: "100",
         EPUB_WEB_MAX_PAGES: "3",
         EPUB_WEB_MAX_UPLOAD_SIZE: "40",
@@ -338,6 +342,11 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         refs,
       } = await sign("build", [fileFor("page.png", image)]);
       await expect(status(post("/build", refs))).resolves.toBe(409);
+      const unsigned = new URL(grant.url);
+      unsigned.search = "";
+      await expect(
+        status(put({ ...grant, url: unsigned.href }, image))
+      ).resolves.toBeGreaterThanOrEqual(400);
       await expect(
         status(put(grant, new Uint8Array(image.length + 1)))
       ).resolves.toBeGreaterThanOrEqual(400);
@@ -390,6 +399,37 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       );
       await expect(status(put(grant, image))).resolves.toBe(412);
       await expect(status(post("/v1/uploads/renew", refs))).resolves.toBe(404);
+    });
+
+    it("clears an input behind an issued GET and keeps its PUT revoked", async () => {
+      const image = png(40, 50);
+      const file = fileFor("discarded.png", image);
+      const {
+        grants: [grant],
+        refs,
+      } = await sign("build", [file]);
+
+      await requireSuccess(put(grant, image));
+      await requireSuccess(post("/v1/uploads/confirm", refs));
+      const query = new URLSearchParams({
+        asset: file.id,
+        kind: "input",
+        project: refs.project,
+      });
+      const redirect = await fetch(
+        `${server.url}/api/v1/uploads/download?${query}`,
+        { headers: { ...sameOrigin, Cookie: cookie }, redirect: "manual" }
+      );
+      expect(redirect.status).toBe(307);
+      const url = redirect.headers.get("location") ?? "";
+      const download = await requireSuccess(fetch(url));
+      expect(new Uint8Array(await download.arrayBuffer())).toStrictEqual(image);
+
+      await requireSuccess(post("/v1/uploads/discard", refs));
+      await expect(status(put(grant, image))).resolves.toBe(412);
+      const sealed = await requireSuccess(fetch(url));
+      const bytes = await sealed.arrayBuffer();
+      expect(bytes.byteLength).toBe(0);
     });
 
     it("inspects a confirmed EPUB only in its own session and reuses it for extraction", async () => {
@@ -601,7 +641,9 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       );
       const { filename, url } = await getDownload(response);
       const unsigned = new URL(url);
-      const lifetime = Number(unsigned.searchParams.get("X-Amz-Expires"));
+      const lifetime = Number(
+        unsigned.searchParams.get(`X-${signature}-Expires`)
+      );
       unsigned.search = "";
       const download = await requireSuccess(fetch(url));
       const book = new Uint8Array(await download.arrayBuffer());

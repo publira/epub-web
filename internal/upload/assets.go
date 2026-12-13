@@ -135,7 +135,7 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 			if mode != "" && (files[i].Size != a.Size || files[i].Name != a.Name) {
 				return ErrInvalid
 			}
-			if a.ETag == "" {
+			if a.Revision == "" {
 				if a.Attempts >= maxAttempts {
 					return ErrQuota
 				}
@@ -168,7 +168,7 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 	grants := make([]Grant, len(ids))
 	for i, id := range ids {
 		grants[i].ID = id
-		if assets[i].ETag != "" {
+		if assets[i].Revision != "" {
 			continue
 		}
 		key, err := s.inputKey(projectID, id)
@@ -210,8 +210,8 @@ func (s Service) Confirm(ctx context.Context, projectID uuid.UUID, ids []uuid.UU
 		if !exists || a.Discarded {
 			continue
 		}
-		if a.ETag != "" {
-			tags[i] = a.ETag
+		if a.Revision != "" {
+			tags[i] = a.Revision
 			continue
 		}
 		group.Go(func() error {
@@ -227,7 +227,7 @@ func (s Service) Confirm(ctx context.Context, projectID uuid.UUID, ids []uuid.UU
 				return err
 			}
 			if obj.Size == a.Size {
-				tags[i] = obj.ETag
+				tags[i] = obj.Revision
 			}
 			return nil
 		})
@@ -245,8 +245,8 @@ func (s Service) Confirm(ctx context.Context, projectID uuid.UUID, ids []uuid.UU
 		for i, id := range ids {
 			a, exists := p.Assets[id]
 			if exists && !a.Discarded && tags[i] != "" {
-				if a.ETag == "" {
-					a.ETag = tags[i]
+				if a.Revision == "" {
+					a.Revision = tags[i]
 					p.Assets[id] = a
 				}
 				confirmed = append(confirmed, id)

@@ -67,6 +67,20 @@ describe("the cases shared with internal/config", () => {
   });
 });
 
+describe(getDirectUploads, () => {
+  it.each(cases.EPUB_WEB_UPLOAD_SESSION_SECRET)(
+    "uses the same session secret rules with a GCS bucket ($env)",
+    ({ env, want }) => {
+      expect(
+        getDirectUploads({
+          EPUB_WEB_GCS_BUCKET: "test-bucket",
+          EPUB_WEB_UPLOAD_SESSION_SECRET: env ?? undefined,
+        })
+      ).toBe(want);
+    }
+  );
+});
+
 describe(parseGoDuration, () => {
   it.each(["", "+", "-", ".", ".s", "1", "1.5", "s1", "1s ", "1h-1m"])(
     "rejects %j like time.ParseDuration",

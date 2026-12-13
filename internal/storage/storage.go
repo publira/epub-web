@@ -42,6 +42,44 @@ var (
 	ErrAlreadyExists = errors.New("temporary object already exists")
 )
 
+// Backend holds the storage operations used by direct upload sessions.
+type Backend interface {
+	Key(Kind, uuid.UUID, uuid.UUID, time.Time) (Key, error)
+	ReadManifest(context.Context, Key) ([]byte, string, error)
+	SaveManifest(context.Context, Key, string, []byte) error
+	PresignPut(context.Context, Key, int64, string) (SignedRequest, error)
+	Stat(context.Context, Key) (Object, error)
+	OpenMatching(context.Context, Key, string) (io.ReadCloser, error)
+	Write(context.Context, Key, WriteOptions, func(io.Writer) error) error
+	PresignGet(context.Context, Key) (SignedRequest, error)
+	Seal(context.Context, Key) error
+	DeleteOutputs(context.Context, uuid.UUID, map[uuid.UUID]bool) error
+}
+
+// FromEnvironment returns nil, nil only when object storage is disabled.
+func FromEnvironment(ctx context.Context) (Backend, error) {
+	if config.GCSBucket() != "" {
+		settings, err := config.GCS()
+		if err != nil {
+			return nil, err
+		}
+		store, err := newGCSStore(ctx, settings)
+		if err != nil {
+			return nil, err
+		}
+		return store, nil
+	}
+	settings, err := config.S3()
+	if err != nil || settings.Bucket == "" {
+		return nil, err
+	}
+	store, err := newS3Store(ctx, settings)
+	if err != nil {
+		return nil, err
+	}
+	return store, nil
+}
+
 type Store struct {
 	bucket     string
 	presignTTL time.Duration
@@ -51,14 +89,7 @@ type Store struct {
 	uploader   *transfermanager.Client
 }
 
-// FromEnvironment returns nil, nil only when object storage is disabled.
-// Callers should propagate an error and select multipart mode only when the
-// result is nil with no error. A Store can be shared across requests.
-func FromEnvironment(ctx context.Context) (*Store, error) {
-	settings, err := config.S3()
-	if err != nil || settings.Bucket == "" {
-		return nil, err
-	}
+func newS3Store(ctx context.Context, settings config.S3Settings) (*Store, error) {
 	options := []func(*awsconfig.LoadOptions) error{awsconfig.WithLogger(logging.Nop{})}
 	if settings.Region != "" {
 		options = append(options, awsconfig.WithRegion(settings.Region))
@@ -112,7 +143,7 @@ func (s *Store) Retention() time.Duration {
 }
 
 // Key identifies an object in a trusted project. It cannot be built from a raw
-// S3 path or a filename.
+// storage path or a filename.
 type Key struct {
 	path      string
 	kind      Kind
@@ -122,12 +153,16 @@ type Key struct {
 // Key derives an object key from server-assigned IDs and a project deadline.
 // Callers must check project ownership and reuse its original deadline.
 func (s *Store) Key(kind Kind, project, object uuid.UUID, expiresAt time.Time) (Key, error) {
+	return deriveKey(kind, project, object, expiresAt, s.retention)
+}
+
+func deriveKey(kind Kind, project, object uuid.UUID, expiresAt time.Time, retention time.Duration) (Key, error) {
 	switch kind {
 	case Input, Output, Manifest:
 	default:
 		return Key{}, ErrInvalidKey
 	}
-	if project == uuid.Nil || object == uuid.Nil || expiresAt.IsZero() || time.Until(expiresAt) > s.retention {
+	if project == uuid.Nil || object == uuid.Nil || expiresAt.IsZero() || time.Until(expiresAt) > retention {
 		return Key{}, ErrInvalidKey
 	}
 	return Key{
@@ -147,6 +182,23 @@ func (k Key) check() error {
 	return nil
 }
 
+func (k Key) checkUpload(size int64) error {
+	if k.kind != Input {
+		return ErrInvalidKey
+	}
+	if size <= 0 || size > 5<<30 {
+		return errors.New("signed upload size must be between 1 byte and 5 GiB")
+	}
+	return k.check()
+}
+
+func (k Key) checkDownload() error {
+	if k.kind != Input && k.kind != Output {
+		return ErrInvalidKey
+	}
+	return k.check()
+}
+
 // SignedRequest contains a bearer URL and its required application-set
 // headers. Browsers supply the signed Host and Content-Length themselves.
 type SignedRequest struct {
@@ -157,17 +209,11 @@ type SignedRequest struct {
 // PresignPut grants a create-only upload for one input with a known size.
 // Deleting an input while a URL is still valid allows it to be created again.
 func (s *Store) PresignPut(ctx context.Context, key Key, size int64, contentType string) (SignedRequest, error) {
-	if key.kind != Input {
-		return SignedRequest{}, ErrInvalidKey
-	}
-	if size <= 0 || size > 5<<30 {
-		return SignedRequest{}, errors.New("signed upload size must be between 1 byte and 5 GiB")
+	if err := key.checkUpload(size); err != nil {
+		return SignedRequest{}, err
 	}
 	if contentType == "" {
 		contentType = "application/octet-stream"
-	}
-	if err := key.check(); err != nil {
-		return SignedRequest{}, err
 	}
 	req, err := s.presigner.PresignPutObject(ctx, &s3.PutObjectInput{
 		Bucket:        &s.bucket,
@@ -195,10 +241,7 @@ func (s *Store) PresignPut(ctx context.Context, key Key, size int64, contentType
 // PresignGet grants a download for one input or output. Manifests are
 // accessible only with server credentials.
 func (s *Store) PresignGet(ctx context.Context, key Key) (SignedRequest, error) {
-	if key.kind != Input && key.kind != Output {
-		return SignedRequest{}, ErrInvalidKey
-	}
-	if err := key.check(); err != nil {
+	if err := key.checkDownload(); err != nil {
 		return SignedRequest{}, err
 	}
 	req, err := s.presigner.PresignGetObject(ctx, &s3.GetObjectInput{
@@ -255,7 +298,7 @@ func signedRequest(ctx context.Context, req *v4.PresignedHTTPRequest, err error)
 type Object struct {
 	Size        int64
 	ContentType string
-	ETag        string
+	Revision    string
 }
 
 func (s *Store) Stat(ctx context.Context, key Key) (Object, error) {
@@ -266,7 +309,7 @@ func (s *Store) Stat(ctx context.Context, key Key) (Object, error) {
 	if err != nil {
 		return Object{}, storageError(ctx, "stat temporary object", err)
 	}
-	return Object{Size: aws.ToInt64(obj.ContentLength), ContentType: aws.ToString(obj.ContentType), ETag: aws.ToString(obj.ETag)}, nil
+	return Object{Size: aws.ToInt64(obj.ContentLength), ContentType: aws.ToString(obj.ContentType), Revision: aws.ToString(obj.ETag)}, nil
 }
 
 // Open streams an object until ctx is canceled or the caller closes the body.

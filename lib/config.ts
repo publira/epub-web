@@ -195,7 +195,7 @@ export const getPublicURL = (env: Env = process.env): string => {
 export const getDirectUploads = (env: Env = process.env): boolean => {
   const secret = env.EPUB_WEB_UPLOAD_SESSION_SECRET ?? "";
   return (
-    Boolean(env.EPUB_WEB_S3_BUCKET) &&
+    Boolean(env.EPUB_WEB_GCS_BUCKET || env.EPUB_WEB_S3_BUCKET) &&
     /^[A-Za-z0-9_-]{43,}$/u.test(secret) &&
     secret.length % 4 !== 1
   );

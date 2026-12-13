@@ -48,7 +48,7 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_SHUTDOWN_TIMEOUT` | `10s` | How long to wait for requests in flight after `SIGTERM` or `SIGINT` before exiting with status `1`. `0` means unlimited |
 | `EPUB_WEB_SUPPORTED_LANGUAGES` | `ja,en` | Languages offered for EPUB metadata (comma-separated). The one matching the interface language is the default; otherwise the first one |
 | `EPUB_WEB_PUBLIC_URL` | (unset) | Public URL (for example, `https://epub.example.com`). When set, the canonical and `hreflang` `alternate` links are absolute URLs; when unset, they are relative URLs starting with `/` |
-| `EPUB_WEB_S3_BUCKET` | (unset) | Private bucket name. Leave all `EPUB_WEB_S3_*` variables unset to disable storage |
+| `EPUB_WEB_S3_BUCKET` | (unset) | Private S3-compatible bucket name |
 | `EPUB_WEB_S3_ENDPOINT` | AWS S3 endpoint for the region | S3 API endpoint URL. Use HTTPS in production |
 | `EPUB_WEB_S3_REGION` | AWS region chain | Bucket region on AWS. Use `auto` on Cloudflare R2 |
 | `EPUB_WEB_S3_ACCESS_KEY_ID` | AWS credential chain | Optional S3 access key ID. Set together with the secret access key |
@@ -57,24 +57,29 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_S3_PATH_STYLE` | `false` | Use `endpoint/bucket/key` addressing. Set to `true` for R2 or a compatible service that requires it |
 | `EPUB_WEB_S3_PRESIGN_TTL` | `15m` | Maximum lifetime of a signed URL, as a Go duration in whole seconds (up to `168h`) |
 | `EPUB_WEB_S3_RETENTION` | `24h` | Maximum logical project lifetime, as a positive Go duration in whole seconds |
+| `EPUB_WEB_GCS_BUCKET` | (unset) | Private Google Cloud Storage bucket name. Selects GCS when set |
+| `EPUB_WEB_GCS_SIGNER_EMAIL` | (unset) | Service account email used for IAM Credentials `signBlob`. Required with GCS |
+| `EPUB_WEB_GCS_PRESIGN_TTL` | `15m` | Maximum lifetime of a signed URL, as a Go duration in whole seconds (up to `168h`) |
+| `EPUB_WEB_GCS_RETENTION` | `24h` | Maximum logical project lifetime, as a positive Go duration in whole seconds |
 | `EPUB_WEB_UPLOAD_SESSION_SECRET` | (unset) | Enable direct uploads with a shared secret of at least 32 random bytes, encoded as unpadded Base64url |
 
 ## Temporary object storage
 
-Set `EPUB_WEB_S3_BUCKET` and `EPUB_WEB_UPLOAD_SESSION_SECRET` to have Build and Extract upload selected files directly to a private bucket. Generate the secret with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'` and share it across all replicas. The browser receives a Secure, HttpOnly session cookie on its first page visit. Serve the app and the bucket API over HTTPS in production. For a self-hosted deployment without object storage, leave all `EPUB_WEB_S3_*` settings and the session secret unset. Build and Extract then send files to the app as multipart requests on submission, with scratch files limited to the processing request. The upload session cookie and selection-triggered uploads are disabled.
+Set `EPUB_WEB_UPLOAD_SESSION_SECRET` and either `EPUB_WEB_S3_BUCKET` or `EPUB_WEB_GCS_BUCKET` to have Build and Extract upload selected files directly to a private bucket. If both buckets are configured, the app uses GCS. Generate the secret with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'` and share it across all replicas. The browser receives a Secure, HttpOnly session cookie on its first page visit. Serve the app and the bucket API over HTTPS in production. For a self-hosted deployment without object storage, leave both bucket settings and the session secret unset. Build and Extract then send files to the app as multipart requests on submission, with scratch files limited to the processing request. The upload session cookie and selection-triggered uploads are disabled.
 
 With temporary storage enabled, the editor saves a versioned draft with page order, metadata, settings, and file references under the same anonymous session. Reopening the editor in the same browser offers to resume the draft or discard its files and results. The editor shows when the draft expires and asks the visitor to reselect files that are missing or were still uploading. Drafts share the upload retention policy. The browser keeps file contents and signed URLs out of local storage.
 
-Direct uploads require a provider that verifies SigV4-signed `Content-Length` and `If-None-Match` headers, checks create-only conditions at commit for single PUTs and multipart completion, supports atomic `If-Match` and `If-None-Match` metadata writes, and lists new objects consistently. Run the provider integration test below before enabling a custom endpoint. For providers that lack those guarantees, keep the multipart flow by leaving the session secret unset. [AWS conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html), [R2 conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)
+S3-compatible direct uploads require a provider that verifies SigV4-signed `Content-Length` and `If-None-Match` headers, checks create-only conditions at commit for single PUTs and multipart completion, supports atomic `If-Match` and `If-None-Match` metadata writes, and lists new objects consistently. Run the provider integration test below before enabling a custom endpoint. For providers that lack those guarantees, keep the multipart flow by leaving the session secret unset. [AWS conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html), [R2 conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)
 
-With a disposable bucket configured through the `EPUB_WEB_S3_*` variables, run `pnpm build` and `pnpm test:integration integration/uploads.test.ts`. The test checks exact-size ingress, create-only uploads, concurrent manifests, ownership, conversion, and revocation of issued URLs against the bucket. The [Dev Container](CONTRIBUTING.md#dev-container) starts and configures RustFS for local development. CI uses the same setup.
+Configure a disposable bucket and the runtime credentials for the provider you want to test. Run `pnpm build` and `pnpm test:integration integration/uploads.test.ts`. Run the suite once per provider with its bucket selected. It checks exact-size ingress, create-only uploads, concurrent manifests, ownership, conversion, and revocation of issued URLs. The [Dev Container](CONTRIBUTING.md#dev-container) starts and configures RustFS for local S3 testing. CI uses the same RustFS setup.
 
 ### Bucket and credentials
 
 - **AWS S3.** Create a private general-purpose bucket in the application's region and keep S3 Block Public Access enabled. Set the bucket name and use a workload role or another AWS credential chain source. Set the region explicitly if it is absent from the AWS configuration.
 - **Cloudflare R2.** Create a private bucket with public access disabled. Use the bucket's S3 endpoint (normally `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`), the `auto` region, and path-style addressing. Create a bucket-scoped object read/write API token and use its S3 access key ID and secret access key on the server. Signed URLs use the S3 API endpoint rather than a public bucket hostname. [R2 presigned URL documentation](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
+- **Google Cloud Storage.** Create a dedicated private bucket with uniform bucket-level access and public access prevention. Enable the Cloud Storage and IAM Service Account Credentials APIs. The app uses Application Default Credentials (ADC) for object operations and IAM Credentials `signBlob`. ADC can come from an attached service account or a Workload Identity Federation configuration. Set `EPUB_WEB_GCS_SIGNER_EMAIL` to the service account named on the signed URLs. Grant the ADC principal `storage.objects.get`, `create`, `delete`, and `list` on the bucket (for example, bucket-scoped Storage Object Admin). Grant the signer object read and create permissions on the bucket. Grant the ADC principal `iam.serviceAccounts.signBlob` on the signer, including when they are the same service account. [Application Default Credentials](https://docs.cloud.google.com/docs/authentication/application-default-credentials), [IAM signing permissions](https://docs.cloud.google.com/storage/docs/authentication/creating-signatures)
 - **Other S3-compatible providers.** Set the HTTPS S3 endpoint, signing region, bucket name and credential pair. Enable path-style addressing if the service requires it. The endpoint must be reachable by both browsers and the app. Confirm the compatibility requirements against a disposable bucket before using it for uploads.
-- Grant the server read, write, delete, and abort-multipart access to the temporary object prefixes. Grant bucket listing on the dedicated bucket so the app can enumerate project outputs and distinguish missing objects from access failures. Keep lifecycle configuration permissions with the operator. [AWS HeadObject permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html#API_HeadObject_RequestSyntax)
+- For S3-compatible buckets, grant the server read, write, delete, and abort-multipart access to the temporary object prefixes. Grant bucket listing on the dedicated bucket so the app can enumerate project outputs and distinguish missing objects from access failures. Keep lifecycle configuration permissions with the operator. [AWS HeadObject permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html#API_HeadObject_RequestSyntax)
 - Co-locate compute and storage where practical. Check transfer charges in both directions when using different providers or regions. Conversion reads inputs from the bucket and sends outputs back, and downloads go from the bucket to the browser.
 
 ### Lifecycle and expiry
@@ -87,9 +92,9 @@ Configure bucket lifecycle rules before issuing signed URLs. Use the common pref
 | `epub-web/tmp/outputs/` | Generated EPUBs and ZIPs, and extracted images |
 | `epub-web/tmp/manifests/` | Upload sessions, project metadata, and admission counters |
 
-Set object expiration to **one day** by default and abort incomplete multipart uploads after **one day**. Keep these settings aligned with the deployment's retention policy. Use a dedicated bucket with versioning disabled from creation, no Object Lock, and no replication or backups of temporary data. Delete any older versions when migrating a previously versioned deployment. Versioning, replication and backups can preserve file contents after a discard. Rules must be present in the bucket itself so they continue to work across application restarts. [AWS lifecycle rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html), [R2 lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
+Set object expiration to **one day** by default. For S3-compatible buckets, also abort incomplete multipart uploads after **one day**. Keep these settings aligned with the deployment's retention policy. Use a dedicated bucket with versioning disabled from creation, no Object Lock, and no replication or backups of temporary data. Delete any older versions when migrating a previously versioned deployment. For GCS, disable soft delete and keep the bucket free of retention policies and object holds that prevent overwrites or deletions. Versioning, soft delete, replication and backups can preserve file contents after a discard. Rules must be present in the bucket itself so they continue to work across application restarts. [GCS lifecycle rules](https://docs.cloud.google.com/storage/docs/lifecycle), [GCS soft delete](https://docs.cloud.google.com/storage/docs/disable-soft-delete), [AWS lifecycle rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html), [R2 lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
 
-A session and its projects expire after `EPUB_WEB_S3_RETENTION` or 24 hours, whichever comes first. Signed URLs expire by that deadline or sooner if their signing credentials expire. Expiry blocks access. The provider removes the underlying data asynchronously, according to the bucket's lifecycle rules.
+A session and its projects expire after the selected provider's retention setting (`EPUB_WEB_S3_RETENTION` or `EPUB_WEB_GCS_RETENTION`) or 24 hours, whichever comes first. Signed URLs expire by that deadline and are also subject to the provider's signing credential lifetime. Expiry blocks access. The provider removes the underlying data asynchronously, according to the bucket's lifecycle rules.
 
 Discarding a project revokes app access before attempting cleanup. Successful cleanup deletes published outputs and replaces input keys and possibly in-flight outputs with empty objects. That prevents outstanding create-only writes from restoring user data. Issued GET links lose access to the file contents once cleanup succeeds. A download already in progress may finish. Write attempts may leave incomplete multipart parts, and empty objects, quota records and failed deletions remain eligible for lifecycle cleanup. Keep object expiration at or after the longest session so the empty objects outlive issued PUT URLs. Users can retry a failed cleanup while their session is valid. During rolling upgrades, drain older app instances before enabling discard on the new version so earlier conversions cannot publish untracked outputs after cleanup.
 
@@ -111,11 +116,29 @@ Allow the application's exact origin on the private bucket, with `PUT` and `GET`
 ]
 ```
 
-Return the signed URL and required headers to the browser while keeping the secret access key on the server. Treat the URL as a bearer credential and keep it out of logs. Use a file or Blob as the PUT body so the browser supplies its byte length. [R2 CORS documentation](https://developers.cloudflare.com/r2/buckets/cors/)
+For GCS, apply a CORS file with `gcloud storage buckets update gs://BUCKET --cors-file=cors.json`. Signed URLs use the XML API, whose preflight checks the request headers against this rule. [GCS CORS configuration](https://docs.cloud.google.com/storage/docs/cors-configurations)
+
+```json
+[
+  {
+    "origin": ["https://epub.example.com"],
+    "method": ["PUT", "GET"],
+    "responseHeader": [
+      "Content-Type",
+      "Cache-Control",
+      "x-goog-content-length-range",
+      "x-goog-if-generation-match"
+    ],
+    "maxAgeSeconds": 300
+  }
+]
+```
+
+Treat each signed URL as a bearer credential and keep it out of logs. Use a file or Blob as the PUT body so the browser supplies its byte length. [R2 CORS documentation](https://developers.cloudflare.com/r2/buckets/cors/)
 
 ### Before enabling direct uploads
 
-1. Read back the provider's CORS and lifecycle configuration, including multipart abort, and check that the prefix, retention, and allowed origins match the deployment. Use a disposable bucket to confirm expired objects and unfinished multipart uploads are eventually removed.
+1. Read back the provider's CORS and lifecycle configuration, including multipart abort for S3-compatible buckets, and check that the prefix, retention, and allowed origins match the deployment. Use a disposable bucket to confirm expired objects and any unfinished multipart uploads are eventually removed.
 2. Run the provider integration suite and verify that storage blocks anonymous reads, rejects stale writes after discard, and removes access through previously issued download links. Confirm that the ingress and session quotas reject excess requests. Configure provider spending and request alerts for the expected traffic.
 3. Keep request bodies, cookies, authorization headers, presigned URL queries, and redirect `Location` headers out of access logs, tracing and error reporting on the app, ingress and storage sides. Configure provider logs to omit signed queries and file metadata. Update the privacy notice for the actual provider, processing locations and retention policy of the deployment.
 
