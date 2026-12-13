@@ -72,6 +72,18 @@ describe("mode tabs", () => {
     ).toBe("true");
   });
 
+  it("gives the selected and unselected tabs distinct background classes", () => {
+    renderModeTabPanel();
+
+    const selected = screen.getByRole("tab", { selected: true });
+    const unselected = screen.getByRole("tab", { selected: false });
+
+    expect(selected.classList).toContain("bg-accent");
+    expect(selected.classList).not.toContain("bg-card");
+    expect(unselected.classList).toContain("bg-card");
+    expect(unselected.classList).not.toContain("bg-accent");
+  });
+
   it("links each tab to its mode, keeping the other parameters", () => {
     window.history.replaceState(null, "", "/?lang=ja&mode=extract");
     navigation.segment = "extract";
