@@ -168,49 +168,58 @@ func (c Conversion) Copy(ctx context.Context, w io.Writer, input Input) error {
 	return nil
 }
 
+type ArchiveDownload struct {
+	storage.SignedRequest
+	Size int64
+}
+
 // WriteBuild publishes a complete EPUB at a fresh, session-scoped key. Return
 // a signed URL only after the write is complete.
-func (c Conversion) WriteBuild(ctx context.Context, disposition string, produce func(io.Writer) error) (storage.SignedRequest, error) {
+func (c Conversion) WriteBuild(ctx context.Context, disposition string, produce func(io.Writer) error) (ArchiveDownload, error) {
 	return c.writeArchive(ctx, storage.WriteOptions{
 		ContentType: "application/epub+zip", ContentDisposition: disposition, MaxBytes: MaxBuildOutputBytes,
 	}, produce)
 }
 
-func (c Conversion) writeArchive(ctx context.Context, options storage.WriteOptions, produce func(io.Writer) error) (storage.SignedRequest, error) {
+func (c Conversion) writeArchive(ctx context.Context, options storage.WriteOptions, produce func(io.Writer) error) (ArchiveDownload, error) {
 	key, err := c.service.outputKey(c.projectID, c.lease)
 	if err != nil {
-		return storage.SignedRequest{}, err
+		return ArchiveDownload{}, err
 	}
+	var size int64
 	err = c.service.store.Write(ctx, key, options, func(w io.Writer) error {
 		output := &countingWriter{Writer: w}
 		if err := produce(output); err != nil {
 			return err
 		}
+		size = output.size
 		return c.updateProject(ctx, func(state *ledger, p *project) error {
 			p.trackOutput(c.lease)
 			return reserveOutput(state, output.size)
 		})
 	})
 	if errors.Is(err, storage.ErrObjectTooLarge) {
-		return storage.SignedRequest{}, ErrQuota
+		return ArchiveDownload{}, ErrQuota
 	}
 	if err != nil {
-		return storage.SignedRequest{}, err
+		return ArchiveDownload{}, err
 	}
 	if err := c.updateProject(ctx, func(_ *ledger, p *project) error {
 		delete(p.PendingOutputs, c.lease)
 		return nil
 	}); err != nil {
-		return storage.SignedRequest{}, err
+		return ArchiveDownload{}, err
 	}
-	return c.service.store.PresignGet(ctx, key)
+	signed, err := c.service.store.PresignGet(ctx, key)
+	return ArchiveDownload{SignedRequest: signed, Size: size}, err
 }
 
 // WriteZIP publishes a complete selection or full extraction ZIP.
 func (c Conversion) WriteZIP(ctx context.Context, disposition string, produce func(io.Writer) error) (storage.SignedRequest, error) {
-	return c.writeArchive(ctx, storage.WriteOptions{
+	archive, err := c.writeArchive(ctx, storage.WriteOptions{
 		ContentType: "application/zip", ContentDisposition: disposition, MaxBytes: MaxBuildOutputBytes,
 	}, produce)
+	return archive.SignedRequest, err
 }
 
 func reserveOutput(state *ledger, size int64) error {

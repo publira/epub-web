@@ -10,7 +10,7 @@ import { formatLastModified } from "#lib/format";
 import type { UploadSource } from "#lib/uploads";
 
 import { SelectInput } from "../ui/select-input";
-import { BuildImageThumbnail } from "./build-page-preview";
+import { BuildImageThumbnail, getPageRasterSize } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
 
 export interface ImagePreview {
@@ -132,6 +132,17 @@ export const SortableImagePreviewCard = ({
       >
         {preview.name}
       </p>
+      {layout?.quality && layout.quality.preset !== "original" && (
+        <p className="m-0 text-xs text-muted-foreground">
+          {layout.pages
+            .map((page) =>
+              t("imageQuality.rasterSize", {
+                ...getPageRasterSize(layout, page),
+              })
+            )
+            .join(" · ")}
+        </p>
+      )}
       {isCover && (
         <p className="m-0 text-xs text-muted-foreground">
           {t("viewport.cover")}

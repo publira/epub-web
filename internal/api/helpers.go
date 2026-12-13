@@ -80,6 +80,12 @@ func parseBuildRequest(r *http.Request) BuildRequest {
 		ViewportHeight:  r.FormValue("viewport_height"),
 		NormalizeRaster: normalizeRaster == "true" || normalizeRaster == "1",
 		SplitPolicy:     r.FormValue("split_policy"),
+		ImageQualityOptions: build.ImageQualityOptions{
+			ImagePreset:      r.FormValue("image_preset"),
+			ImageMaxLongEdge: r.FormValue("image_max_long_edge"),
+			ImageJPEGQuality: r.FormValue("image_jpeg_quality"),
+			ImageFormat:      r.FormValue("image_format"),
+		},
 	})
 }
 
@@ -266,6 +272,8 @@ func buildRequestError(err error) error {
 		return newBadRequestError("invalid_viewport_mode", "Invalid viewport mode.", err)
 	case errors.Is(err, build.ErrViewportDimensions):
 		return newBadRequestError("invalid_viewport_dimensions", "Viewport width and height must be integers between 1 and 2147483647.", err)
+	case errors.Is(err, build.ErrImageQuality):
+		return newBadRequestError("invalid_image_quality", "Invalid image preset, format, maximum long edge, or JPEG quality.", err)
 	case errors.Is(err, build.ErrRasterMode):
 		return newBadRequestError("invalid_raster_mode", "Raster normalization requires a uniform fixed-layout page size.", err)
 	case errors.Is(err, build.ErrAddImage):

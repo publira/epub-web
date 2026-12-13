@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import type { BuildImageOptions, BuildSplitPolicy } from "./build";
+import type { BuildImageQuality } from "./build-quality";
 import type { BuildViewport } from "./build-viewport";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
 import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
@@ -70,9 +71,13 @@ const apiErrorSchema = z.object({
   message: z.string(),
 });
 
-const buildDownloadSchema = z.object({
+const archiveDownloadSchema = z.object({
   filename: z.string().min(1),
   url: z.url({ protocol: /^https?$/u }),
+});
+
+const buildDownloadSchema = archiveDownloadSchema.extend({
+  size: z.int().positive(),
 });
 
 export class ApiError extends Error {
@@ -102,6 +107,7 @@ interface BuildMutationParams {
   splitPolicy?: BuildSplitPolicy;
   imageOptions?: BuildImageOptions[];
   viewport?: BuildViewport;
+  quality?: BuildImageQuality;
   uploads?: UploadRefs;
 }
 
@@ -143,6 +149,7 @@ const apiErrorMessageResolvers: Record<
   invalid_image: (intl) => intl.t("error.invalidImage"),
   invalid_layout: (intl) => intl.t("error.invalidLayout"),
   invalid_raster_mode: (intl) => intl.t("build.viewport.invalidRasterMode"),
+  invalid_image_quality: (intl) => intl.t("build.imageQuality.invalid"),
   invalid_image_options: (intl) => intl.t("build.imageOptions.invalid"),
   invalid_split_policy: (intl) => intl.t("build.imageOptions.invalidPolicy"),
   invalid_spread: (intl) => intl.t("error.invalidSpread"),
@@ -179,10 +186,6 @@ const apiErrorMessageResolvers: Record<
   upload_session_expired: (intl) => intl.t("upload.expired"),
   upload_unavailable: (intl) => intl.t("upload.unavailable"),
   invalid_upload_request: (intl) => intl.t("upload.invalid"),
-  upload_image_preparation_failed: (intl) =>
-    intl.t("build.error.compressFailed"),
-  upload_image_pixels_unreadable: (intl) =>
-    intl.t("build.error.pixelsUnreadable"),
 };
 
 export const toApiError = async (
@@ -251,6 +254,20 @@ const buildViewportFields = (viewport: BuildViewport | undefined) => {
   };
 };
 
+const buildQualityFields = (quality: BuildImageQuality | undefined) => {
+  if (!quality || quality.preset === "original") {
+    return {};
+  }
+  return {
+    image_format: quality.format,
+    image_preset: quality.preset,
+    ...(quality.preset === "custom" && {
+      image_jpeg_quality: String(quality.jpegQuality),
+      image_max_long_edge: String(quality.longEdge),
+    }),
+  };
+};
+
 const buildFormData = (params: BuildMutationParams) => {
   const data = new FormData();
   data.set("title", params.title);
@@ -263,9 +280,10 @@ const buildFormData = (params: BuildMutationParams) => {
   if (params.cover) {
     data.set("cover", "true");
   }
-  for (const [name, value] of Object.entries(
-    buildViewportFields(params.viewport)
-  )) {
+  for (const [name, value] of Object.entries({
+    ...buildViewportFields(params.viewport),
+    ...buildQualityFields(params.quality),
+  })) {
     data.set(name, String(value));
   }
   if (params.splitPolicy) {
@@ -293,14 +311,22 @@ type BuildResult =
 export const buildMutationFn = async (
   params: BuildMutationParams
 ): Promise<BuildResult> => {
-  const { uploads, viewport, splitPolicy, imageOptions, files, ...metadata } =
-    params;
+  const {
+    uploads,
+    viewport,
+    quality,
+    splitPolicy,
+    imageOptions,
+    files,
+    ...metadata
+  } = params;
   const res = await sendConversion(
     "/api/build",
     uploads
       ? {
           ...metadata,
           ...buildViewportFields(viewport),
+          ...buildQualityFields(quality),
           ...uploads,
           split_policy: splitPolicy,
           image_options: imageOptions,
@@ -309,6 +335,7 @@ export const buildMutationFn = async (
           ...metadata,
           files,
           imageOptions,
+          quality,
           splitPolicy,
           viewport,
         })
@@ -345,7 +372,7 @@ export type ExtractResult = {
   zipFilename: string;
 } & ({ zipBlob: Blob } | { project: string; archive: string });
 
-const directExtractSchema = buildDownloadSchema.extend({
+const directExtractSchema = archiveDownloadSchema.extend({
   archive: z.uuid(),
   images: z
     .array(
@@ -378,7 +405,7 @@ export const downloadExtractedSelection = async (refs: UploadRefs) => {
     throw await toApiError(res, "extract_failed", "Failed to extract images.");
   }
   try {
-    return buildDownloadSchema.parse(await res.json());
+    return archiveDownloadSchema.parse(await res.json());
   } catch {
     throw new ApiError("extract_failed", "");
   }

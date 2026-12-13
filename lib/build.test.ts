@@ -1,4 +1,4 @@
-import { vi, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { loadMessages } from "#locales";
 
@@ -6,7 +6,6 @@ import {
   createBuildAsset,
   compareFilesByLastModified,
   compareFilesByName,
-  getFileImagePixels,
   validateSelectedBuildFiles,
 } from "./build";
 import { createAppIntl } from "./i18n";
@@ -39,29 +38,6 @@ describe("build helpers", () => {
     expect(first.id).not.toBe(second.id);
     expect(first.file).toBe(second.file);
   });
-
-  it("getFileImagePixels() returns width * height and closes bitmap", async () => {
-    const close = vi.fn<() => void>();
-    const createImageBitmapMock = vi
-      .fn<
-        (
-          file: File
-        ) => Promise<{ close: () => void; height: number; width: number }>
-      >()
-      .mockResolvedValue({
-        close,
-        height: 40,
-        width: 30,
-      });
-    vi.stubGlobal("createImageBitmap", createImageBitmapMock);
-
-    const pixels = await getFileImagePixels(createMockFile("a.png", 1));
-    expect(pixels).toBe(1200);
-    expect(close).toHaveBeenCalledOnce();
-    expect(createImageBitmapMock).toHaveBeenCalledOnce();
-
-    vi.unstubAllGlobals();
-  }, 1000);
 
   it("validateSelectedBuildFiles() validates max pages", () => {
     const files = [

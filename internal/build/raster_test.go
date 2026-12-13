@@ -21,7 +21,7 @@ func TestNormalizeBuildRaster(t *testing.T) {
 	source := image.NewNRGBA(image.Rect(5, 0, 7, 1))
 	source.SetNRGBA(5, 0, color.NRGBA{R: 255, A: 128})
 	source.SetNRGBA(6, 0, color.NRGBA{B: 255})
-	got := normalizeBuildRaster(source, image.Pt(2, 3))
+	got := renderBuildRaster(source, image.Pt(2, 3), true, true)
 	for _, tc := range []struct {
 		point image.Point
 		want  color.RGBA
@@ -43,7 +43,7 @@ func TestNormalizeBuildRaster(t *testing.T) {
 	}
 	highDepth := image.NewGray16(image.Rect(0, 0, 1, 1))
 	highDepth.SetGray16(0, 0, color.Gray16{Y: 12345})
-	got = normalizeBuildRaster(highDepth, image.Pt(3, 1))
+	got = renderBuildRaster(highDepth, image.Pt(3, 1), true, true)
 	if r, _, _, _ := got.At(1, 0).RGBA(); r != 12345 {
 		t.Errorf("16-bit sample = %d, want 12345", r)
 	}
@@ -64,7 +64,7 @@ func TestBuildRasterSpine(t *testing.T) {
 	draw.Draw(spread, image.Rect(0, 0, 2, 3), image.NewUniform(red), image.Point{}, draw.Src)
 	draw.Draw(spread, image.Rect(2, 0, 5, 3), image.NewUniform(blue), image.Point{}, draw.Src)
 	var spreadPNG bytes.Buffer
-	if err := encodeImage(&spreadPNG, spread, "png"); err != nil {
+	if err := encodeBuildImage(&spreadPNG, spread, "png", 0); err != nil {
 		t.Fatal(err)
 	}
 	inputs := []Image{
@@ -163,7 +163,7 @@ func TestBuildRasterKeepsLandscapeCentered(t *testing.T) {
 	source := image.NewRGBA(image.Rect(0, 0, 6, 2))
 	draw.Draw(source, source.Bounds(), image.NewUniform(red), image.Point{}, draw.Src)
 	var encoded bytes.Buffer
-	if err := encodeImage(&encoded, source, "png"); err != nil {
+	if err := encodeBuildImage(&encoded, source, "png", 0); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := buildTestDocument(t, Options{

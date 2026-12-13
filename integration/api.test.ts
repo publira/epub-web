@@ -305,6 +305,17 @@ describe("the API", () => {
     }
   });
 
+  it("rejects invalid custom JPEG quality in multipart requests", async () => {
+    const form = buildForm(1);
+    form.set("image_preset", "custom");
+    form.set("image_max_long_edge", "30");
+    form.set("image_jpeg_quality", "101");
+
+    await expect(
+      readJSONError(await post(server, "/api/build", form))
+    ).resolves.toStrictEqual(jsonError(400, "invalid_image_quality"));
+  });
+
   it("rejects raster normalization without a uniform fixed-layout canvas", async () => {
     const build = buildForm(1);
     build.set("normalize_raster", "true");

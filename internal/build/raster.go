@@ -24,7 +24,7 @@ func (w *buildAssetWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func normalizeBuildRaster(src image.Image, canvas image.Point) image.Image {
+func renderBuildRaster(src image.Image, canvas image.Point, fit, white bool) image.Image {
 	bounds := image.Rectangle{Max: canvas}
 	var dst draw.Image
 	switch src.(type) {
@@ -33,8 +33,16 @@ func normalizeBuildRaster(src image.Image, canvas image.Point) image.Image {
 	default:
 		dst = image.NewRGBA(bounds)
 	}
-	draw.Draw(dst, bounds, image.White, image.Point{}, draw.Src)
-	draw.ApproxBiLinear.Scale(dst, fitBuildRaster(src.Bounds().Size(), canvas), src, src.Bounds(), draw.Over, nil)
+	op := draw.Src
+	if white {
+		draw.Draw(dst, bounds, image.White, image.Point{}, draw.Src)
+		op = draw.Over
+	}
+	target := bounds
+	if fit {
+		target = fitBuildRaster(src.Bounds().Size(), canvas)
+	}
+	draw.ApproxBiLinear.Scale(dst, target, src, src.Bounds(), op, nil)
 	return dst
 }
 

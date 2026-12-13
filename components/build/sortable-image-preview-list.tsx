@@ -14,6 +14,8 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { getSafeImageConcurrency, mapConcurrent } from "#lib/async";
 import type { BuildImageOptions } from "#lib/build";
+import { getBuildImageQuality } from "#lib/build-quality";
+import type { ImageQualityValues } from "#lib/build-quality";
 import {
   getAutomaticViewport,
   getBuildPagePreviews,
@@ -25,10 +27,7 @@ import type {
   Dimensions,
 } from "#lib/build-viewport";
 import { useAppConfig } from "#lib/hooks";
-import {
-  getPreviewImageDimensions,
-  getResizedImageDimensions,
-} from "#lib/image";
+import { getPreviewImageDimensions } from "#lib/image";
 import type { PreviewImageDimensions } from "#lib/image";
 import type { UploadQueue, UploadSource } from "#lib/uploads";
 
@@ -44,11 +43,24 @@ import {
 } from "./image-preview-cards";
 import type { ImagePreview } from "./image-preview-cards";
 
+const getPreviewIssue = (
+  images: (PreviewImageDimensions | null | undefined)[]
+) => {
+  if (images.includes(undefined)) {
+    return "build.viewport.pending";
+  }
+  if (images.includes(null)) {
+    return "build.viewport.unreadable";
+  }
+  return "build.imageOptions.tooNarrow";
+};
+
 interface SortableImagePreviewListProps {
   sensors: SensorDescriptor<SensorOptions>[];
   settings: BuildPageSettings;
   title: string;
   viewport: BuildViewport | null;
+  qualityValues: ImageQualityValues;
   imagePreviews: ImagePreview[];
   activePreview: ImagePreview | null;
   isSubmitting: boolean;
@@ -65,6 +77,7 @@ export const SortableImagePreviewList = ({
   settings,
   title,
   viewport,
+  qualityValues,
   imagePreviews,
   activePreview,
   isSubmitting,
@@ -86,7 +99,8 @@ export const SortableImagePreviewList = ({
       dialog.showModal();
     }
   }, [viewerOpen]);
-  const { maxImageLongEdge } = useAppConfig();
+  const limits = useAppConfig();
+  const quality = getBuildImageQuality(qualityValues, limits);
   const uploadProgress = useUploadProgress(uploads);
   const dimensionCache = useRef(
     new WeakMap<UploadSource, Promise<PreviewImageDimensions>>()
@@ -129,29 +143,10 @@ export const SortableImagePreviewList = ({
     };
   }, [imagePreviews]);
 
-  const images = imagePreviews.map(({ file }) => {
-    const measured = dimensions.get(file);
-    if (!measured) {
-      return null;
-    }
-    const { original, oriented } = measured;
-    const resized = getResizedImageDimensions(
-      oriented,
-      !("project" in file) && file.type.startsWith("image/")
-        ? maxImageLongEdge
-        : 0
-    );
-    const compressed =
-      resized.width !== oriented.width || resized.height !== oriented.height;
-    return {
-      oriented,
-      raster: compressed ? resized : original,
-      resized: compressed,
-    };
-  });
+  const images = imagePreviews.map(({ file }) => dimensions.get(file));
   const pages = getBuildPagePreviews(
     imagePreviews.map(({ options }, index) => ({
-      dimensions: images[index]?.raster ?? null,
+      dimensions: images[index]?.original ?? null,
       options,
     })),
     settings
@@ -161,13 +156,7 @@ export const SortableImagePreviewList = ({
   let status: string | undefined;
   const allPlanned = pages.every((input) => input !== null);
   if (!allPlanned) {
-    if (imagePreviews.some(({ file }) => !dimensions.has(file))) {
-      status = t("build.viewport.pending");
-    } else if (images.some((image) => !image)) {
-      status = t("build.viewport.unreadable");
-    } else {
-      status = t("build.imageOptions.tooNarrow");
-    }
+    status = t(getPreviewIssue(images));
   }
   if (viewport?.mode === "manual") {
     uniform = viewport.dimensions;
@@ -187,22 +176,21 @@ export const SortableImagePreviewList = ({
       if (!image || !inputPages) {
         return undefined;
       }
+      const { file } = imagePreviews[index];
       return {
         normalizeRaster: !!viewport?.normalizeRaster,
         pages: inputPages,
-        rasterSource: image.raster,
-        resized: image.resized,
-        source:
-          inputPages.length === 1 && !image.resized
-            ? image.oriented
-            : image.raster,
+        quality,
+        source: image,
+        sourceJPEG: file.type === "image/jpeg" || /\.jpe?g$/iu.test(file.name),
         viewport: uniform,
       };
     }
   );
+  const viewerReady = allPlanned && Boolean(viewport && quality);
   const direction = settings.direction === "ltr" ? "ltr" : "rtl";
   const viewerPages =
-    viewerOpen && allPlanned && viewport
+    viewerOpen && viewerReady
       ? layouts.flatMap(
           (layout, index) =>
             layout?.pages.map((page) => ({
@@ -225,11 +213,16 @@ export const SortableImagePreviewList = ({
             {status}
           </output>
         )}
+        {quality && quality.preset !== "original" && (
+          <p className="m-0 text-xs text-muted-foreground">
+            {t("build.imageQuality.previewHelp")}
+          </p>
+        )}
         <Button
           className="ml-auto"
           size="sm"
           variant="ghost"
-          disabled={isSubmitting || !allPlanned || !viewport}
+          disabled={isSubmitting || !viewerReady}
           onClick={() => setViewerOpen(true)}
         >
           {t("common.openInComicViewer")}
@@ -256,7 +249,7 @@ export const SortableImagePreviewList = ({
                   layout={layouts[preview.index]}
                   disabled={isSubmitting}
                   isCover={settings.cover && preview.index === 0}
-                  canSplit={images[preview.index]?.raster.width !== 1}
+                  canSplit={images[preview.index]?.original.width !== 1}
                   onRemove={onRemoveImage}
                   onReplace={onReplaceImage}
                   onOptions={onImageOptions}

@@ -31,7 +31,7 @@
       "invalidDimensions": "幅と高さに 1〜2,147,483,647 ピクセルの整数を入力してください。",
       "invalidMode": "有効なページサイズの設定を選択してください。",
       "normalizeRaster": "リーダーとの互換性のためにページ画像のサイズを揃える",
-      "normalizeRasterDescription": "選択したページサイズの白いキャンバスに画像を収めます。サイズ変更により画質が変わることがあります。抽出されるのは変更後のページ画像で、元の画素は復元できません。",
+      "normalizeRasterDescription": "画像をページに合わせたキャンバスに配置します。解像度と背景は画像のプリセットと出力形式で決まります。小さい画像は拡大されることがあります。オリジナルでサイズ変更する場合は、白いキャンバスを使います。",
       "invalidRasterMode": "ページ画像のサイズを揃えるには、自動またはカスタムの統一サイズを選択してください。"
     },
     "addAuthor": "追加",
@@ -47,8 +47,6 @@
     "dropImages": "画像ファイルをドロップしてください。",
     "dropOverlay": "ここに画像ファイルをドロップ",
     "error": {
-      "compressFailed": "画像の圧縮処理中にエラーが発生しました。",
-      "pixelsUnreadable": "画像の解像度を確認できませんでした。別の画像でお試しください。",
       "selectImages": "画像ファイルを選択してください。"
     },
     "imageOptions": {
@@ -90,8 +88,32 @@
     },
     "submit": "EPUBを生成してダウンロード",
     "submitting": "生成中...",
-    "success": "EPUBを生成してダウンロードしました。",
-    "title": "タイトル"
+    "success": "EPUB（{size}）をダウンロードしました。",
+    "title": "タイトル",
+    "imageQuality": {
+      "label": "画像の解像度と圧縮",
+      "original": "オリジナル",
+      "high": "高画質",
+      "standard": "標準",
+      "lightweight": "軽量",
+      "custom": "カスタム",
+      "originalHelp": "ページの分割やサイズ変更で画像を書き換える必要がある場合を除き、元の画像データを保持します。",
+      "longEdge": "長辺の上限（px）",
+      "jpegQuality": "JPEGの画質",
+      "limits": "長辺は1〜{max, number} px、JPEGの画質は1〜100の整数を入力してください。",
+      "settings": "長辺は最大 {edge, number} px、JPEGの画質は {quality, number} です。",
+      "resolution": "長辺は最大 {edge, number} px です。",
+      "format": "出力形式",
+      "auto": "自動（元画像がJPEGの場合のみJPEG）",
+      "autoHelp": "JPEGは指定した画質で再圧縮します。その他の形式は可能な限り保持し、変換が必要な場合は透過を保ったPNGにします。GIFを変換する場合は最初のフレームを使います。",
+      "jpeg": "JPEG（白い背景）",
+      "jpegHelp": "すべてのページを非可逆圧縮のJPEGに変換し、透過部分を白い背景と合成します。",
+      "png": "PNG（可逆圧縮、透過を保持）",
+      "pngHelp": "すべてのページをPNGにし、透過を保ちます。GIFを変換する場合は最初のフレームを使います。",
+      "invalid": "画像のプリセット、出力形式、長辺の上限、JPEGの画質を確認してください。",
+      "previewHelp": "プレビューでは元画像を使ってページ内の配置と出力サイズを表示します。JPEG圧縮後の画質は生成したEPUBで確認できます。",
+      "rasterSize": "{width, number} × {height, number} px"
+    }
   },
   "comicViewer": {
     "close": "コミックビューアーを閉じる",
@@ -189,7 +211,8 @@
     "imagePixels": "画像の解像度は最大 {max, number} px",
     "pages": "EPUBは最大 {max, number} ページ",
     "requestSize": "1リクエストあたり最大 {size, number} MiB",
-    "timeout": "処理タイムアウト: 約 {label} 秒"
+    "timeout": "処理タイムアウト: 約 {label} 秒",
+    "imageLongEdge": "入力画像の長辺は最大 {max, number} px"
   },
   "noscript": {
     "body": "EPUB Webは画像の変換と抽出にJavaScriptを使います。ブラウザ設定でJavaScriptを有効にしてから、ページを再読み込みしてください。",
