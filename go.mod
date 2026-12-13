@@ -72,7 +72,7 @@ require (
 )
 
 require (
-	cloud.google.com/go/auth v0.24.4
+	cloud.google.com/go/auth v0.24.6
 	cloud.google.com/go/storage v1.71.1
 	github.com/aws/smithy-go v1.30.0
 	github.com/google/uuid v1.6.0
