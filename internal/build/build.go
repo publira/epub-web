@@ -44,6 +44,7 @@ var (
 )
 
 type Options struct {
+	Profile         string
 	Title           string
 	Authors         []string
 	Direction       string
@@ -92,6 +93,8 @@ type Image struct {
 type Book struct {
 	doc     *epub.Document
 	scratch *buildScratch
+	archive *buildScratch
+	Profile *ProfileReport
 }
 
 // Prepare validates the images and prepares a book for encoding. A zero
@@ -107,15 +110,29 @@ func Prepare(ctx context.Context, opts Options, images []Image, scratchLimit int
 	if err != nil {
 		return nil, err
 	}
-	return &Book{doc: doc, scratch: scratch}, nil
+	prepared := &Book{doc: doc, scratch: scratch}
+	if opts.Profile != "" && opts.Profile != "none" {
+		if err := prepared.validateProfile(ctx, opts.Profile, scratchLimit); err != nil {
+			return nil, err
+		}
+	}
+	return prepared, nil
 }
 
 func (b *Book) WriteEPUB(w io.Writer) error {
+	if b.archive != nil {
+		reader := io.NewSectionReader(buildReader{b.archive.ctx, b.archive.file}, 0, b.archive.size)
+		_, err := io.Copy(w, reader)
+		return err
+	}
 	return epub.Encode(w, b.doc)
 }
 
 func (b *Book) Close() {
 	b.scratch.close()
+	if b.archive != nil {
+		b.archive.close()
+	}
 }
 
 type buildImageInfo struct {
@@ -389,6 +406,11 @@ func validateBuildImages(ctx context.Context, images []Image, limits buildDimens
 
 // ValidatePageOptions checks the transport-independent shape before loading inputs.
 func (req Options) ValidatePageOptions(count int) error {
+	switch req.Profile {
+	case "", "none", "ebpaj", "kadokawa", "kindle":
+	default:
+		return ErrProfile
+	}
 	if err := ValidatePageCount(count + len(req.BlankPages)); err != nil {
 		return err
 	}

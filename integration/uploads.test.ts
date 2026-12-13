@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { ExtractMetadata } from "#lib/publication";
 
-import { png, readJSONError, sameOrigin } from "./fixtures";
+import { gif, png, readJSONError, sameOrigin } from "./fixtures";
 import { startServer } from "./server";
 import type { RunningServer } from "./server";
 
@@ -841,6 +841,51 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         status: 400,
         body: { code: "invalid_image_quality" },
       });
+    });
+
+    it("validates and corrects a profile build using the same confirmed inputs", async () => {
+      const image = gif();
+      const refs = await uploadImages([image]);
+      const form = new FormData();
+      form.set("images", new Blob([image], { type: "image/gif" }), "page.gif");
+      form.set("profile", "ebpaj");
+
+      const [direct, multipart] = await Promise.all([
+        requireSuccess(post("/build", { ...refs, profile: "ebpaj" })),
+        requireSuccess(
+          fetch(`${server.url}/api/build`, {
+            body: form,
+            headers: sameOrigin,
+            method: "POST",
+          })
+        ),
+      ]);
+      const header = "X-EPUB-Build-Profile";
+      expect(direct.headers.get(header)).toBe(multipart.headers.get(header));
+      expect(direct.headers.get(header)).toContain('"code":"imageName"');
+      const original = await getDownload(direct);
+      const originalArchive = await readEPUB(
+        await requireSuccess(fetch(original.url))
+      );
+      expect(originalArchive["item/image/p-001.gif"]).toStrictEqual(image);
+
+      const checked = await requireSuccess(
+        post("/build", {
+          ...refs,
+          image_format: "jpeg",
+          image_preset: "standard",
+          profile: "ebpaj",
+        })
+      );
+      expect(JSON.parse(checked.headers.get(header) ?? "null")).toStrictEqual({
+        findings: [],
+        profile: "ebpaj",
+      });
+      const corrected = await getDownload(checked);
+      const correctedArchive = await readEPUB(
+        await requireSuccess(fetch(corrected.url))
+      );
+      expect(correctedArchive["item/image/p-001.jpg"]).toBeDefined();
     });
 
     it("uses the same page edits for direct and multipart builds", async () => {

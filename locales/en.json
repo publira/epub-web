@@ -17,6 +17,42 @@
     }
   },
   "build": {
+    "profile": {
+      "applyJPEG": "Use Standard JPEG settings",
+      "checks": {
+        "ebpaj": "Checks asset folders, numbered JPEG or PNG filenames, a 4 MiB and 4,000,000 pixel limit per image, progressive JPEG, and a 256 KiB limit per XHTML file.",
+        "kadokawa": "Checks asset folders, lowercase Latin image filenames starting with a letter (JPEG, PNG, or GIF), a 4 MiB and 4,000,000 pixel limit per image, progressive JPEG, and a 256 KiB limit per XHTML file.",
+        "kindle": "Checks the 5 MiB limit per image, progressive JPEG, and the 256 KiB limit per XHTML file."
+      },
+      "examples": "{count, number} occurrences, including {path}.",
+      "findings": {
+        "assetPath": "This asset is outside the profile’s allowed folders. Use a publishing tool that can adjust the EPUB’s internal folders.",
+        "imageName": "This image path or format does not meet the selected profile’s naming rules. Try JPEG or PNG output. Use a publishing tool to adjust the internal names if the warning persists.",
+        "imagePixels": "This image exceeds 4,000,000 pixels. Reduce the maximum long edge in the image settings and build again.",
+        "imageSize": "This image exceeds the profile’s file size limit. Try a smaller maximum long edge or a lower JPEG quality and build again.",
+        "imageUnchecked": "Some image checks were skipped because of the scan limit. Reduce the image sizes or verify these images separately.",
+        "other": "The library flagged a profile requirement. Check the current guidelines for {profile}.",
+        "progressiveJPEG": "This is a progressive JPEG. Select JPEG output to re-encode it as baseline JPEG and build again.",
+        "xhtmlSize": "An XHTML file exceeds 256 KiB. If it is the navigation document, shorten chapter titles or use fewer chapter entries. Verify it separately if the finding persists."
+      },
+      "invalid": "Choose a supported publication profile.",
+      "jpegHelp": "Sets the image preset to Standard and the format to lossy baseline JPEG. Review the resolution and compression settings below before building.",
+      "label": "Publication profile",
+      "names": {
+        "ebpaj": "EBPAJ",
+        "kadokawa": "KADOKAWA",
+        "kindle": "Kindle"
+      },
+      "noFindings": "The profile checks found no issues.",
+      "none": "None",
+      "result": "{profile} checks on the last build",
+      "scope": "These checks cover the listed rules. Check the distributor’s other requirements separately. EPUBCheck and reader compatibility diagnostics are separate, and acceptance is not guaranteed.",
+      "severity": {
+        "error": "Error",
+        "warning": "Warning"
+      },
+      "unavailable": "The {profile} report is unavailable. Build again to retry the checks."
+    },
     "chapters": {
       "add": "Add chapter",
       "automatic": "Page numbers will be used for the table of contents.",

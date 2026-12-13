@@ -70,6 +70,7 @@ func parseBuildRequest(r *http.Request) BuildRequest {
 	normalizeRaster := strings.TrimSpace(r.FormValue("normalize_raster"))
 
 	return normalizeBuildRequest(BuildRequest{
+		Profile:         r.FormValue("profile"),
 		Title:           title,
 		Authors:         authors,
 		Direction:       direction,
@@ -332,6 +333,8 @@ func encodeExtractImageMimeTypes(images []extract.Image) string {
 
 func buildRequestError(err error) error {
 	switch {
+	case errors.Is(err, build.ErrProfile):
+		return newBadRequestError("invalid_profile", "Invalid publication profile.", err)
 	case errors.Is(err, publication.ErrChapters):
 		return newBadRequestError("invalid_chapters", "Invalid chapter markers for the submitted images.", err)
 	case errors.Is(err, publication.ErrMetadata):
