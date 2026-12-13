@@ -2,6 +2,7 @@
 package api
 
 import (
+	"errors"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
@@ -9,13 +10,15 @@ import (
 	"strconv"
 
 	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/storage"
+	"github.com/publira/epub-web/internal/upload"
 )
 
 // Build is POST /api/build: images in, a fixed-layout EPUB out.
-var Build http.Handler = withLog(withFetchSiteCheck(withTimeout(withConversionLimit(handleBuild))))
+var Build http.Handler = withLog(withFetchSiteCheck(withConversionLimit(handleBuild, handleObjectBuild)))
 
 // Extract is POST /api/extract: an EPUB in, its spine images as a ZIP out.
-var Extract http.Handler = withLog(withFetchSiteCheck(withTimeout(withConversionLimit(handleExtract))))
+var Extract http.Handler = withLog(withFetchSiteCheck(withConversionLimit(handleExtract, withTimeout(handleObjectExtract))))
 
 type ErrorResponse struct {
 	Code    string `json:"code"`
@@ -36,10 +39,6 @@ type BuildRequest struct {
 }
 
 func handleExtract(w http.ResponseWriter, r *http.Request) {
-	if isJSON(r) {
-		handleObjectExtract(w, r)
-		return
-	}
 	file, header, err := r.FormFile("epub")
 	if err != nil {
 		slog.Warn("extract: missing epub file", "error", err)
@@ -51,7 +50,7 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
 	writeExtract(w, r, file, header.Filename, header.Size)
 }
 
-func writeExtract(w http.ResponseWriter, r *http.Request, file multipart.File, name string, size int64) {
+func writeExtract(w http.ResponseWriter, r *http.Request, file epubInput, name string, size int64) {
 	slog.Info("extract: start", "filename", name, "size", size)
 
 	extracted, err := extractSpineImageRefs(r.Context(), file, name)
@@ -88,10 +87,6 @@ func writeExtract(w http.ResponseWriter, r *http.Request, file multipart.File, n
 }
 
 func handleBuild(w http.ResponseWriter, r *http.Request) {
-	if isJSON(r) {
-		handleObjectBuild(w, r)
-		return
-	}
 	req := parseBuildRequest(r)
 
 	images, closeImages, err := openMultipartBuildImages(r.MultipartForm.File["images"])
@@ -101,14 +96,24 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closeImages()
 
-	writeBuild(w, r, req, images)
+	writeBuild(w, r, req, images, 0, func(doc *epub.Document) error {
+		w.Header().Set("Content-Type", "application/epub+zip")
+		w.Header().Set("Content-Disposition", formatContentDisposition(buildEPUBFilename(req.Title)))
+		return epub.Encode(w, doc)
+	})
 }
 
-func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images []buildImage) {
+func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images []buildImage, scratchLimit int64, publish func(*epub.Document) error) {
 	slog.Info("build: start", "title", req.Title, "images", len(images), "direction", req.Direction, "spread", req.Spread, "language", req.Language, "cover", req.Cover)
 
-	doc, err := buildDocument(r.Context(), req, images)
+	scratch := &buildScratch{ctx: r.Context(), limit: scratchLimit}
+	defer scratch.close()
+	doc, err := buildDocument(r.Context(), req, images, scratch)
 	if err != nil {
+		if errors.Is(err, storage.ErrObjectTooLarge) {
+			writeUploadError(w, upload.ErrQuota)
+			return
+		}
 		if writeHandledRequestError(w, err) {
 			return
 		}
@@ -122,11 +127,8 @@ func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/epub+zip")
-	w.Header().Set("Content-Disposition", buildEPUBContentDisposition(req.Title))
-
-	if err := epub.Encode(w, doc); err != nil {
-		slog.Error("build: encode failed", "title", req.Title, "error", err)
+	if err := publish(doc); err != nil {
+		slog.Error("build: output failed", "title", req.Title, "error", err)
 		return
 	}
 

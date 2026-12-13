@@ -43,7 +43,7 @@ import { localized, resolveEpubLanguage } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import { compressImageFile } from "#lib/image";
 import { ApiError, buildMutationFn, getApiErrorMessage } from "#lib/mutations";
-import { triggerDownload } from "#lib/utils";
+import { triggerDownload, triggerURLDownload } from "#lib/utils";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import {
@@ -312,9 +312,13 @@ export const BuildForm = () => {
       );
       setSuccess(null);
     },
-    onSuccess: ({ blob, filename }) => {
+    onSuccess: (result) => {
       clearClientValidationBlock();
-      triggerDownload(blob, filename);
+      if ("url" in result) {
+        triggerURLDownload(result.url, result.filename);
+      } else {
+        triggerDownload(result.blob, result.filename);
+      }
       uploads.read()?.reset();
       setSuccess(() => localized("build.success"));
       setShouldResetForm(true);
@@ -373,17 +377,22 @@ export const BuildForm = () => {
 
         clearClientValidationBlock();
 
-        await mutation.mutateAsync({
-          authors,
-          cover: value.cover,
-          direction: value.direction,
-          files,
-          language:
-            value.language || resolveEpubLanguage(locale, supportedLanguages),
-          spread: value.spread,
-          title,
-          viewport,
-        });
+        await mutation
+          .mutateAsync({
+            authors,
+            cover: value.cover,
+            direction: value.direction,
+            files,
+            language:
+              value.language || resolveEpubLanguage(locale, supportedLanguages),
+            layout: "pre-paginated",
+            spread: value.spread,
+            title,
+            viewport,
+          })
+          .catch(() => {
+            // The mutation exposes the failure as a localized form error.
+          });
       });
     },
   });
@@ -1018,6 +1027,7 @@ export const BuildForm = () => {
                 imagePreviews={imagePreviews}
                 activePreview={activePreview}
                 isSubmitting={isSubmitting}
+                uploads={uploads.queue}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
                 onRemoveImage={handleRemoveImage}
@@ -1045,7 +1055,11 @@ export const BuildForm = () => {
           )}
         </form.Field>
 
-        <UploadStatus queue={uploads.queue} disabled={isSubmitting} />
+        <UploadStatus
+          queue={uploads.queue}
+          disabled={isSubmitting}
+          showError={false}
+        />
         <Button
           size="lg"
           type="submit"

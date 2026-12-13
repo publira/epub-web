@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { useAppIntl } from "#lib/hooks";
 import { getApiErrorMessage } from "#lib/mutations";
 import { emptyUploadProgress } from "#lib/uploads";
-import type { UploadQueue } from "#lib/uploads";
+import type { UploadFileProgress, UploadQueue } from "#lib/uploads";
 
 import { Button } from "../ui/button";
 
@@ -15,15 +15,23 @@ const subscribeEmpty = () => empty;
 interface UploadStatusProps {
   queue: UploadQueue | null;
   disabled: boolean;
+  showError?: boolean;
 }
 
-export const UploadStatus = ({ queue, disabled }: UploadStatusProps) => {
-  const intl = useAppIntl();
-  const progress = useSyncExternalStore(
+export const useUploadProgress = (queue: UploadQueue | null) =>
+  useSyncExternalStore(
     queue?.subscribe ?? subscribeEmpty,
     queue?.snapshot ?? empty,
     empty
   );
+
+export const UploadStatus = ({
+  queue,
+  disabled,
+  showError = true,
+}: UploadStatusProps) => {
+  const intl = useAppIntl();
+  const progress = useUploadProgress(queue);
   if (progress.count === 0) {
     return null;
   }
@@ -44,20 +52,67 @@ export const UploadStatus = ({ queue, disabled }: UploadStatusProps) => {
       />
       {progress.failed > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <output className="m-0 text-destructive">
-            {getApiErrorMessage(progress.error, {
-              defaultMessageKey: "upload.incomplete",
-            })(intl)}
-          </output>
+          {showError && (
+            <output className="m-0 text-destructive">
+              {getApiErrorMessage(progress.error, {
+                defaultMessageKey: "upload.incomplete",
+              })(intl)}
+            </output>
+          )}
           <Button
             type="button"
             variant="outline"
-            onClick={queue?.retry}
+            onClick={() => queue?.retry()}
             disabled={disabled}
           >
             {intl.t("upload.retry")}
           </Button>
         </div>
+      )}
+    </div>
+  );
+};
+
+interface FileUploadStatusProps {
+  progress: UploadFileProgress;
+  disabled: boolean;
+  onRetry: () => void;
+}
+
+export const FileUploadStatus = ({
+  progress,
+  disabled,
+  onRetry,
+}: FileUploadStatusProps) => {
+  const intl = useAppIntl();
+  return (
+    <div className="grid gap-1 text-xs">
+      <progress
+        aria-label={intl.t("upload.fileLabel", { name: progress.file.name })}
+        className="w-full"
+        max={100}
+        value={progress.percent}
+      />
+      {progress.status === "failed" && (
+        <>
+          <output className="text-destructive">
+            {getApiErrorMessage(progress.error, {
+              defaultMessageKey: "upload.incomplete",
+            })(intl)}
+          </output>
+          <Button
+            aria-label={intl.t("upload.retryFile", {
+              name: progress.file.name,
+            })}
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={onRetry}
+          >
+            {intl.t("upload.retryOne")}
+          </Button>
+        </>
       )}
     </div>
   );

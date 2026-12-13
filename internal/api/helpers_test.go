@@ -106,7 +106,7 @@ func TestParseBuildRequest_LanguageAndCover(t *testing.T) {
 
 func TestBuildDocument_SetsLanguage(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Spread: "right", Language: "ja"}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "book", Direction: "rtl", Spread: "right", Language: "ja"}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestBuildDocument_SetsLanguage(t *testing.T) {
 
 func TestBuildDocument_SetsCover(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t), testPNGWithSize(t, 20, 20)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Spread: "right", Language: "ja", Cover: true}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "book", Direction: "rtl", Spread: "right", Language: "ja", Cover: true}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestAsRequestError_WithWrappedError(t *testing.T) {
 }
 
 func TestBuildDocument_NoImages(t *testing.T) {
-	_, err := buildDocument(context.Background(), BuildRequest{Title: "x", Direction: "rtl", Spread: "right"}, nil)
+	_, err := buildTestDocument(t, BuildRequest{Title: "x", Direction: "rtl", Spread: "right"}, nil)
 	if err == nil {
 		t.Fatal("expected error for no images")
 	}
@@ -163,7 +163,7 @@ func TestBuildDocument_NoImages(t *testing.T) {
 
 func TestBuildDocument_AuthorIsOptional(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Spread: "right"}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "book", Direction: "rtl", Spread: "right"}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestBuildDocument_AuthorIsOptional(t *testing.T) {
 
 func TestBuildDocument_SetsAuthorCreators(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Authors: []string{"Alice", "Bob"}, Direction: "rtl", Spread: "right"}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "book", Authors: []string{"Alice", "Bob"}, Direction: "rtl", Spread: "right"}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestBuildDocument_SetsAuthorCreators(t *testing.T) {
 
 func TestBuildDocument_RejectsInvalidLayout(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	_, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Layout: "fixed", Spread: "right"}, openTestBuildImages(t, fileHeaders))
+	_, err := buildTestDocument(t, BuildRequest{Title: "book", Direction: "rtl", Layout: "fixed", Spread: "right"}, openTestBuildImages(t, fileHeaders))
 	if err == nil {
 		t.Fatal("expected error for invalid layout")
 	}
@@ -209,7 +209,7 @@ func TestBuildDocument_RejectsInvalidLayout(t *testing.T) {
 
 func TestBuildDocument_RejectsInvalidSpread(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	_, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Layout: "pre-paginated", Spread: "none"}, openTestBuildImages(t, fileHeaders))
+	_, err := buildTestDocument(t, BuildRequest{Title: "book", Direction: "rtl", Layout: "pre-paginated", Spread: "none"}, openTestBuildImages(t, fileHeaders))
 	if err == nil {
 		t.Fatal("expected error for invalid spread")
 	}
@@ -225,7 +225,7 @@ func TestBuildDocument_RejectsInvalidSpread(t *testing.T) {
 
 func TestBuildDocument_NormalizesBuildOptions(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Layout: " Reflowable ", Spread: " RIGHT "}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "book", Direction: "rtl", Layout: " Reflowable ", Spread: " RIGHT "}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestBuildDocument_NormalizesSpreadAndAssignsPages(t *testing.T) {
 		testPNGWithSize(t, 30, 30),
 	})
 
-	doc, err := buildDocument(context.Background(), BuildRequest{
+	doc, err := buildTestDocument(t, BuildRequest{
 		Title:     "book",
 		Direction: "rtl",
 		Layout:    " pre-paginated ",
@@ -276,7 +276,7 @@ func TestValidateBuildImages_RejectsAssetSizeLimit(t *testing.T) {
 func TestBuildDocument_PreservesOrder(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNGWithSize(t, 10, 20), testPNGWithSize(t, 30, 40)})
 
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "ordered", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "ordered", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestBuildDocument_AssignsSpreadFromRight(t *testing.T) {
 		testPNGWithSize(t, 40, 40),
 	})
 
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "spread-right", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "spread-right", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -329,7 +329,7 @@ func TestBuildDocument_AssignsSpreadFromLeft(t *testing.T) {
 		testPNGWithSize(t, 40, 40),
 	})
 
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "spread-left", Direction: "rtl", Spread: "left", Cover: false}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "spread-left", Direction: "rtl", Spread: "left", Cover: false}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestBuildDocument_AssignsSpreadCenter(t *testing.T) {
 		testPNGWithSize(t, 30, 30),
 	})
 
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "spread-center", Direction: "rtl", Spread: "center", Cover: false}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "spread-center", Direction: "rtl", Spread: "center", Cover: false}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestBuildDocument_LandscapeAutoDetect(t *testing.T) {
 	// index 2: landscape (60x30) → split right half (right), left half (left), logicalPage becomes 4
 	// index 3: portrait (40x40) → logicalPage=4 → left (even), logicalPage becomes 5
 	// index 4: portrait (50x50) → logicalPage=5 → right (odd), logicalPage becomes 6
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "landscape-auto", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "landscape-auto", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -382,7 +382,7 @@ func TestBuildDocument_LandscapeAtStart(t *testing.T) {
 	// index 0: landscape → split right half (right), left half (left), logicalPage becomes 2
 	// index 1: portrait → logicalPage=2 → left (even), logicalPage becomes 3
 	// index 2: portrait → logicalPage=3 → right (odd), logicalPage becomes 4
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "landscape-start", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "landscape-start", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestBuildDocument_MultipleLandscape(t *testing.T) {
 	// index 2: portrait (30x30) → logicalPage=3 → right (odd), logicalPage becomes 4
 	// index 3: landscape (60x30) → split right half (right), left half (left), logicalPage becomes 6
 	// index 4: portrait (50x50) → logicalPage=6 → left (even), logicalPage becomes 7
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "multi-landscape", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "multi-landscape", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -422,7 +422,7 @@ func TestBuildDocument_LandscapeWithCover(t *testing.T) {
 	// index 1: portrait (20x20) → logicalPage=0 → center, logicalPage becomes 1
 	// index 2: landscape (60x30) → split right half (right), left half (left), logicalPage becomes 3
 	// index 3: portrait (40x40) → logicalPage=3 → right (odd), logicalPage becomes 4
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "landscape-cover", Direction: "rtl", Spread: "right", Cover: true}, openTestBuildImages(t, fileHeaders))
+	doc, err := buildTestDocument(t, BuildRequest{Title: "landscape-cover", Direction: "rtl", Spread: "right", Cover: true}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}

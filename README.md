@@ -87,7 +87,7 @@ Set object expiration to **one day** by default and abort incomplete multipart u
 
 A session and its projects expire after `EPUB_WEB_S3_RETENTION` or 24 hours, whichever comes first. Signed PUT URLs expire by that deadline or sooner if the signing credentials expire. Removing a file or resetting a project revokes the app's references immediately. The object and its byte reservation stay in place so an outstanding create-only PUT cannot replace it. The bucket lifecycle deletes the data later. Set its expiration at or after the longest session so it does not remove objects while their signed PUT URLs are still usable.
 
-Direct uploads apply the configured request, asset, and page limits. They also enforce 256 MiB and 256 files per project, 1 GiB and 512 total file reservations across 24 projects per session, and at most eight PUT grants per file. The bucket admits up to 120 new sessions per hour and tracks up to 240 management or conversion requests per minute and 2,400 per session. Apply per-client rate limits to `/api/v1/uploads` and its subpaths at the public ingress to shed traffic before it reaches the app or bucket.
+Direct uploads apply the configured request size limit to the total size of the selected inputs, along with the asset and page limits. They also enforce 256 MiB and 256 files per project, 1 GiB and 512 total file reservations across 24 projects per session, and at most eight PUT grants per file. Generated EPUBs have a separate limit of 512 MiB per file and 1 GiB per session. The bucket admits up to 120 new sessions per hour and tracks up to 240 management or conversion requests per minute and 2,400 per session. Apply per-client rate limits to `/api/v1/uploads` and its subpaths at the public ingress to shed traffic before it reaches the app or bucket.
 
 ### Browser CORS
 
@@ -151,6 +151,7 @@ All management requests are same-origin JSON POSTs authenticated by the anonymou
 - `POST /api/v1/uploads/renew` accepts the same references and returns a fresh grant for each pending file. A confirmed file's entry omits the URL.
 - `POST /api/v1/uploads/discard` revokes those references. An empty `assets` list discards the project.
 - Send `{project, assets: [id]}` to `/api/build` or `/api/extract` once the inputs are confirmed. For builds, list assets in page order and include EPUB metadata such as `title`, `authors`, `direction`, `layout`, `spread`, `language`, `cover`, and the viewport fields in the same JSON body. Supply manual viewport dimensions as decimal strings. Extraction takes exactly one asset.
+- A JSON build request generates the EPUB synchronously and returns `{filename, url}` after the file has been saved in private storage. Navigate to the short-lived signed URL to download the EPUB with its filename and `application/epub+zip` content type. The URL grants access to anyone who has it until it expires. A fresh build can reuse the same confirmed inputs while the project session is valid. Multipart builds return the EPUB in the response.
 
 ## Limitations
 

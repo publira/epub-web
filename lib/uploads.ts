@@ -36,12 +36,22 @@ export interface UploadProgress {
   percent: number;
   failed: number;
   error?: unknown;
+  files: UploadFileProgress[];
+}
+
+export interface UploadFileProgress {
+  id: string;
+  file: File;
+  percent: number;
+  status: Status;
+  error?: unknown;
 }
 
 export const emptyUploadProgress: UploadProgress = {
   complete: 0,
   count: 0,
   failed: 0,
+  files: [],
   percent: 0,
 };
 
@@ -155,25 +165,33 @@ export class UploadQueue {
     let loaded = 0;
     let size = 0;
     let error: unknown;
-    for (const entry of this.entries) {
+    const files = this.entries.map((entry): UploadFileProgress => {
       const bytes = Math.max(1, entry.file?.size ?? entry.original.size);
       size += bytes;
+      const uploaded =
+        entry.status === "confirmed" ? bytes : Math.min(entry.loaded, bytes);
+      loaded += uploaded;
       if (entry.status === "confirmed") {
         complete += 1;
-        loaded += bytes;
-      } else {
-        loaded += Math.min(entry.loaded, bytes);
       }
       if (entry.status === "failed") {
         failed += 1;
         error ??= entry.error;
       }
-    }
+      return {
+        error: entry.error,
+        file: entry.original,
+        id: entry.id,
+        percent: Math.round((uploaded / bytes) * 100),
+        status: entry.status,
+      };
+    });
     this.progress = {
       complete,
       count: this.entries.length,
       error,
       failed,
+      files,
       percent: size === 0 ? 0 : Math.round((loaded / size) * 100),
     };
     for (const listener of this.listeners) {
@@ -249,9 +267,9 @@ export class UploadQueue {
     this.start();
   }
 
-  retry = () => {
+  retry = (id?: string) => {
     for (const entry of this.entries) {
-      if (entry.status === "failed") {
+      if (entry.status === "failed" && (id === undefined || entry.id === id)) {
         entry.status = "queued";
         entry.loaded = 0;
         entry.error = undefined;
@@ -388,6 +406,7 @@ export class UploadQueue {
         entry.requested = true;
         entry.status = "uploading";
       }
+      this.publish();
       const grants = renewing
         ? await post<Grant[]>("/renew", {
             assets: pending.map(({ id }) => id),

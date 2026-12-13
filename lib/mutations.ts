@@ -70,6 +70,11 @@ const apiErrorSchema = z.object({
   message: z.string(),
 });
 
+const buildDownloadSchema = z.object({
+  filename: z.string().min(1),
+  url: z.url({ protocol: /^https?$/u }),
+});
+
 export class ApiError extends Error {
   code: string;
 
@@ -89,6 +94,7 @@ interface BuildMutationParams {
   title: string;
   authors: string[];
   direction: string;
+  layout?: string;
   spread: string;
   language: string;
   cover: boolean;
@@ -245,6 +251,9 @@ const buildFormData = (params: BuildMutationParams) => {
   const data = new FormData();
   data.set("title", params.title);
   data.set("direction", params.direction);
+  if (params.layout !== undefined) {
+    data.set("layout", params.layout);
+  }
   data.set("spread", params.spread);
   data.set("language", params.language);
   if (params.cover) {
@@ -264,9 +273,13 @@ const buildFormData = (params: BuildMutationParams) => {
   return data;
 };
 
+type BuildResult =
+  | { blob: Blob; filename: string }
+  | z.infer<typeof buildDownloadSchema>;
+
 export const buildMutationFn = async (
   params: BuildMutationParams
-): Promise<{ blob: Blob; filename: string }> => {
+): Promise<BuildResult> => {
   const { uploads, viewport, files, ...metadata } = params;
   const res = await sendConversion(
     "/api/build",
@@ -277,6 +290,14 @@ export const buildMutationFn = async (
 
   if (!res.ok) {
     throw await toApiError(res, "build_failed", "Failed to build EPUB.");
+  }
+
+  if (uploads) {
+    try {
+      return buildDownloadSchema.parse(await res.json());
+    } catch {
+      throw new ApiError("build_failed", "");
+    }
   }
 
   const blob = await res.blob();

@@ -24,7 +24,9 @@ import {
   getResizedImageDimensions,
 } from "#lib/image";
 import type { PreviewImageDimensions } from "#lib/image";
+import type { UploadQueue } from "#lib/uploads";
 
+import { FileUploadStatus, useUploadProgress } from "../editor/upload-status";
 import { ScrollRow } from "../ui/scroll-row";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
 import {
@@ -41,6 +43,7 @@ interface SortableImagePreviewListProps {
   imagePreviews: ImagePreview[];
   activePreview: ImagePreview | null;
   isSubmitting: boolean;
+  uploads: UploadQueue | null;
   onDragStart: (event: DragStartEvent) => void;
   onDragEnd: (event: DragEndEvent) => void;
   onRemoveImage: React.MouseEventHandler<HTMLButtonElement>;
@@ -54,6 +57,7 @@ export const SortableImagePreviewList = ({
   imagePreviews,
   activePreview,
   isSubmitting,
+  uploads,
   onDragStart,
   onDragEnd,
   onRemoveImage,
@@ -62,6 +66,7 @@ export const SortableImagePreviewList = ({
   const dndContextId = useId();
   const t = useTranslations("build.viewport");
   const { maxImageLongEdge } = useAppConfig();
+  const uploadProgress = useUploadProgress(uploads);
   const dimensionCache = useRef(
     new WeakMap<File, Promise<PreviewImageDimensions>>()
   );
@@ -172,15 +177,27 @@ export const SortableImagePreviewList = ({
           strategy={horizontalListSortingStrategy}
         >
           <ScrollRow>
-            {imagePreviews.map((preview) => (
-              <SortableImagePreviewCard
-                key={preview.id}
-                preview={preview}
-                layout={layouts[preview.index]}
-                disabled={isSubmitting}
-                onRemove={onRemoveImage}
-              />
-            ))}
+            {imagePreviews.map((preview) => {
+              const progress = uploadProgress.files[preview.index];
+              return (
+                <SortableImagePreviewCard
+                  key={preview.id}
+                  preview={preview}
+                  layout={layouts[preview.index]}
+                  disabled={isSubmitting}
+                  onRemove={onRemoveImage}
+                  uploadStatus={
+                    progress?.file === preview.file && (
+                      <FileUploadStatus
+                        progress={progress}
+                        disabled={isSubmitting}
+                        onRetry={() => uploads?.retry(progress.id)}
+                      />
+                    )
+                  }
+                />
+              );
+            })}
           </ScrollRow>
         </SortableContext>
         <DragOverlay>

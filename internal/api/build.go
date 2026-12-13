@@ -1,8 +1,8 @@
 package api
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -10,11 +10,13 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/config"
+	"github.com/publira/epub-web/internal/storage"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -36,7 +38,55 @@ type buildImagePlan struct {
 	cover bool
 }
 
-func buildDocument(ctx context.Context, req BuildRequest, images []buildImage) (*epub.Document, error) {
+// EPUB assets keep their readers until encoding finishes. Keep re-encoded
+// landscape halves in a single temporary file so they do not accumulate in
+// memory across the entire book.
+type buildScratch struct {
+	ctx   context.Context
+	file  *os.File
+	size  int64
+	limit int64
+}
+
+func (s *buildScratch) close() {
+	if s.file != nil {
+		_ = s.file.Close()
+		_ = os.Remove(s.file.Name())
+	}
+}
+
+func (s *buildScratch) Write(p []byte) (int, error) {
+	if err := s.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if s.limit > 0 && int64(len(p)) > s.limit-s.size {
+		return 0, storage.ErrObjectTooLarge
+	}
+	if s.file == nil {
+		file, err := os.CreateTemp("", "epub-web-split-*")
+		if err != nil {
+			return 0, err
+		}
+		s.file = file
+	}
+	n, err := s.file.Write(p)
+	s.size += int64(n)
+	return n, err
+}
+
+type buildReader struct {
+	ctx context.Context
+	io.ReaderAt
+}
+
+func (r buildReader) ReadAt(p []byte, offset int64) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.ReaderAt.ReadAt(p, offset)
+}
+
+func buildDocument(ctx context.Context, req BuildRequest, images []buildImage, scratch *buildScratch) (*epub.Document, error) {
 	if len(images) == 0 {
 		return nil, newBadRequestError("no_images_provided", "No images provided.", fmt.Errorf("no images provided"))
 	}
@@ -77,7 +127,15 @@ func buildDocument(ctx context.Context, req BuildRequest, images []buildImage) (
 		if err := ctx.Err(); err != nil {
 			return nil, newRequestTimeoutError(err)
 		}
-		if err := addBuildImage(doc, input, plan[i], viewport); err != nil {
+		input.reader = buildReader{ctx, input.reader}
+		if err := addBuildImage(doc, input, plan[i], viewport, scratch); err != nil {
+			if ctx.Err() != nil {
+				return nil, newRequestTimeoutError(ctx.Err())
+			}
+			var pathErr *os.PathError
+			if errors.Is(err, storage.ErrObjectTooLarge) || errors.As(err, &pathErr) {
+				return nil, err
+			}
 			slog.Warn("build: failed to add image", "filename", input.name, "error", err)
 			return nil, newBadRequestError("invalid_image", "Failed to add image.", err)
 		}
@@ -135,7 +193,11 @@ func validateBuildImages(ctx context.Context, images []buildImage) ([]image.Poin
 				slog.Warn("build: asset size limit exceeded", "filename", input.name, "assetSize", input.size, "maxAssetSize", maxAssetSize)
 				return newBadRequestError("asset_size_limit_exceeded", "Asset size limit exceeded.", fmt.Errorf("asset %s exceeded size limit", input.name))
 			}
-			cfg, _, err := image.DecodeConfig(io.NewSectionReader(input.reader, 0, input.size))
+			reader := io.NewSectionReader(buildReader{ctx, input.reader}, 0, input.size)
+			cfg, _, err := image.DecodeConfig(reader)
+			if ctx.Err() != nil {
+				return newRequestTimeoutError(ctx.Err())
+			}
 			if err == nil && (cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > math.MaxInt32 || cfg.Height > math.MaxInt32) {
 				err = fmt.Errorf("unsupported image dimensions: %d × %d", cfg.Width, cfg.Height)
 			}
@@ -219,7 +281,7 @@ func automaticBuildViewport(plan []buildImagePlan) image.Point {
 	return viewport
 }
 
-func addBuildImage(doc *epub.Document, input buildImage, plan buildImagePlan, viewport image.Point) error {
+func addBuildImage(doc *epub.Document, input buildImage, plan buildImagePlan, viewport image.Point, scratch *buildScratch) error {
 	if plan.cover {
 		if viewport == (image.Point{}) {
 			_, _, err := doc.SetCover(input.reader, input.size)
@@ -232,16 +294,34 @@ func addBuildImage(doc *epub.Document, input buildImage, plan buildImagePlan, vi
 		return addBuildPage(doc, input.reader, input.size, plan.pages[0].spread, viewport)
 	}
 
-	left, right, err := splitLandscapeImage(io.NewSectionReader(input.reader, 0, input.size))
+	img, format, err := image.Decode(io.NewSectionReader(input.reader, 0, input.size))
 	if err != nil {
 		return err
 	}
+	bounds := img.Bounds()
+	midX := bounds.Min.X + bounds.Dx()/2
+	type subImager interface {
+		SubImage(r image.Rectangle) image.Image
+	}
+	si, ok := img.(subImager)
+	if !ok {
+		return fmt.Errorf("image type %T does not support SubImage", img)
+	}
+
 	for _, page := range plan.pages {
-		data := left
+		half := bounds
 		if page.spread == "right" {
-			data = right
+			half.Min.X = midX
+		} else {
+			half.Max.X = midX
 		}
-		if err := addBuildPage(doc, bytes.NewReader(data), int64(len(data)), page.spread, viewport); err != nil {
+		offset := scratch.size
+		if err := encodeImage(scratch, si.SubImage(half), format); err != nil {
+			return err
+		}
+		size := scratch.size - offset
+		reader := io.NewSectionReader(buildReader{scratch.ctx, scratch.file}, offset, size)
+		if err := addBuildPage(doc, reader, size, page.spread, viewport); err != nil {
 			return err
 		}
 	}
@@ -257,42 +337,11 @@ func addBuildPage(doc *epub.Document, reader io.ReaderAt, size int64, spread str
 	return err
 }
 
-func splitLandscapeImage(r io.Reader) (leftHalf, rightHalf []byte, err error) {
-	img, format, err := image.Decode(r)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	bounds := img.Bounds()
-	midX := bounds.Min.X + bounds.Dx()/2
-	type subImager interface {
-		SubImage(r image.Rectangle) image.Image
-	}
-	si, ok := img.(subImager)
-	if !ok {
-		return nil, nil, fmt.Errorf("image type %T does not support SubImage", img)
-	}
-
-	leftHalf, err = encodeImage(si.SubImage(image.Rect(bounds.Min.X, bounds.Min.Y, midX, bounds.Max.Y)), format)
-	if err != nil {
-		return nil, nil, err
-	}
-	rightHalf, err = encodeImage(si.SubImage(image.Rect(midX, bounds.Min.Y, bounds.Max.X, bounds.Max.Y)), format)
-	if err != nil {
-		return nil, nil, err
-	}
-	return leftHalf, rightHalf, nil
-}
-
-func encodeImage(img image.Image, format string) ([]byte, error) {
-	var buf bytes.Buffer
-	var err error
+func encodeImage(w io.Writer, img image.Image, format string) error {
 	if format == "jpeg" {
-		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95})
-	} else {
-		err = png.Encode(&buf, img)
+		return jpeg.Encode(w, img, &jpeg.Options{Quality: 95})
 	}
-	return buf.Bytes(), err
+	return png.Encode(w, img)
 }
 
 func normalizeAndValidateBuildOptions(layout string, spread string) (epub.LayoutType, string, error) {

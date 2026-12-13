@@ -17,15 +17,18 @@ export const parseFilename = (
   return match?.groups?.name ?? fallback;
 };
 
-export const triggerDownload = (blob: Blob, filename: string): void => {
-  const url = URL.createObjectURL(blob);
+export const triggerURLDownload = (url: string, filename: string): void => {
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
+};
 
+export const triggerDownload = (blob: Blob, filename: string): void => {
+  const url = URL.createObjectURL(blob);
+  triggerURLDownload(url, filename);
   URL.revokeObjectURL(url);
 };
 
