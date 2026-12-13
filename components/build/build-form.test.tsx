@@ -425,7 +425,7 @@ describe("build form EPUB language", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("validates and retains custom dimensions across language changes", async () => {
+  it("retains custom dimensions and raster normalization across language changes", async () => {
     const switchLocale = await renderBuildForm("en");
     const select = screen.getByRole("combobox", {
       name: "Fixed-layout page size",
@@ -441,13 +441,23 @@ describe("build form EPUB language", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Height (px)" }), {
       target: { value: "1200" },
     });
-    expect(screen.getByText("Page size: 801 × 1,200 px")).toBeTruthy();
+    screen.getByText("Page size: 801 × 1,200 px");
     expect(generate.disabled).toBeFalsy();
+    const raster = screen.getByRole<HTMLInputElement>("checkbox", {
+      name: "Resize page images for reader compatibility",
+    });
+    expect(raster.checked).toBeFalsy();
+    fireEvent.click(raster);
 
     await switchLocale("ja");
     expect(
       screen.getByRole<HTMLInputElement>("textbox", { name: "幅（px）" }).value
     ).toBe("801");
+    expect(
+      screen.getByRole<HTMLInputElement>("checkbox", {
+        name: "リーダーとの互換性のためにページ画像のサイズを揃える",
+      }).checked
+    ).toBeTruthy();
   });
 
   it("keeps the title entered before a language switch", async () => {

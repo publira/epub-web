@@ -8,6 +8,7 @@ import { TextInput } from "../ui/text-input";
 
 export interface ViewportValues {
   mode: BuildViewport["mode"];
+  normalizeRaster: boolean;
   width: string;
   height: string;
 }
@@ -15,11 +16,15 @@ export interface ViewportValues {
 export const getBuildViewport = (
   value: ViewportValues
 ): BuildViewport | null => {
-  if (value.mode !== "manual") {
-    return { mode: value.mode };
+  const { mode, normalizeRaster } = value;
+  if (mode === "original") {
+    return { mode };
+  }
+  if (mode === "auto") {
+    return { mode, normalizeRaster };
   }
   const dimensions = parseViewportDimensions(value.width, value.height);
-  return dimensions && { dimensions, mode: "manual" };
+  return dimensions && { dimensions, mode, normalizeRaster };
 };
 
 interface ViewportControlsProps {
@@ -88,6 +93,29 @@ export const BuildViewportControls = ({
               {t("dimensions", { ...viewport.dimensions })}
             </output>
           )}
+        </div>
+      )}
+      {value.mode !== "original" && (
+        <div className="grid gap-1 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={value.normalizeRaster}
+              onChange={(event) =>
+                onChange({ ...value, normalizeRaster: event.target.checked })
+              }
+              disabled={disabled}
+              aria-describedby={`${id}-raster-description`}
+              className="size-4 rounded-control border-input accent-primary"
+            />
+            {t("normalizeRaster")}
+          </label>
+          <p
+            id={`${id}-raster-description`}
+            className="m-0 text-muted-foreground"
+          >
+            {t("normalizeRasterDescription")}
+          </p>
         </div>
       )}
     </div>

@@ -73,14 +73,8 @@ const readExtraction = async (res: Response) => {
   return JSON.parse(body) as Extraction;
 };
 
-const readPageMarkup = async (response: Response) => {
-  const archive = unzipSync(new Uint8Array(await response.arrayBuffer()));
-  return Object.fromEntries(
-    Object.entries(archive)
-      .filter(([name]) => name.startsWith("item/xhtml/"))
-      .map(([name, content]) => [name, text(content)])
-  );
-};
+const readEPUB = async (response: Response) =>
+  unzipSync(new Uint8Array(await response.arrayBuffer()));
 
 // Run against a disposable private bucket on the production storage provider.
 describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
@@ -514,6 +508,14 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       const inputs = [png(71, 45), png(40, 50)];
       const refs = await uploadImages(inputs);
       const viewports = [
+        {
+          layout: "pre-paginated",
+          normalize_raster: true,
+          viewport: "manual",
+          viewport_width: "60",
+          viewport_height: "80",
+        },
+        { layout: "pre-paginated", normalize_raster: true, viewport: "auto" },
         { layout: "pre-paginated", viewport: "auto" },
         {
           layout: "pre-paginated",
@@ -530,7 +532,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
           form.append("images", new Blob([image]), `page-${i + 1}.png`);
         }
         for (const [key, value] of Object.entries(options)) {
-          form.set(key, value);
+          form.set(key, String(value));
         }
         /* oxlint-disable eslint/no-await-in-loop -- reuse the same project after each conversion releases it */
         const [direct, multipart] = await Promise.all([
@@ -544,9 +546,20 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
           ),
         ]);
         const { url } = await getDownload(direct);
-        const result = await readPageMarkup(await requireSuccess(fetch(url)));
-        expect(Object.keys(result)).toHaveLength(3);
-        expect(result).toStrictEqual(await readPageMarkup(multipart));
+        const file = await requireSuccess(fetch(url));
+        const [directFiles, multipartFiles] = await Promise.all([
+          readEPUB(file),
+          readEPUB(multipart),
+        ]);
+        const pageFiles = (archive: typeof directFiles) =>
+          Object.fromEntries(
+            Object.entries(archive).filter(
+              ([name]) =>
+                name.startsWith("item/image/") || name.startsWith("item/xhtml/")
+            )
+          );
+        expect(Object.keys(pageFiles(directFiles))).toHaveLength(6);
+        expect(pageFiles(directFiles)).toStrictEqual(pageFiles(multipartFiles));
         /* oxlint-enable eslint/no-await-in-loop */
       }
     });

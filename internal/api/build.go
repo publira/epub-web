@@ -35,12 +35,12 @@ type buildPage struct {
 
 type buildImagePlan struct {
 	pages []buildPage
+	size  image.Point
 	cover bool
 }
 
 // EPUB assets keep their readers until encoding finishes. Keep re-encoded
-// landscape halves in a single temporary file so they do not accumulate in
-// memory across the entire book.
+// images in a single temporary file so they do not accumulate in memory.
 type buildScratch struct {
 	ctx   context.Context
 	file  *os.File
@@ -63,7 +63,7 @@ func (s *buildScratch) Write(p []byte) (int, error) {
 		return 0, storage.ErrObjectTooLarge
 	}
 	if s.file == nil {
-		file, err := os.CreateTemp("", "epub-web-split-*")
+		file, err := os.CreateTemp("", "epub-web-build-*")
 		if err != nil {
 			return 0, err
 		}
@@ -102,7 +102,24 @@ func buildDocument(ctx context.Context, req BuildRequest, images []buildImage, s
 	if err != nil {
 		return nil, err
 	}
-	dimensions, err := validateBuildImages(ctx, images)
+	limits := buildDimensionLimits{config.MaxImagePixels(), config.MaxImageLongEdge()}
+	if req.NormalizeRaster {
+		if mode == "original" {
+			return nil, newBadRequestError("invalid_raster_mode", "Raster normalization requires a uniform fixed-layout page size.",
+				fmt.Errorf("raster normalization requested with layout %q and viewport mode %q", layout, req.ViewportMode))
+		}
+		// Keep raster allocations bounded even on deployments that disable
+		// the configurable image limits.
+		if limits.pixels == 0 || limits.pixels > maxBuildRasterPixels {
+			limits.pixels = maxBuildRasterPixels
+		}
+		if mode == "manual" {
+			if err := limits.validate(viewport, "raster canvas"); err != nil {
+				return nil, err
+			}
+		}
+	}
+	dimensions, err := validateBuildImages(ctx, images, limits)
 	if err != nil {
 		return nil, err
 	}
@@ -128,12 +145,12 @@ func buildDocument(ctx context.Context, req BuildRequest, images []buildImage, s
 			return nil, newRequestTimeoutError(err)
 		}
 		input.reader = buildReader{ctx, input.reader}
-		if err := addBuildImage(doc, input, plan[i], viewport, scratch); err != nil {
+		if err := addBuildImage(doc, input, plan[i], viewport, req.NormalizeRaster, scratch); err != nil {
 			if ctx.Err() != nil {
 				return nil, newRequestTimeoutError(ctx.Err())
 			}
 			var pathErr *os.PathError
-			if errors.Is(err, storage.ErrObjectTooLarge) || errors.As(err, &pathErr) {
+			if _, ok := asRequestError(err); ok || errors.Is(err, storage.ErrObjectTooLarge) || errors.As(err, &pathErr) {
 				return nil, err
 			}
 			slog.Warn("build: failed to add image")
@@ -176,11 +193,27 @@ func validateBuildPageCount(count int) error {
 	return nil
 }
 
-func validateBuildImages(ctx context.Context, images []buildImage) ([]image.Point, error) {
-	maxAssetSize := config.MaxAssetBytes()
-	maxPixels := config.MaxImagePixels()
-	maxLongEdge := config.MaxImageLongEdge()
+type buildDimensionLimits struct {
+	pixels   int64
+	longEdge int64
+}
 
+func (limits buildDimensionLimits) validate(size image.Point, name string) error {
+	pixels := int64(size.X) * int64(size.Y)
+	longEdge := int64(max(size.X, size.Y))
+	if limits.pixels > 0 && pixels > limits.pixels {
+		slog.Warn("build: image pixels limit exceeded", "pixels", pixels, "maxPixels", limits.pixels)
+		return newBadRequestError("image_pixels_limit_exceeded", "Image pixel limit exceeded.", fmt.Errorf("%s exceeded image pixel limit", name))
+	}
+	if limits.longEdge > 0 && longEdge > limits.longEdge {
+		slog.Warn("build: image long edge limit exceeded", "longEdge", longEdge, "maxLongEdge", limits.longEdge)
+		return newBadRequestError("image_long_edge_limit_exceeded", "Image long edge limit exceeded.", fmt.Errorf("%s exceeded image long edge limit", name))
+	}
+	return nil
+}
+
+func validateBuildImages(ctx context.Context, images []buildImage, limits buildDimensionLimits) ([]image.Point, error) {
+	maxAssetSize := config.MaxAssetBytes()
 	dimensions := make([]image.Point, len(images))
 	var group errgroup.Group
 	group.SetLimit(config.Workers())
@@ -205,16 +238,11 @@ func validateBuildImages(ctx context.Context, images []buildImage) ([]image.Poin
 				slog.Warn("build: failed to decode image dimensions")
 				return newBadRequestError("invalid_image", "Failed to parse image dimensions.", err)
 			}
-			metrics := toImageMetrics(cfg)
-			if maxPixels > 0 && metrics.pixels > maxPixels {
-				slog.Warn("build: image pixels limit exceeded", "pixels", metrics.pixels, "maxPixels", maxPixels)
-				return newBadRequestError("image_pixels_limit_exceeded", "Image pixel limit exceeded.", fmt.Errorf("asset %s exceeded image pixel limit", input.name))
+			size := image.Pt(cfg.Width, cfg.Height)
+			if err := limits.validate(size, input.name); err != nil {
+				return err
 			}
-			if maxLongEdge > 0 && metrics.longEdge > maxLongEdge {
-				slog.Warn("build: image long edge limit exceeded", "longEdge", metrics.longEdge, "maxLongEdge", maxLongEdge)
-				return newBadRequestError("image_long_edge_limit_exceeded", "Image long edge limit exceeded.", fmt.Errorf("asset %s exceeded image long edge limit", input.name))
-			}
-			dimensions[i] = image.Pt(cfg.Width, cfg.Height)
+			dimensions[i] = size
 			return nil
 		})
 	}
@@ -246,6 +274,7 @@ func planBuildPages(dimensions []image.Point, spread, direction string, cover bo
 			plan[i] = buildImagePlan{pages: []buildPage{{size, calculatePageSpread(bodyCount, spread)}}}
 			bodyCount++
 		}
+		plan[i].size = size
 	}
 	if cover {
 		bodyCount++
@@ -281,54 +310,91 @@ func automaticBuildViewport(plan []buildImagePlan) image.Point {
 	return viewport
 }
 
-func addBuildImage(doc *epub.Document, input buildImage, plan buildImagePlan, viewport image.Point, scratch *buildScratch) error {
-	if plan.cover {
-		if viewport == (image.Point{}) {
-			_, _, err := doc.SetCover(input.reader, input.size)
-			return err
-		}
-		_, _, err := doc.SetCoverWithViewport(input.reader, input.size, viewport.X, viewport.Y)
-		return err
-	}
-	if len(plan.pages) == 1 {
-		return addBuildPage(doc, input.reader, input.size, plan.pages[0].spread, viewport)
+func addBuildImage(doc *epub.Document, input buildImage, plan buildImagePlan, viewport image.Point, normalizeRaster bool, scratch *buildScratch) error {
+	if len(plan.pages) == 1 && (!normalizeRaster || plan.pages[0].dimensions == viewport) {
+		return addBuildPage(doc, input.reader, input.size, plan.pages[0].spread, viewport, plan.cover)
 	}
 
 	img, format, err := image.Decode(io.NewSectionReader(input.reader, 0, input.size))
 	if err != nil {
 		return err
 	}
-	bounds := img.Bounds()
-	midX := bounds.Min.X + bounds.Dx()/2
-	type subImager interface {
-		SubImage(r image.Rectangle) image.Image
+	if normalizeRaster && format == "gif" {
+		img = placeBuildGIFFrame(img, plan.size)
 	}
-	si, ok := img.(subImager)
-	if !ok {
-		return fmt.Errorf("image type %T does not support SubImage", img)
+	pageImages := []image.Image{img}
+	if len(plan.pages) == 2 {
+		pageImages, err = splitBuildImage(img, plan.pages[0].spread)
+		if err != nil {
+			return err
+		}
 	}
 
-	for _, page := range plan.pages {
-		half := bounds
-		if page.spread == "right" {
-			half.Min.X = midX
-		} else {
-			half.Max.X = midX
+	outputFormat := format
+	var assetLimit int64
+	if normalizeRaster {
+		outputFormat = "png"
+		assetLimit = config.MaxAssetBytes()
+	}
+	for i, pageImage := range pageImages {
+		if err := scratch.ctx.Err(); err != nil {
+			return err
+		}
+		if normalizeRaster && pageImage.Bounds().Size() != viewport {
+			pageImage = normalizeBuildRaster(pageImage, viewport)
 		}
 		offset := scratch.size
-		if err := encodeImage(scratch, si.SubImage(half), format); err != nil {
+		var writer io.Writer = scratch
+		if assetLimit > 0 {
+			writer = &buildAssetWriter{scratch, assetLimit}
+		}
+		if err := encodeImage(writer, pageImage, outputFormat); err != nil {
 			return err
 		}
 		size := scratch.size - offset
 		reader := io.NewSectionReader(buildReader{scratch.ctx, scratch.file}, offset, size)
-		if err := addBuildPage(doc, reader, size, page.spread, viewport); err != nil {
+		if err := addBuildPage(doc, reader, size, plan.pages[i].spread, viewport, plan.cover); err != nil {
 			return err
 		}
+	}
+	if plan.cover {
+		// The normalized image is linked from the cover page. The original
+		// remains the cover-image asset used for thumbnails.
+		_, asset, err := doc.AddAsset("image/"+format, input.reader, input.size)
+		if err != nil {
+			return err
+		}
+		doc.Metadata.CoverAssetID = asset.ID
 	}
 	return nil
 }
 
-func addBuildPage(doc *epub.Document, reader io.ReaderAt, size int64, spread string, viewport image.Point) error {
+func splitBuildImage(img image.Image, firstSpread string) ([]image.Image, error) {
+	split, ok := img.(interface {
+		SubImage(image.Rectangle) image.Image
+	})
+	if !ok {
+		return nil, fmt.Errorf("image type %T does not support SubImage", img)
+	}
+	bounds := img.Bounds()
+	midX := bounds.Min.X + bounds.Dx()/2
+	left := split.SubImage(image.Rect(bounds.Min.X, bounds.Min.Y, midX, bounds.Max.Y))
+	right := split.SubImage(image.Rect(midX, bounds.Min.Y, bounds.Max.X, bounds.Max.Y))
+	if firstSpread == "right" {
+		return []image.Image{right, left}, nil
+	}
+	return []image.Image{left, right}, nil
+}
+
+func addBuildPage(doc *epub.Document, reader io.ReaderAt, size int64, spread string, viewport image.Point, cover bool) error {
+	if cover {
+		if viewport == (image.Point{}) {
+			_, _, err := doc.SetCover(reader, size)
+			return err
+		}
+		_, _, err := doc.SetCoverWithViewport(reader, size, viewport.X, viewport.Y)
+		return err
+	}
 	if viewport == (image.Point{}) {
 		_, _, err := doc.AddPageWithAsset(reader, size, spread)
 		return err

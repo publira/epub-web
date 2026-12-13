@@ -29,7 +29,10 @@
       "unreadable": "Some image dimensions could not be read.",
       "cover": "Cover",
       "invalidDimensions": "Enter a width and height between 1 and 2,147,483,647 pixels.",
-      "invalidMode": "Choose a valid page size option."
+      "invalidMode": "Choose a valid page size option.",
+      "normalizeRaster": "Resize page images for reader compatibility",
+      "normalizeRasterDescription": "Fits images on a white canvas at the selected page size. Resizing can change image quality. Extract returns the resized pages, and original page pixels cannot be recovered.",
+      "invalidRasterMode": "Choose an automatic or custom uniform page size to resize page images."
     },
     "addAuthor": "Add",
     "authorPlaceholder": "Enter an author name",

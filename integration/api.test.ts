@@ -162,6 +162,54 @@ describe("the API", () => {
     ).toStrictEqual(images);
   });
 
+  it("extracts normalized spine images in place of the original page pixels", async () => {
+    const build = buildForm(0);
+    const cover = png(120, 60);
+    build.set("cover", "true");
+    build.append(
+      "images",
+      new Blob([cover], { type: "image/png" }),
+      "cover.png"
+    );
+    build.append(
+      "images",
+      new Blob([png(60, 80)], { type: "image/png" }),
+      "body.png"
+    );
+    build.set("normalize_raster", "true");
+    build.set("viewport", "manual");
+    build.set("viewport_width", "45");
+    build.set("viewport_height", "60");
+
+    const built = await post(server, "/api/build", build);
+    expect(built.status).toBe(200);
+    const book = await built.blob();
+    const extract = new FormData();
+    extract.set("epub", book, "raster.epub");
+
+    const extracted = await post(server, "/api/extract", extract);
+    expect(extracted.status).toBe(200);
+    const images = Object.values(
+      unzipSync(new Uint8Array(await extracted.arrayBuffer()))
+    );
+    expect(images).toHaveLength(2);
+    for (const image of images) {
+      const header = new DataView(image.buffer, image.byteOffset);
+      expect([header.getUint32(16), header.getUint32(20)]).toStrictEqual([
+        45, 60,
+      ]);
+    }
+  });
+
+  it("rejects raster normalization without a uniform fixed-layout canvas", async () => {
+    const build = buildForm(1);
+    build.set("normalize_raster", "true");
+    build.set("viewport", "original");
+    await expect(
+      readJSONError(await post(server, "/api/build", build))
+    ).resolves.toStrictEqual(jsonError(400, "invalid_raster_mode"));
+  });
+
   it("rejects invalid manual viewport dimensions", async () => {
     const form = buildForm(1);
     form.set("viewport", "manual");
