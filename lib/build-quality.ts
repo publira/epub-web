@@ -7,6 +7,7 @@ export const imagePresets = [
   "lightweight",
   "custom",
 ] as const;
+export const maxBuildRasterPixels = 2 ** 24;
 export const imageFormats = ["auto", "png", "jpeg"] as const;
 
 type ImagePreset = (typeof imagePresets)[number];
@@ -40,7 +41,11 @@ export const maxBuildQualityLongEdge = ({
   maxImageLongEdge,
   maxImagePixels,
 }: ImageLimits): number =>
-  Math.min(maxImageLongEdge || Infinity, maxImagePixels || Infinity, 2 ** 24);
+  Math.min(
+    maxImageLongEdge || Infinity,
+    maxImagePixels || Infinity,
+    maxBuildRasterPixels
+  );
 
 export const defaultCustomImageQuality = (limits: ImageLimits) => ({
   jpegQuality: presets.standard.jpegQuality,

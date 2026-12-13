@@ -1,17 +1,11 @@
 import { useTranslations } from "next-intl";
 
+import type { ViewportValues } from "#lib/build-settings";
 import { parseViewportDimensions } from "#lib/build-viewport";
 import type { BuildViewport } from "#lib/build-viewport";
 
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
-
-export interface ViewportValues {
-  mode: BuildViewport["mode"];
-  normalizeRaster: boolean;
-  width: string;
-  height: string;
-}
 
 export const getBuildViewport = (
   value: ViewportValues

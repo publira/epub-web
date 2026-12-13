@@ -11,7 +11,7 @@ import {
   maxChapterTitleBytes,
 } from "./build-chapters";
 import { buildProfileSchema } from "./build-profile";
-import { imageFormats, imagePresets } from "./build-quality";
+import { buildSettingsSchema, viewportValuesSchema } from "./build-settings";
 import { draftRefKey, draftRefSchema } from "./editor-draft";
 import type { DraftRef } from "./editor-draft";
 import { extractedAssetURL, storageAssetURL } from "./mutations";
@@ -19,13 +19,6 @@ import type { ExtractResult } from "./mutations";
 import { extractMetadataSchema, extractedPageSchema } from "./publication";
 import { UploadQueue } from "./uploads";
 import type { StoredImage, UploadMode, UploadSource } from "./uploads";
-
-const viewport = z.object({
-  height: z.string(),
-  mode: z.enum(["original", "auto", "manual"]),
-  normalizeRaster: z.boolean(),
-  width: z.string(),
-});
 
 const fileInfo = z.object({
   lastModified: z.number(),
@@ -79,7 +72,7 @@ const savedBuildBlank = z.strictObject({
   options: pageOptions,
 });
 
-const build = z.object({
+const build = buildSettingsSchema.extend({
   authors: z.array(
     z.object({
       fileAs: z.string().optional(),
@@ -95,21 +88,10 @@ const build = z.object({
   chapters: chapterMarkers.default([]),
   cover: z.boolean(),
   coverAssetId: z.string(),
-  direction: z.enum(["ltr", "rtl"]),
-  imageQuality: z.object({
-    format: z.enum(imageFormats),
-    jpegQuality: z.string().nullable(),
-    longEdge: z.string().nullable(),
-    preset: z.enum(imagePresets),
-  }),
   language: z.string(),
-  layout: z.enum(["pre-paginated", "reflowable"]),
   metadata: buildMetadata,
   profile: buildProfileSchema.default("none"),
-  splitPolicy: z.enum(["auto", "keep"]),
-  spread: z.enum(["left", "center", "right"]),
   title: z.string(),
-  viewport,
 });
 
 const queue = z.object({
@@ -154,7 +136,7 @@ const editorSchema = z.object({
       direction: z.enum(["ltr", "rtl"]),
       metadata: extractMetadataSchema,
       project: z.uuid().optional(),
-      viewport,
+      viewport: viewportValuesSchema,
     })
     .nullish(),
   buildOutput: buildOutputSchema.nullish(),
