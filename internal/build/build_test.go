@@ -1,9 +1,11 @@
-package api
+package build
 
 import (
 	"bytes"
 	"fmt"
 	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"slices"
 	"strings"
@@ -12,11 +14,14 @@ import (
 	"github.com/publira/epub"
 )
 
-func buildTestDocument(t *testing.T, req BuildRequest, images []buildImage) (*epub.Document, error) {
+func buildTestDocument(t *testing.T, req Options, images []Image) (*epub.Document, error) {
 	t.Helper()
-	scratch := &buildScratch{ctx: t.Context()}
-	t.Cleanup(scratch.close)
-	return buildDocument(t.Context(), req, images, scratch)
+	book, err := Prepare(t.Context(), req, images, 0)
+	if err != nil {
+		return nil, err
+	}
+	t.Cleanup(book.Close)
+	return book.doc, nil
 }
 
 func TestBuildViewport(t *testing.T) {
@@ -30,7 +35,7 @@ func TestBuildViewport(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		req     BuildRequest
+		req     Options
 		inputs  []image.Point
 		want    []image.Point
 		spreads []string
@@ -39,7 +44,7 @@ func TestBuildViewport(t *testing.T) {
 	}{
 		{
 			name:    "default uses most frequent exact body size instead of cover or earlier square",
-			req:     BuildRequest{Cover: true},
+			req:     Options{Cover: true},
 			inputs:  []image.Point{cover, square, portrait, left, portrait},
 			want:    []image.Point{portrait, portrait, portrait, portrait, portrait},
 			wantFit: true,
@@ -58,14 +63,14 @@ func TestBuildViewport(t *testing.T) {
 		},
 		{
 			name:    "cover only uses unsplit cover",
-			req:     BuildRequest{Cover: true},
+			req:     Options{Cover: true},
 			inputs:  []image.Point{cover},
 			want:    []image.Point{cover},
 			wantFit: true,
 		},
 		{
 			name:    "odd-width LTR spread uses left half first",
-			req:     BuildRequest{Cover: true, Direction: "ltr"},
+			req:     Options{Cover: true, Direction: "ltr"},
 			inputs:  []image.Point{cover, spread},
 			want:    []image.Point{left, left, left},
 			spreads: []string{"center", "left", "right"},
@@ -74,7 +79,7 @@ func TestBuildViewport(t *testing.T) {
 		},
 		{
 			name:    "odd-width RTL spread uses right half first",
-			req:     BuildRequest{Cover: true, Direction: "rtl"},
+			req:     Options{Cover: true, Direction: "rtl"},
 			inputs:  []image.Point{cover, spread},
 			want:    []image.Point{right, right, right},
 			spreads: []string{"center", "right", "left"},
@@ -83,7 +88,7 @@ func TestBuildViewport(t *testing.T) {
 		},
 		{
 			name:    "split halves count as two body pages",
-			req:     BuildRequest{Direction: "ltr"},
+			req:     Options{Direction: "ltr"},
 			inputs:  []image.Point{square, image.Pt(70, 45)},
 			want:    []image.Point{left, left, left},
 			split:   []image.Point{left, left},
@@ -91,32 +96,32 @@ func TestBuildViewport(t *testing.T) {
 		},
 		{
 			name:    "manual viewport includes the cover",
-			req:     BuildRequest{Cover: true, ViewportMode: "manual", ViewportWidth: "120", ViewportHeight: "90"},
+			req:     Options{Cover: true, ViewportMode: "manual", ViewportWidth: "120", ViewportHeight: "90"},
 			inputs:  []image.Point{cover, portrait},
 			want:    []image.Point{manual, manual},
 			wantFit: true,
 		},
 		{
 			name:   "original keeps per-page dimensions including split halves",
-			req:    BuildRequest{Cover: true, Direction: "ltr", ViewportMode: "original"},
+			req:    Options{Cover: true, Direction: "ltr", ViewportMode: "original"},
 			inputs: []image.Point{cover, portrait, spread},
 			want:   []image.Point{cover, portrait, left, right},
 			split:  []image.Point{left, right},
 		},
 		{
 			name:   "reflowable ignores viewport settings",
-			req:    BuildRequest{Cover: true, Layout: "reflowable", ViewportMode: "manual", ViewportWidth: "invalid"},
+			req:    Options{Cover: true, Layout: "reflowable", ViewportMode: "manual", ViewportWidth: "invalid"},
 			inputs: []image.Point{cover, portrait},
 			want:   []image.Point{cover, portrait},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inputs := make([]buildImage, 0, len(tt.inputs))
+			inputs := make([]Image, 0, len(tt.inputs))
 			var originals [][]byte
 			for i, dimensions := range tt.inputs {
 				data := testPNGWithSize(t, dimensions.X, dimensions.Y)
-				inputs = append(inputs, buildImage{name: fmt.Sprintf("image-%d.png", i), size: int64(len(data)), reader: bytes.NewReader(data)})
+				inputs = append(inputs, Image{Name: fmt.Sprintf("image-%d.png", i), Size: int64(len(data)), Reader: bytes.NewReader(data)})
 				if dimensions.X <= dimensions.Y || (tt.req.Cover && i == 0) {
 					originals = append(originals, data)
 				}
@@ -125,12 +130,13 @@ func TestBuildViewport(t *testing.T) {
 			req := tt.req
 			req.Title = "Viewport"
 			req.Language = "en"
-			doc, err := buildTestDocument(t, req, inputs)
+			book, err := Prepare(t.Context(), req, inputs, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer book.Close()
 			var encoded bytes.Buffer
-			if err := epub.Encode(&encoded, doc); err != nil {
+			if err := book.WriteEPUB(&encoded); err != nil {
 				t.Fatal(err)
 			}
 			decoded, err := epub.Decode(bytes.NewReader(encoded.Bytes()), int64(encoded.Len()))
@@ -203,4 +209,35 @@ func readBuildAsset(t *testing.T, asset *epub.Asset) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func testImages(images ...[]byte) []Image {
+	inputs := make([]Image, len(images))
+	for i, image := range images {
+		inputs[i] = testImage("page.png", image)
+	}
+	return inputs
+}
+
+func testPNG(t *testing.T) []byte {
+	t.Helper()
+	return testPNGWithSize(t, 1, 1)
+}
+
+func testPNGWithSize(t *testing.T, width int, height int) []byte {
+	t.Helper()
+
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	img.Set(0, 0, color.NRGBA{R: 1, G: 2, B: 3, A: 255})
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("failed to encode png: %v", err)
+	}
+
+	return buf.Bytes()
+}
+
+func testImage(name string, data []byte) Image {
+	return Image{Name: name, Size: int64(len(data)), Reader: bytes.NewReader(data)}
 }

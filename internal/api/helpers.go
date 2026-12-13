@@ -1,25 +1,18 @@
 package api
 
 import (
-	"archive/zip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 
-	_ "image/gif"
-
-	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/build"
 	"github.com/publira/epub-web/internal/config"
-	_ "golang.org/x/image/webp"
-	"golang.org/x/sync/errgroup"
+	"github.com/publira/epub-web/internal/extract"
 )
 
 type requestError struct {
@@ -27,18 +20,6 @@ type requestError struct {
 	code    string
 	message string
 	err     error
-}
-
-type imageMetrics struct {
-	pixels   int64
-	longEdge int64
-}
-
-type extractedSpineImages struct {
-	refs             []epub.SpineImageReference
-	readingDirection string
-	spreadStartIndex int
-	title            string
 }
 
 func (e *requestError) Error() string {
@@ -222,132 +203,14 @@ func toASCIIFilename(filename string) string {
 	return result
 }
 
-type epubInput interface {
-	io.ReaderAt
-	io.Seeker
-}
-
-func extractSpineImageRefs(ctx context.Context, file epubInput) (*extractedSpineImages, error) {
-	size, err := getFileSize(file)
-	if err != nil {
-		slog.Error("extract: failed to get file size")
-		return nil, &requestError{
-			status:  http.StatusInternalServerError,
-			code:    "read_epub_size_failed",
-			message: "Failed to read EPUB file size.",
-			err:     err,
-		}
-	}
-
-	doc, err := decodeExtractBook(ctx, file, size)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, newRequestTimeoutError(ctx.Err())
-		}
-		slog.Warn("extract: failed to decode epub")
-		return nil, newBadRequestError("invalid_epub", "Failed to decode EPUB.", err)
-	}
-
-	maxPages := config.MaxPages()
-	if maxPages > 0 && len(doc.Pages) > maxPages {
-		slog.Warn("extract: too many pages", "pages", len(doc.Pages), "maxPages", maxPages)
-		return nil, newBadRequestError("page_limit_exceeded", "Page limit exceeded.", fmt.Errorf("page count %d exceeded max pages %d", len(doc.Pages), maxPages))
-	}
-
-	refs, err := collectExtractRefs(ctx, doc)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, newRequestTimeoutError(ctx.Err())
-		}
-		if errors.Is(err, errExtractBounds) {
-			return nil, newBadRequestError("invalid_epub", "Failed to decode EPUB.", err)
-		}
-		slog.Error("extract: failed to extract images")
-		return nil, &requestError{
-			status:  http.StatusInternalServerError,
-			code:    "extract_images_failed",
-			message: "Failed to extract images.",
-			err:     err,
-		}
-	}
-
-	if err := validateExtractRefs(ctx, refs); err != nil {
-		return nil, err
-	}
-
-	readingDirection := normalizeReadingDirection(doc.Direction)
-
-	return &extractedSpineImages{
-		refs:             refs,
-		readingDirection: readingDirection,
-		spreadStartIndex: findSpreadStartIndex(refs, readingDirection),
-		title:            extractDocumentTitle(doc),
-	}, nil
-}
-
-func extractDocumentTitle(doc *epub.Document) string {
-	if doc == nil {
-		return "Untitled"
-	}
-
-	if title := strings.TrimSpace(doc.Metadata.Title); title != "" {
-		return title
-	}
-
-	if title := strings.TrimSpace(doc.Title); title != "" {
-		return title
-	}
-
-	return "Untitled"
-}
-
-func normalizeReadingDirection(direction string) string {
-	if strings.EqualFold(strings.TrimSpace(direction), "ltr") {
-		return "ltr"
-	}
-
-	return "rtl"
-}
-
-func findSpreadStartIndex(refs []epub.SpineImageReference, direction string) int {
-	if len(refs) < 2 {
-		return len(refs)
-	}
-
-	firstPage := refs[0].Page
-	if firstPage == nil {
-		return 0
-	}
-
-	spread := strings.ToLower(strings.TrimSpace(firstPage.Spread))
-	if spread == "center" {
-		return 1
-	}
-
-	// The viewer pairs pages from spreadStartIndex and assigns the first page
-	// to the reading side at an even offset: right for RTL, left for LTR.
-	// Leave the first page unpaired when its EPUB page-spread position is the
-	// opposite side, so the next page starts the viewer's paired spreads.
-	if (direction == "rtl" && spread == "left") ||
-		(direction == "ltr" && spread == "right") {
-		return 1
-	}
-
-	return 0
-}
-
-func encodeExtractImageMimeTypes(refs []epub.SpineImageReference) string {
-	mimeTypes := make(map[string]string, len(refs))
-	for _, ref := range refs {
-		if ref.Asset == nil {
-			continue
-		}
-
-		mimeType := strings.TrimSpace(ref.Asset.MimeType)
+func encodeExtractImageMimeTypes(images []extract.Image) string {
+	mimeTypes := make(map[string]string, len(images))
+	for _, image := range images {
+		mimeType := strings.TrimSpace(image.MIMEType)
 		if !strings.HasPrefix(strings.ToLower(mimeType), "image/") {
 			continue
 		}
-		mimeTypes[ref.Href] = mimeType
+		mimeTypes[image.Href] = mimeType
 	}
 
 	encoded, err := json.Marshal(mimeTypes)
@@ -358,172 +221,65 @@ func encodeExtractImageMimeTypes(refs []epub.SpineImageReference) string {
 	return url.PathEscape(string(encoded))
 }
 
-func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) error {
-	maxAssetSize := config.MaxAssetBytes()
-	maxImagePixels := config.MaxImagePixels()
-	maxImageLongEdge := config.MaxImageLongEdge()
-	var metricsCache sync.Map
-
-	var eg errgroup.Group
-	eg.SetLimit(config.Workers())
-
-	for _, ref := range refs {
-		eg.Go(func() error {
-			if err := ctx.Err(); err != nil {
-				return newRequestTimeoutError(err)
-			}
-
-			assetSize := int64(ref.Asset.Size)
-			if maxAssetSize > 0 && assetSize > maxAssetSize {
-				slog.Warn("extract: asset size limit exceeded", "assetSize", assetSize, "maxAssetSize", maxAssetSize)
-				return newBadRequestError("asset_size_limit_exceeded", "Asset size limit exceeded.", fmt.Errorf("asset %s exceeded size limit", ref.Href))
-			}
-
-			if maxImagePixels > 0 || maxImageLongEdge > 0 {
-				var metrics imageMetrics
-
-				if cached, ok := metricsCache.Load(ref.Href); ok {
-					metrics = cached.(imageMetrics)
-				} else {
-					decodedMetrics, pixelErr := getAssetImageMetrics(ref.Asset)
-					if pixelErr != nil {
-						slog.Warn("extract: failed to decode image dimensions")
-						return newBadRequestError("invalid_image", "Failed to parse image dimensions.", pixelErr)
-					}
-
-					metrics = decodedMetrics
-					metricsCache.Store(ref.Href, metrics)
-				}
-
-				if maxImagePixels > 0 && metrics.pixels > maxImagePixels {
-					slog.Warn("extract: image pixels limit exceeded", "pixels", metrics.pixels, "maxPixels", maxImagePixels)
-					return newBadRequestError("image_pixels_limit_exceeded", "Image pixel limit exceeded.", fmt.Errorf("asset %s exceeded image pixel limit", ref.Href))
-				}
-
-				if maxImageLongEdge > 0 && metrics.longEdge > maxImageLongEdge {
-					slog.Warn("extract: image long edge limit exceeded", "longEdge", metrics.longEdge, "maxLongEdge", maxImageLongEdge)
-					return newBadRequestError("image_long_edge_limit_exceeded", "Image long edge limit exceeded.", fmt.Errorf("asset %s exceeded image long edge limit", ref.Href))
-				}
-			}
-
-			if err := ctx.Err(); err != nil {
-				return newRequestTimeoutError(err)
-			}
-
-			return nil
-		})
+func buildRequestError(err error) error {
+	switch {
+	case errors.Is(err, build.ErrNoImages):
+		return newBadRequestError("no_images_provided", "No images provided.", err)
+	case errors.Is(err, build.ErrLayout):
+		return newBadRequestError("invalid_layout", "Invalid layout.", err)
+	case errors.Is(err, build.ErrSpread):
+		return newBadRequestError("invalid_spread", "Invalid spread.", err)
+	case errors.Is(err, build.ErrViewportMode):
+		return newBadRequestError("invalid_viewport_mode", "Invalid viewport mode.", err)
+	case errors.Is(err, build.ErrViewportDimensions):
+		return newBadRequestError("invalid_viewport_dimensions", "Viewport width and height must be integers between 1 and 2147483647.", err)
+	case errors.Is(err, build.ErrRasterMode):
+		return newBadRequestError("invalid_raster_mode", "Raster normalization requires a uniform fixed-layout page size.", err)
+	case errors.Is(err, build.ErrAddImage):
+		return newBadRequestError("invalid_image", "Failed to add image.", err)
+	default:
+		return conversionRequestError(err)
 	}
+}
 
-	if err := eg.Wait(); err != nil {
-		if _, ok := asRequestError(err); ok {
-			return err
+func extractRequestError(err error) error {
+	switch {
+	case errors.Is(err, extract.ErrReadSize):
+		return &requestError{
+			status:  http.StatusInternalServerError,
+			code:    "read_epub_size_failed",
+			message: "Failed to read EPUB file size.",
+			err:     err,
 		}
-		slog.Error("extract: checks failed")
+	case errors.Is(err, extract.ErrInvalidEPUB):
+		return newBadRequestError("invalid_epub", "Failed to decode EPUB.", err)
+	case errors.Is(err, extract.ErrSpineImages):
 		return &requestError{
 			status:  http.StatusInternalServerError,
 			code:    "extract_images_failed",
 			message: "Failed to extract images.",
 			err:     err,
 		}
+	default:
+		return conversionRequestError(err)
 	}
-
-	return nil
 }
 
-func writeExtractArchive(ctx context.Context, w io.Writer, refs []epub.SpineImageReference) error {
-	zw := zip.NewWriter(w)
-
-	for _, ref := range refs {
-		if err := ctx.Err(); err != nil {
-			slog.Warn("extract: request canceled during zip stream")
-			return err
-		}
-
-		zf, err := zw.Create(ref.Href)
-		if err != nil {
-			slog.Error("extract: failed to create zip entry")
-			return err
-		}
-
-		rc, err := ref.Asset.Open()
-		if err != nil {
-			slog.Error("extract: failed to open asset")
-			return err
-		}
-
-		if err := copyExtractImage(ctx, zf, rc, int64(ref.Asset.Size)); err != nil {
-			_ = rc.Close()
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				slog.Warn("extract: request canceled while streaming zip")
-				return ctxErr
-			}
-			slog.Error("extract: failed to write zip entry")
-			return err
-		}
-
-		if err := rc.Close(); err != nil {
-			slog.Error("extract: failed to close asset")
-			return err
-		}
-	}
-
-	if err := zw.Close(); err != nil {
-		slog.Error("extract: failed to finalize zip")
+func conversionRequestError(err error) error {
+	switch {
+	case errors.Is(err, build.ErrPageLimit), errors.Is(err, extract.ErrPageLimit):
+		return newBadRequestError("page_limit_exceeded", "Page limit exceeded.", err)
+	case errors.Is(err, build.ErrAssetSize), errors.Is(err, extract.ErrAssetSize):
+		return newBadRequestError("asset_size_limit_exceeded", "Asset size limit exceeded.", err)
+	case errors.Is(err, build.ErrImagePixels), errors.Is(err, extract.ErrImagePixels):
+		return newBadRequestError("image_pixels_limit_exceeded", "Image pixel limit exceeded.", err)
+	case errors.Is(err, build.ErrImageLongEdge), errors.Is(err, extract.ErrImageLongEdge):
+		return newBadRequestError("image_long_edge_limit_exceeded", "Image long edge limit exceeded.", err)
+	case errors.Is(err, build.ErrImageDimensions), errors.Is(err, extract.ErrImageDimensions):
+		return newBadRequestError("invalid_image", "Failed to parse image dimensions.", err)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return newRequestTimeoutError(err)
+	default:
 		return err
-	}
-
-	return nil
-}
-
-func getFileSize(file io.Seeker) (int64, error) {
-	currentPos, err := file.Seek(0, io.SeekCurrent)
-	if err != nil {
-		return 0, err
-	}
-
-	endPos, err := file.Seek(0, io.SeekEnd)
-	if err != nil {
-		return 0, err
-	}
-
-	if _, err := file.Seek(currentPos, io.SeekStart); err != nil {
-		return 0, err
-	}
-
-	return endPos, nil
-}
-
-func getAssetImageMetrics(asset *epub.Asset) (imageMetrics, error) {
-	if asset == nil {
-		return imageMetrics{}, fmt.Errorf("asset is nil")
-	}
-
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(asset.MimeType)), "image/") {
-		return imageMetrics{}, nil
-	}
-
-	rc, err := asset.Open()
-	if err != nil {
-		return imageMetrics{}, err
-	}
-	defer func() { _ = rc.Close() }()
-
-	config, _, err := image.DecodeConfig(rc)
-	if err != nil {
-		return imageMetrics{}, err
-	}
-
-	return toImageMetrics(config), nil
-}
-
-func toImageMetrics(config image.Config) imageMetrics {
-	longEdge := int64(config.Width)
-	if config.Height > config.Width {
-		longEdge = int64(config.Height)
-	}
-
-	return imageMetrics{
-		pixels:   int64(config.Width) * int64(config.Height),
-		longEdge: longEdge,
 	}
 }

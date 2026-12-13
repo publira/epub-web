@@ -1,7 +1,6 @@
-package api
+package build
 
 import (
-	"fmt"
 	"image"
 	"io"
 
@@ -18,8 +17,7 @@ type buildAssetWriter struct {
 
 func (w *buildAssetWriter) Write(p []byte) (int, error) {
 	if int64(len(p)) > w.remaining {
-		return 0, newBadRequestError("asset_size_limit_exceeded", "Asset size limit exceeded.",
-			fmt.Errorf("encoded page exceeded the asset size limit"))
+		return 0, ErrAssetSize
 	}
 	n, err := w.Writer.Write(p)
 	w.remaining -= int64(n)

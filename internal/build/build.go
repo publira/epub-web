@@ -1,4 +1,5 @@
-package api
+// Package build prepares and encodes EPUBs from ordered images.
+package build
 
 import (
 	"context"
@@ -14,18 +15,80 @@ import (
 	"strconv"
 	"strings"
 
+	_ "image/gif"
+
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/config"
-	"github.com/publira/epub-web/internal/storage"
+	_ "golang.org/x/image/webp"
 	"golang.org/x/sync/errgroup"
 )
 
-// buildImage is an input in the requested reading order. Its reader must stay
-// open through EPUB encoding. A storage transport can supply a spooled object.
-type buildImage struct {
-	name   string
-	size   int64
-	reader io.ReaderAt
+var (
+	ErrNoImages           = errors.New("no images provided")
+	ErrPageLimit          = errors.New("page limit exceeded")
+	ErrLayout             = errors.New("invalid layout")
+	ErrSpread             = errors.New("invalid spread")
+	ErrViewportMode       = errors.New("invalid viewport mode")
+	ErrViewportDimensions = errors.New("invalid viewport dimensions")
+	ErrRasterMode         = errors.New("invalid raster normalization mode")
+	ErrAssetSize          = errors.New("asset size limit exceeded")
+	ErrImagePixels        = errors.New("image pixel limit exceeded")
+	ErrImageLongEdge      = errors.New("image long edge limit exceeded")
+	ErrImageDimensions    = errors.New("failed to parse image dimensions")
+	ErrAddImage           = errors.New("failed to add image")
+	ErrScratchLimit       = errors.New("build scratch limit exceeded")
+)
+
+type Options struct {
+	Title           string
+	Authors         []string
+	Direction       string
+	Layout          string
+	Spread          string
+	Language        string
+	Cover           bool
+	ViewportMode    string
+	ViewportWidth   string
+	ViewportHeight  string
+	NormalizeRaster bool
+}
+
+// Image is an input in the requested reading order. Reader must stay open
+// until EPUB encoding finishes.
+type Image struct {
+	Name   string
+	Size   int64
+	Reader io.ReaderAt
+}
+
+// Book holds a prepared EPUB and any temporary files needed to encode it.
+type Book struct {
+	doc     *epub.Document
+	scratch *buildScratch
+}
+
+// Prepare validates the images and prepares a book for encoding. A zero
+// scratchLimit allows unlimited scratch bytes. Call Close after encoding.
+func Prepare(ctx context.Context, opts Options, images []Image, scratchLimit int64) (book *Book, err error) {
+	scratch := &buildScratch{ctx: ctx, limit: scratchLimit}
+	defer func() {
+		if book == nil {
+			scratch.close()
+		}
+	}()
+	doc, err := buildDocument(ctx, opts, images, scratch)
+	if err != nil {
+		return nil, err
+	}
+	return &Book{doc: doc, scratch: scratch}, nil
+}
+
+func (b *Book) WriteEPUB(w io.Writer) error {
+	return epub.Encode(w, b.doc)
+}
+
+func (b *Book) Close() {
+	b.scratch.close()
 }
 
 type buildPage struct {
@@ -52,6 +115,7 @@ func (s *buildScratch) close() {
 	if s.file != nil {
 		_ = s.file.Close()
 		_ = os.Remove(s.file.Name())
+		s.file = nil
 	}
 }
 
@@ -60,7 +124,7 @@ func (s *buildScratch) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	if s.limit > 0 && int64(len(p)) > s.limit-s.size {
-		return 0, storage.ErrObjectTooLarge
+		return 0, ErrScratchLimit
 	}
 	if s.file == nil {
 		file, err := os.CreateTemp("", "epub-web-build-*")
@@ -86,11 +150,11 @@ func (r buildReader) ReadAt(p []byte, offset int64) (int, error) {
 	return r.ReaderAt.ReadAt(p, offset)
 }
 
-func buildDocument(ctx context.Context, req BuildRequest, images []buildImage, scratch *buildScratch) (*epub.Document, error) {
+func buildDocument(ctx context.Context, req Options, images []Image, scratch *buildScratch) (*epub.Document, error) {
 	if len(images) == 0 {
-		return nil, newBadRequestError("no_images_provided", "No images provided.", fmt.Errorf("no images provided"))
+		return nil, ErrNoImages
 	}
-	if err := validateBuildPageCount(len(images)); err != nil {
+	if err := ValidatePageCount(len(images)); err != nil {
 		return nil, err
 	}
 
@@ -105,8 +169,7 @@ func buildDocument(ctx context.Context, req BuildRequest, images []buildImage, s
 	limits := buildDimensionLimits{config.MaxImagePixels(), config.MaxImageLongEdge()}
 	if req.NormalizeRaster {
 		if mode == "original" {
-			return nil, newBadRequestError("invalid_raster_mode", "Raster normalization requires a uniform fixed-layout page size.",
-				fmt.Errorf("raster normalization requested with layout %q and viewport mode %q", layout, req.ViewportMode))
+			return nil, fmt.Errorf("%w: layout %q and viewport mode %q", ErrRasterMode, layout, req.ViewportMode)
 		}
 		// Keep raster allocations bounded even on deployments that disable
 		// the configurable image limits.
@@ -124,7 +187,7 @@ func buildDocument(ctx context.Context, req BuildRequest, images []buildImage, s
 		return nil, err
 	}
 	plan, pageCount := planBuildPages(dimensions, spread, req.Direction, req.Cover)
-	if err := validateBuildPageCount(pageCount); err != nil {
+	if err := ValidatePageCount(pageCount); err != nil {
 		return nil, err
 	}
 	if mode == "auto" {
@@ -142,25 +205,25 @@ func buildDocument(ctx context.Context, req BuildRequest, images []buildImage, s
 	}
 	for i, input := range images {
 		if err := ctx.Err(); err != nil {
-			return nil, newRequestTimeoutError(err)
+			return nil, err
 		}
-		input.reader = buildReader{ctx, input.reader}
+		input.Reader = buildReader{ctx, input.Reader}
 		if err := addBuildImage(doc, input, plan[i], viewport, req.NormalizeRaster, scratch); err != nil {
 			if ctx.Err() != nil {
-				return nil, newRequestTimeoutError(ctx.Err())
+				return nil, ctx.Err()
 			}
 			var pathErr *os.PathError
-			if _, ok := asRequestError(err); ok || errors.Is(err, storage.ErrObjectTooLarge) || errors.As(err, &pathErr) {
+			if errors.Is(err, ErrAssetSize) || errors.Is(err, ErrScratchLimit) || errors.As(err, &pathErr) {
 				return nil, err
 			}
 			slog.Warn("build: failed to add image")
-			return nil, newBadRequestError("invalid_image", "Failed to add image.", err)
+			return nil, fmt.Errorf("%w: %w", ErrAddImage, err)
 		}
 	}
 	return doc, nil
 }
 
-func parseBuildViewport(req BuildRequest, layout epub.LayoutType) (string, image.Point, error) {
+func parseBuildViewport(req Options, layout epub.LayoutType) (string, image.Point, error) {
 	if layout != epub.LayoutPrePaginated {
 		return "original", image.Point{}, nil
 	}
@@ -176,19 +239,17 @@ func parseBuildViewport(req BuildRequest, layout epub.LayoutType) (string, image
 		if widthErr == nil && heightErr == nil && width > 0 && height > 0 {
 			return mode, image.Pt(int(width), int(height)), nil
 		}
-		return "", image.Point{}, newBadRequestError("invalid_viewport_dimensions",
-			"Viewport width and height must be integers between 1 and 2147483647.",
-			fmt.Errorf("invalid viewport dimensions %q × %q", req.ViewportWidth, req.ViewportHeight))
+		return "", image.Point{}, fmt.Errorf("%w: %q × %q", ErrViewportDimensions, req.ViewportWidth, req.ViewportHeight)
 	default:
-		return "", image.Point{}, newBadRequestError("invalid_viewport_mode",
-			"Invalid viewport mode.", fmt.Errorf("unsupported viewport mode: %q", req.ViewportMode))
+		return "", image.Point{}, fmt.Errorf("%w: %q", ErrViewportMode, req.ViewportMode)
 	}
 }
 
-func validateBuildPageCount(count int) error {
+// ValidatePageCount checks the configured page limit before inputs are opened.
+func ValidatePageCount(count int) error {
 	if maxPages := config.MaxPages(); maxPages > 0 && count > maxPages {
 		slog.Warn("build: too many pages", "pages", count, "maxPages", maxPages)
-		return newBadRequestError("page_limit_exceeded", "Page limit exceeded.", fmt.Errorf("page count %d exceeded max pages %d", count, maxPages))
+		return fmt.Errorf("%w: %d pages exceeds %d", ErrPageLimit, count, maxPages)
 	}
 	return nil
 }
@@ -203,16 +264,16 @@ func (limits buildDimensionLimits) validate(size image.Point, name string) error
 	longEdge := int64(max(size.X, size.Y))
 	if limits.pixels > 0 && pixels > limits.pixels {
 		slog.Warn("build: image pixels limit exceeded", "pixels", pixels, "maxPixels", limits.pixels)
-		return newBadRequestError("image_pixels_limit_exceeded", "Image pixel limit exceeded.", fmt.Errorf("%s exceeded image pixel limit", name))
+		return fmt.Errorf("%w: %s", ErrImagePixels, name)
 	}
 	if limits.longEdge > 0 && longEdge > limits.longEdge {
 		slog.Warn("build: image long edge limit exceeded", "longEdge", longEdge, "maxLongEdge", limits.longEdge)
-		return newBadRequestError("image_long_edge_limit_exceeded", "Image long edge limit exceeded.", fmt.Errorf("%s exceeded image long edge limit", name))
+		return fmt.Errorf("%w: %s", ErrImageLongEdge, name)
 	}
 	return nil
 }
 
-func validateBuildImages(ctx context.Context, images []buildImage, limits buildDimensionLimits) ([]image.Point, error) {
+func validateBuildImages(ctx context.Context, images []Image, limits buildDimensionLimits) ([]image.Point, error) {
 	maxAssetSize := config.MaxAssetBytes()
 	dimensions := make([]image.Point, len(images))
 	var group errgroup.Group
@@ -220,26 +281,26 @@ func validateBuildImages(ctx context.Context, images []buildImage, limits buildD
 	for i, input := range images {
 		group.Go(func() error {
 			if err := ctx.Err(); err != nil {
-				return newRequestTimeoutError(err)
+				return err
 			}
-			if maxAssetSize > 0 && input.size > maxAssetSize {
-				slog.Warn("build: asset size limit exceeded", "assetSize", input.size, "maxAssetSize", maxAssetSize)
-				return newBadRequestError("asset_size_limit_exceeded", "Asset size limit exceeded.", fmt.Errorf("asset %s exceeded size limit", input.name))
+			if maxAssetSize > 0 && input.Size > maxAssetSize {
+				slog.Warn("build: asset size limit exceeded", "assetSize", input.Size, "maxAssetSize", maxAssetSize)
+				return fmt.Errorf("%w: %s", ErrAssetSize, input.Name)
 			}
-			reader := io.NewSectionReader(buildReader{ctx, input.reader}, 0, input.size)
+			reader := io.NewSectionReader(buildReader{ctx, input.Reader}, 0, input.Size)
 			cfg, _, err := image.DecodeConfig(reader)
 			if ctx.Err() != nil {
-				return newRequestTimeoutError(ctx.Err())
+				return ctx.Err()
 			}
 			if err == nil && (cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > math.MaxInt32 || cfg.Height > math.MaxInt32) {
 				err = fmt.Errorf("unsupported image dimensions: %d × %d", cfg.Width, cfg.Height)
 			}
 			if err != nil {
 				slog.Warn("build: failed to decode image dimensions")
-				return newBadRequestError("invalid_image", "Failed to parse image dimensions.", err)
+				return fmt.Errorf("%w: %w", ErrImageDimensions, err)
 			}
 			size := image.Pt(cfg.Width, cfg.Height)
-			if err := limits.validate(size, input.name); err != nil {
+			if err := limits.validate(size, input.Name); err != nil {
 				return err
 			}
 			dimensions[i] = size
@@ -310,12 +371,12 @@ func automaticBuildViewport(plan []buildImagePlan) image.Point {
 	return viewport
 }
 
-func addBuildImage(doc *epub.Document, input buildImage, plan buildImagePlan, viewport image.Point, normalizeRaster bool, scratch *buildScratch) error {
+func addBuildImage(doc *epub.Document, input Image, plan buildImagePlan, viewport image.Point, normalizeRaster bool, scratch *buildScratch) error {
 	if len(plan.pages) == 1 && (!normalizeRaster || plan.pages[0].dimensions == viewport) {
-		return addBuildPage(doc, input.reader, input.size, plan.pages[0].spread, viewport, plan.cover)
+		return addBuildPage(doc, input.Reader, input.Size, plan.pages[0].spread, viewport, plan.cover)
 	}
 
-	img, format, err := image.Decode(io.NewSectionReader(input.reader, 0, input.size))
+	img, format, err := image.Decode(io.NewSectionReader(input.Reader, 0, input.Size))
 	if err != nil {
 		return err
 	}
@@ -360,7 +421,7 @@ func addBuildImage(doc *epub.Document, input buildImage, plan buildImagePlan, vi
 	if plan.cover {
 		// The normalized image is linked from the cover page. The original
 		// remains the cover-image asset used for thumbnails.
-		_, asset, err := doc.AddAsset("image/"+format, input.reader, input.size)
+		_, asset, err := doc.AddAsset("image/"+format, input.Reader, input.Size)
 		if err != nil {
 			return err
 		}
@@ -427,22 +488,14 @@ func normalizeAndValidateBuildOptions(layout string, spread string) (epub.Layout
 	case "reflowable":
 		layoutType = epub.LayoutReflowable
 	default:
-		return epub.LayoutUnknown, "", newBadRequestError(
-			"invalid_layout",
-			"Invalid layout.",
-			fmt.Errorf("unsupported layout: %q", layout),
-		)
+		return epub.LayoutUnknown, "", fmt.Errorf("%w: %q", ErrLayout, layout)
 	}
 
 	switch spreadNormalized {
 	case "right", "left", "center":
 		return layoutType, spreadNormalized, nil
 	default:
-		return epub.LayoutUnknown, "", newBadRequestError(
-			"invalid_spread",
-			"Invalid spread.",
-			fmt.Errorf("unsupported spread: %q", spread),
-		)
+		return epub.LayoutUnknown, "", fmt.Errorf("%w: %q", ErrSpread, spread)
 	}
 }
 
