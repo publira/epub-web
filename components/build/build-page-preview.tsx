@@ -3,6 +3,8 @@ import type { BuildPagePreview, Dimensions } from "#lib/build-viewport";
 import { getResizedImageDimensions } from "#lib/image";
 import type { PreviewImageDimensions } from "#lib/image";
 
+import type { BuildThumbnailURLs } from "./use-build-thumbnails";
+
 export interface BuildImagePreviewLayout {
   source: PreviewImageDimensions;
   sourceJPEG: boolean;
@@ -75,17 +77,22 @@ export const BuildPageImage = ({
   layout,
   name,
   page,
+  thumbnail,
   thumbnailWidth,
   url,
 }: {
   layout: BuildImagePreviewLayout;
   name: string;
   page: BuildPagePreview;
+  thumbnail?: BuildThumbnailURLs;
   thumbnailWidth?: number;
-  url: string;
+  url?: string;
 }) => {
   const frame = getPageFrame(layout, page);
   const { image, insetX, insetY, source, viewport } = frame;
+  const src = thumbnail
+    ? thumbnail[frame.oriented ? "oriented" : "original"]
+    : url;
   const scale = thumbnailWidth
     ? Math.min(thumbnailWidth / viewport.width, 112 / viewport.height)
     : null;
@@ -110,18 +117,20 @@ export const BuildPageImage = ({
           width: `${(frame.width / viewport.width) * 100}%`,
         }}
       >
-        <img
-          src={url}
-          alt={name}
-          draggable={false}
-          className="pointer-events-none absolute top-0 max-w-none"
-          style={{
-            height: `${(source.height / image.height) * 100}%`,
-            imageOrientation: frame.oriented ? "from-image" : "none",
-            left: `${(-page.offset / image.width) * 100}%`,
-            width: `${(source.width / image.width) * 100}%`,
-          }}
-        />
+        {src && (
+          <img
+            src={src}
+            alt={name}
+            draggable={false}
+            className="pointer-events-none absolute top-0 max-w-none"
+            style={{
+              height: `${(source.height / image.height) * 100}%`,
+              imageOrientation: frame.oriented ? "from-image" : "none",
+              left: `${(-page.offset / image.width) * 100}%`,
+              width: `${(source.width / image.width) * 100}%`,
+            }}
+          />
+        )}
       </div>
     </div>
   );
@@ -130,20 +139,25 @@ export const BuildPageImage = ({
 export const BuildImageThumbnail = ({
   layout,
   name,
-  url,
+  thumbnail,
 }: {
   layout?: BuildImagePreviewLayout;
   name: string;
-  url: string;
+  thumbnail?: BuildThumbnailURLs;
 }) => {
+  if (!thumbnail) {
+    return null;
+  }
   if (!layout) {
     return (
-      <img
-        src={url}
-        alt={name}
-        draggable={false}
-        className="h-full w-full object-contain"
-      />
+      thumbnail.oriented && (
+        <img
+          src={thumbnail.oriented}
+          alt={name}
+          draggable={false}
+          className="h-full w-full object-contain"
+        />
+      )
     );
   }
 
@@ -159,7 +173,7 @@ export const BuildImageThumbnail = ({
           name={index === 0 ? name : ""}
           page={page}
           thumbnailWidth={layout.pages.length === 1 ? 112 : 56}
-          url={url}
+          thumbnail={thumbnail}
         />
       ))}
     </div>

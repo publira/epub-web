@@ -12,7 +12,6 @@ import {
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { getSafeImageConcurrency, mapConcurrent } from "#lib/async";
 import type { BuildImageOptions } from "#lib/build";
 import { getBuildImageQuality } from "#lib/build-quality";
 import type { ImageQualityValues } from "#lib/build-quality";
@@ -27,9 +26,8 @@ import type {
   Dimensions,
 } from "#lib/build-viewport";
 import { useAppConfig } from "#lib/hooks";
-import { getPreviewImageDimensions } from "#lib/image";
 import type { PreviewImageDimensions } from "#lib/image";
-import type { UploadQueue, UploadSource } from "#lib/uploads";
+import type { UploadQueue } from "#lib/uploads";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import { FileUploadStatus, useUploadProgress } from "../editor/upload-status";
@@ -42,6 +40,7 @@ import {
   SortableImagePreviewCard,
 } from "./image-preview-cards";
 import type { ImagePreview } from "./image-preview-cards";
+import { useBuildThumbnails } from "./use-build-thumbnails";
 
 const getPreviewIssue = (
   images: (PreviewImageDimensions | null | undefined)[]
@@ -102,48 +101,11 @@ export const SortableImagePreviewList = ({
   const limits = useAppConfig();
   const quality = getBuildImageQuality(qualityValues, limits);
   const uploadProgress = useUploadProgress(uploads);
-  const dimensionCache = useRef(
-    new WeakMap<UploadSource, Promise<PreviewImageDimensions>>()
-  );
-  const [dimensions, setDimensions] = useState(
-    new Map<UploadSource, PreviewImageDimensions | null>()
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    const cache = dimensionCache.current;
-    const readDimensions = async () => {
-      const entries = await mapConcurrent(
-        imagePreviews,
-        getSafeImageConcurrency(),
-        async ({ file, url }) => {
-          if (cancelled) {
-            return [file, null] as const;
-          }
-          let measurement = cache.get(file);
-          if (!measurement) {
-            measurement = getPreviewImageDimensions(url);
-            cache.set(file, measurement);
-          }
-          try {
-            return [file, await measurement] as const;
-          } catch {
-            cache.delete(file);
-            return [file, null] as const;
-          }
-        }
-      );
-      if (!cancelled) {
-        setDimensions(new Map(entries));
-      }
-    };
-    void readDimensions();
-    return () => {
-      cancelled = true;
-    };
-  }, [imagePreviews]);
-
-  const images = imagePreviews.map(({ file }) => dimensions.get(file));
+  const thumbnails = useBuildThumbnails(imagePreviews);
+  const images = imagePreviews.map(({ file }) => {
+    const thumbnail = thumbnails.get(file);
+    return thumbnail && thumbnail.dimensions;
+  });
   const pages = getBuildPagePreviews(
     imagePreviews.map(({ options }, index) => ({
       dimensions: images[index]?.original ?? null,
@@ -247,6 +209,7 @@ export const SortableImagePreviewList = ({
                   key={preview.id}
                   preview={preview}
                   layout={layouts[preview.index]}
+                  thumbnail={thumbnails.get(preview.file)?.urls}
                   disabled={isSubmitting}
                   isCover={settings.cover && preview.index === 0}
                   canSplit={images[preview.index]?.original.width !== 1}
@@ -272,6 +235,7 @@ export const SortableImagePreviewList = ({
             <ImagePreviewCard
               preview={activePreview}
               layout={layouts[activePreview.index]}
+              thumbnail={thumbnails.get(activePreview.file)?.urls}
             />
           )}
         </DragOverlay>

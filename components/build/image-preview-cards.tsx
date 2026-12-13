@@ -12,6 +12,7 @@ import type { UploadSource } from "#lib/uploads";
 import { SelectInput } from "../ui/select-input";
 import { BuildImageThumbnail, getPageRasterSize } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
+import type { BuildThumbnailURLs } from "./use-build-thumbnails";
 
 export interface ImagePreview {
   file: UploadSource;
@@ -26,6 +27,7 @@ export interface ImagePreview {
 interface SortableImagePreviewCardProps {
   preview: ImagePreview;
   layout?: BuildImagePreviewLayout;
+  thumbnail?: BuildThumbnailURLs;
   disabled?: boolean;
   isCover: boolean;
   canSplit: boolean;
@@ -38,9 +40,11 @@ interface SortableImagePreviewCardProps {
 export const ImagePreviewCard = ({
   preview,
   layout,
+  thumbnail,
 }: {
   preview: ImagePreview;
   layout?: BuildImagePreviewLayout;
+  thumbnail?: BuildThumbnailURLs;
 }) => {
   const format = useFormatter();
 
@@ -50,7 +54,7 @@ export const ImagePreviewCard = ({
         <BuildImageThumbnail
           layout={layout}
           name={preview.name}
-          url={preview.url}
+          thumbnail={thumbnail}
         />
       </div>
       <p
@@ -69,6 +73,7 @@ export const ImagePreviewCard = ({
 export const SortableImagePreviewCard = ({
   preview,
   layout,
+  thumbnail,
   disabled,
   isCover,
   canSplit,
@@ -108,7 +113,7 @@ export const SortableImagePreviewCard = ({
         <BuildImageThumbnail
           layout={layout}
           name={preview.name}
-          url={preview.url}
+          thumbnail={thumbnail}
         />
         {disabled && (
           <div

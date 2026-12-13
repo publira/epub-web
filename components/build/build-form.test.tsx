@@ -13,10 +13,10 @@ import type { Locale } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
+import { getBuildThumbnail } from "#lib/build-thumbnail";
 import type { AppConfig } from "#lib/config";
 import { AppConfigContext } from "#lib/hooks";
 import { localeCookieName } from "#lib/i18n";
-import { getPreviewImageDimensions } from "#lib/image";
 
 import { createDrafts, EditorStateProvider } from "../editor/editor-state";
 import type { Drafts } from "../editor/editor-state";
@@ -30,10 +30,10 @@ vi.mock(import("next/navigation"), async (importOriginal) => ({
     >,
 }));
 
-vi.mock(import("#lib/image"), async (importOriginal) => ({
+vi.mock(import("#lib/build-thumbnail"), async (importOriginal) => ({
   ...(await importOriginal()),
-  getPreviewImageDimensions: vi
-    .fn<typeof getPreviewImageDimensions>()
+  getBuildThumbnail: vi
+    .fn<typeof getBuildThumbnail>()
     .mockRejectedValue(new Error("Image decoding unavailable in jsdom")),
 }));
 
@@ -459,13 +459,17 @@ describe("build form EPUB language", () => {
       (file) => `blob:${(file as File).name}` as `blob:${string}`
     );
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
-    vi.mocked(getPreviewImageDimensions).mockImplementation((url) => {
+    vi.mocked(getBuildThumbnail).mockImplementation((_file, url) => {
       const size = {
         height: 80,
         width: url.endsWith("01-cover.png") ? 100 : 60,
       };
       const oriented = { height: size.width, width: size.height };
-      return Promise.resolve({ oriented, original: size });
+      return Promise.resolve({
+        dimensions: { oriented, original: size },
+        oriented: null,
+        original: null,
+      });
     });
     await renderBuildForm("en");
     fireEvent.change(

@@ -24,13 +24,9 @@ export interface PreviewImageDimensions {
   oriented: Dimensions;
 }
 
-export const getPreviewImageDimensions = async (
-  url: string
-): Promise<PreviewImageDimensions> => {
-  const image = new Image();
-  image.src = url;
-  await image.decode();
-
+export const getPreviewImageDimensions = (
+  image: HTMLImageElement
+): PreviewImageDimensions => {
   const oriented = { height: image.naturalHeight, width: image.naturalWidth };
   // Natural dimensions account for EXIF rotation. Measure the same image with
   // CSS orientation disabled to match the server's raster dimensions.
