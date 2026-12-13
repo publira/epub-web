@@ -61,16 +61,30 @@
       "ltr": "左綴じ (LTR)",
       "rtl": "右綴じ (RTL)"
     },
-    "dragHint": "画像をドラッグして順番を変更できます。",
+    "dragHint": "ページをドラッグして順序を変更できます。",
     "dropImages": "画像ファイルをドロップしてください。",
     "dropOverlay": "ここに画像ファイルをドロップ",
     "error": {
       "selectImages": "画像ファイルを選択してください。"
     },
+    "pageEdits": {
+      "blank": "空白ページ",
+      "insertBlank": "後ろに空白を挿入",
+      "insertAfter": "{name} の後ろに空白ページを挿入",
+      "removeBlank": "空白ページを削除",
+      "rotation": "回転",
+      "rotationFor": "{name} の回転",
+      "angle": "{angle, number}°",
+      "background": "背景",
+      "backgroundFor": "{name} の背景色",
+      "setBackground": "白に設定",
+      "resetBackground": "リセット",
+      "previewDetails": "{width, number} × {height, number} px ・ {side}"
+    },
     "imageOptions": {
       "auto": "本全体の設定に従う",
       "autoPlacement": "自動",
-      "invalid": "画像の分割と配置の設定を確認してください。",
+      "invalid": "画像と空白ページの編集設定を確認してください。",
       "invalidPolicy": "横長画像の処理方法を選択してください。",
       "keep": "分割しない",
       "placementFor": "{name}のページ配置",

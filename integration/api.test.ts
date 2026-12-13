@@ -407,11 +407,26 @@ describe("the API", () => {
           `page-${index}.png`
         );
       }
+      const blank = {
+        before_image: 2,
+        placement: "left" as const,
+        background: "#334455",
+      };
+      build.set("blank_pages", JSON.stringify([blank]));
+      options[1].rotation = 90;
+      build.set("image_options", JSON.stringify(options));
       const preview = getBuildPagePreviews(
-        dimensions.map((size, index) => ({
-          dimensions: size,
-          options: options[index],
-        })),
+        dimensions
+          .map((size, index) => ({
+            blank: false,
+            dimensions: size as (typeof dimensions)[number] | null,
+            options: options[index],
+          }))
+          .toSpliced(blank.before_image, 0, {
+            blank: true,
+            dimensions: null,
+            options: blank,
+          }),
         { cover: true, direction, spread: "right", splitPolicy: "keep" }
       );
       if (!preview.every((image) => image !== null)) {
@@ -455,7 +470,10 @@ describe("the API", () => {
         return [header.getUint32(16), header.getUint32(20)];
       });
       expect(imageSizes).toStrictEqual(
-        pages.map(({ width, height }) => [width, height])
+        pages.map((page) => {
+          const { width, height } = page.blank && viewport ? viewport : page;
+          return [width, height];
+        })
       );
     }
   );
@@ -468,6 +486,20 @@ describe("the API", () => {
     ["image_options", "[]", "invalid_image_options"],
     ["image_options", '[{"placement":"middle"}]', "invalid_image_options"],
     ["image_options", '[{"split":"sometimes"}]', "invalid_image_options"],
+    ["image_options", '[{"rotation":45}]', "invalid_image_options"],
+    ["image_options", '[{"background":"red"}]', "invalid_image_options"],
+    ["blank_pages", '[{"before_image":2}]', "invalid_image_options"],
+    [
+      "blank_pages",
+      '[{"before_image":1},{"before_image":0}]',
+      "invalid_image_options",
+    ],
+    ["blank_pages", "[{}]", "invalid_image_options"],
+    [
+      "blank_pages",
+      '[{"before_image":0,"rotation":90}]',
+      "invalid_image_options",
+    ],
   ])("rejects invalid %s values", async (field, value, code) => {
     const build = buildForm(1);
     build.set(field, value);
@@ -667,6 +699,25 @@ describe("the API limits", () => {
     await expect(readJSONError(forced)).resolves.toStrictEqual(
       jsonError(400, "page_limit_exceeded")
     );
+  });
+
+  it("counts blanks against the page limit before and after splitting", async () => {
+    const blank = '[{"before_image":1}]';
+    const alongsideTwoImages = buildForm(2);
+    alongsideTwoImages.set("blank_pages", blank);
+    const alongsideSplitSpread = buildForm(1);
+    alongsideSplitSpread.set("image_options", '[{"split":"split"}]');
+    alongsideSplitSpread.set("blank_pages", blank);
+    await expect(
+      Promise.all(
+        [alongsideTwoImages, alongsideSplitSpread].map(async (build) =>
+          readJSONError(await post(server, "/api/build", build))
+        )
+      )
+    ).resolves.toStrictEqual([
+      jsonError(400, "page_limit_exceeded"),
+      jsonError(400, "page_limit_exceeded"),
+    ]);
   });
 
   it("rejects more pages than EPUB_WEB_MAX_PAGES", async () => {

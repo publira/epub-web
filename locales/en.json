@@ -61,16 +61,30 @@
       "ltr": "Left binding (LTR)",
       "rtl": "Right binding (RTL)"
     },
-    "dragHint": "Drag the images to change their order.",
+    "dragHint": "Drag pages to reorder them.",
     "dropImages": "Drop image files here.",
     "dropOverlay": "Drop image files here",
     "error": {
       "selectImages": "Please select image files."
     },
+    "pageEdits": {
+      "blank": "Blank page",
+      "insertBlank": "Insert blank after",
+      "insertAfter": "Insert blank page after {name}",
+      "removeBlank": "Remove blank page",
+      "rotation": "Rotation",
+      "rotationFor": "Rotation for {name}",
+      "angle": "{angle, number}°",
+      "background": "Background",
+      "backgroundFor": "Background color for {name}",
+      "setBackground": "Use white",
+      "resetBackground": "Reset",
+      "previewDetails": "{width, number} × {height, number} px · {side}"
+    },
     "imageOptions": {
       "auto": "Use book setting",
       "autoPlacement": "Automatic",
-      "invalid": "Check the split and placement settings for the images.",
+      "invalid": "Check the editing settings for the images and blank pages.",
       "invalidPolicy": "Choose a valid landscape image setting.",
       "keep": "Keep intact",
       "placementFor": "Page placement for {name}",

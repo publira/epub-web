@@ -1,6 +1,7 @@
 import type {
   BuildImageOptions,
   BuildPlacement,
+  BuildRotation,
   BuildSplitPolicy,
 } from "./build";
 
@@ -38,7 +39,8 @@ export const parseViewportDimensions = (
 };
 
 export interface BuildPagePreview extends Dimensions {
-  /** First x coordinate in the submitted source image. */
+  blank?: true;
+  /** First x coordinate in the rotated source raster. */
   offset: number;
   placement: BuildPlacement;
 }
@@ -61,18 +63,42 @@ const getAutomaticPlacement = (
   return (index % 2 === 1) === (spread === "left") ? "left" : "right";
 };
 
+export const getRotatedDimensions = (
+  dimensions: Dimensions,
+  rotation: BuildRotation | undefined
+): Dimensions =>
+  rotation === 90 || rotation === 270
+    ? { width: dimensions.height, height: dimensions.width }
+    : dimensions;
+
 export const getBuildPagePreviews = (
-  images: { dimensions: Dimensions | null; options: BuildImageOptions }[],
+  images: {
+    blank?: boolean;
+    dimensions: Dimensions | null;
+    options: BuildImageOptions;
+  }[],
   { cover, coverIndex = 0, direction, spread, splitPolicy }: BuildPageSettings
 ): (BuildPagePreview[] | null)[] => {
   let bodyCount = 0;
-  return images.map(({ dimensions, options }, index) => {
-    const isCover = cover && index === coverIndex;
+  return images.map(({ blank, dimensions, options }, index) => {
+    const isCover = cover && index === coverIndex && !blank;
+    const placement =
+      options.placement && options.placement !== "auto"
+        ? options.placement
+        : getAutomaticPlacement(bodyCount, spread);
+    if (blank) {
+      bodyCount += 1;
+      // The blank takes its dimensions from the book after image sizes are known.
+      return [{ blank: true, width: 0, height: 0, offset: 0, placement }];
+    }
     if (!dimensions) {
       bodyCount += isCover ? 0 : 1;
       return null;
     }
-    const { height, width } = dimensions;
+    const { height, width } = getRotatedDimensions(
+      dimensions,
+      options.rotation
+    );
     if (isCover) {
       return [{ height, offset: 0, placement: "center", width }];
     }
@@ -100,10 +126,6 @@ export const getBuildPagePreviews = (
       bodyCount += 2;
       return direction === "ltr" ? [left, right] : [right, left];
     }
-    const placement =
-      options.placement && options.placement !== "auto"
-        ? options.placement
-        : getAutomaticPlacement(bodyCount, spread);
     bodyCount += 1;
     return [{ height, offset: 0, placement, width }];
   });
@@ -116,7 +138,8 @@ export const getAutomaticViewport = (
 ): Dimensions | null => {
   const body = images
     .filter((_, index) => !cover || index !== coverIndex)
-    .flat();
+    .flat()
+    .filter((page) => !page.blank);
   const key = ({ width, height }: Dimensions) => `${width}:${height}`;
   const counts = new Map<string, number>();
   for (const page of body) {
@@ -125,7 +148,8 @@ export const getAutomaticViewport = (
   }
 
   let best = 0;
-  let viewport: Dimensions | null = images[0]?.[0] ?? null;
+  let viewport: Dimensions | null =
+    images.flat().find((page) => !page.blank) ?? null;
   for (const page of body) {
     const count = counts.get(key(page)) ?? 0;
     if (count > best) {

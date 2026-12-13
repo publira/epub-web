@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/publication"
 )
 
 func TestNormalizeBuildRaster(t *testing.T) {
@@ -21,7 +22,7 @@ func TestNormalizeBuildRaster(t *testing.T) {
 	source := image.NewNRGBA(image.Rect(5, 0, 7, 1))
 	source.SetNRGBA(5, 0, color.NRGBA{R: 255, A: 128})
 	source.SetNRGBA(6, 0, color.NRGBA{B: 255})
-	got := renderBuildRaster(source, image.Pt(2, 3), true, true)
+	got := renderBuildRaster(source, image.Pt(2, 3), true, color.White)
 	for _, tc := range []struct {
 		point image.Point
 		want  color.RGBA
@@ -43,7 +44,7 @@ func TestNormalizeBuildRaster(t *testing.T) {
 	}
 	highDepth := image.NewGray16(image.Rect(0, 0, 1, 1))
 	highDepth.SetGray16(0, 0, color.Gray16{Y: 12345})
-	got = renderBuildRaster(highDepth, image.Pt(3, 1), true, true)
+	got = renderBuildRaster(highDepth, image.Pt(3, 1), true, color.White)
 	if r, _, _, _ := got.At(1, 0).RGBA(); r != 12345 {
 		t.Errorf("16-bit sample = %d, want 12345", r)
 	}
@@ -265,4 +266,161 @@ func TestBuildRasterLimits(t *testing.T) {
 			t.Fatalf("expected ErrPageLimit, got %v", err)
 		}
 	})
+}
+
+func TestEditedBuildPages(t *testing.T) {
+	red := color.RGBA{R: 255, A: 255}
+	blue := color.RGBA{B: 255, A: 255}
+	green := color.RGBA{G: 255, A: 255}
+	portrait := image.NewRGBA(image.Rect(0, 0, 3, 5))
+	draw.Draw(portrait, image.Rect(0, 0, 3, 3), image.NewUniform(red), image.Point{}, draw.Src)
+	draw.Draw(portrait, image.Rect(0, 3, 3, 5), image.NewUniform(blue), image.Point{}, draw.Src)
+	var spread bytes.Buffer
+	if err := encodeBuildImage(&spread, portrait, "png", 0); err != nil {
+		t.Fatal(err)
+	}
+	inputs := []Image{
+		testImage("cover.png", testPNGWithSize(t, 8, 6)),
+		testImage("portrait.png", spread.Bytes()),
+		testImage("transparent.png", testPNGWithSize(t, 2, 3)),
+	}
+	for _, tc := range []struct {
+		name, direction, mode string
+		normalize             bool
+		first, second         color.RGBA
+	}{
+		{"LTR viewport", "ltr", "auto", false, blue, red},
+		{"RTL raster", "rtl", "manual", true, red, blue},
+		{"RTL original", "rtl", "original", false, red, blue},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := Options{
+				Cover: true, Direction: tc.direction, Spread: "left",
+				Chapters:     []publication.Chapter{{Title: "Spread", ImageIndex: new(1)}},
+				ViewportMode: tc.mode, ViewportWidth: "4", ViewportHeight: "6", NormalizeRaster: tc.normalize,
+				BlankPages: []BlankPageOptions{
+					{BeforeImage: new(0), Background: "#00ff00"},
+					{BeforeImage: new(2)},
+				},
+				ImageOptions: []ImageOptions{
+					{Rotation: 90, Split: "split"},
+					{Rotation: 90},
+					{Background: "#00ff00"},
+				},
+			}
+			book, err := Prepare(t.Context(), opts, inputs, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer book.Close()
+			var encoded bytes.Buffer
+			if err := book.WriteEPUB(&encoded); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := epub.Decode(bytes.NewReader(encoded.Bytes()), int64(encoded.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			pages, err := doc.ExtractReferencedImagesFromSpine()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pages) != 6 {
+				t.Fatalf("got %d pages, want 6", len(pages))
+			}
+			if len(doc.TOC) != 1 || doc.TOC[0].Page != pages[2].Page {
+				t.Fatalf("chapter should open the first rotated half after the leading blank: %+v", doc.TOC)
+			}
+			if cover := pages[1]; cover.Page.Type != epub.PageTypeCover || cover.Asset.ID != doc.Metadata.CoverAssetID {
+				t.Fatalf("edited cover did not retain its selected position and asset: %v", cover.Page)
+			}
+			if got := pages[5].Page.Spread; got != "right" {
+				t.Errorf("page after second blank = %q, want right", got)
+			}
+			common := image.Pt(2, 3)
+			if tc.normalize {
+				common = image.Pt(4, 6)
+			}
+			pixels := map[int]color.RGBA64{
+				0: color.RGBA64Model.Convert(green).(color.RGBA64),
+				2: color.RGBA64Model.Convert(tc.first).(color.RGBA64),
+				3: color.RGBA64Model.Convert(tc.second).(color.RGBA64),
+				4: color.RGBA64Model.Convert(color.White).(color.RGBA64),
+			}
+			for i, ref := range pages {
+				if tc.mode != "original" && image.Pt(ref.Page.Width, ref.Page.Height) != common {
+					t.Errorf("page %d viewport = %dx%d, want %v", i, ref.Page.Width, ref.Page.Height, common)
+				}
+				file, err := ref.Asset.Open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				img, _, err := image.Decode(file)
+				_ = file.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				size := img.Bounds().Size()
+				if (i == 0 || i == 4 || i == 5 || tc.normalize) && size != common {
+					t.Errorf("page %d raster = %v, want %v", i, size, common)
+				}
+				if tc.mode == "original" && i == 1 && size != image.Pt(6, 8) {
+					t.Errorf("rotated cover raster = %v, want (6,8)", size)
+				}
+				if want, ok := pixels[i]; ok {
+					x, y := size.X/2, size.Y/2
+					if got := color.RGBA64Model.Convert(img.At(x, y)); got != want {
+						t.Errorf("page %d center pixel = %v, want %v", i, got, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestBuildPaddingColorAcrossModes(t *testing.T) {
+	transparent := image.NewNRGBA(image.Rect(0, 0, 4, 2))
+	transparent.SetNRGBA(1, 1, color.NRGBA{R: 255, A: 255})
+	var source bytes.Buffer
+	if err := encodeBuildImage(&source, transparent, "png", 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, normalize := range []bool{false, true} {
+		t.Run(fmt.Sprintf("normalize=%t", normalize), func(t *testing.T) {
+			opts := Options{
+				ViewportMode: "manual", ViewportWidth: "4", ViewportHeight: "6",
+				NormalizeRaster: normalize,
+				ImageOptions:    []ImageOptions{{Split: "keep", Background: "#112233"}},
+			}
+			book, err := Prepare(t.Context(), opts, []Image{testImage("page.png", source.Bytes())}, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer book.Close()
+			pages, err := book.doc.ExtractReferencedImagesFromSpine()
+			if err != nil {
+				t.Fatal(err)
+			}
+			reader, err := pages[0].Asset.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = reader.Close() }()
+			img, _, err := image.Decode(reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if size := img.Bounds().Size(); size != image.Pt(4, 6) {
+				t.Errorf("raster = %v, want (4,6)", size)
+			}
+			for _, pt := range []image.Point{{X: 0, Y: 0}, {X: 0, Y: 3}} {
+				if got := color.RGBAModel.Convert(img.At(pt.X, pt.Y)); got != (color.RGBA{R: 17, G: 34, B: 51, A: 255}) {
+					t.Errorf("padding or compositing at %v = %v", pt, got)
+				}
+			}
+			if got := color.RGBAModel.Convert(img.At(1, 3)); got != (color.RGBA{R: 255, A: 255}) {
+				t.Errorf("opaque ink = %v, want red", got)
+			}
+		})
+	}
 }

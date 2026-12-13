@@ -148,30 +148,40 @@ func parseBuildChapters(raw []byte, req *BuildRequest, count int) error {
 	return publication.ValidateChapters(req.Chapters, count)
 }
 
-func parseMultipartImageOptions(r *http.Request, req *BuildRequest, count int) error {
-	fields := r.MultipartForm.Value["image_options"]
-	switch len(fields) {
-	case 0:
-		return parseBuildImageOptions(nil, req, count)
-	case 1:
-		return parseBuildImageOptions([]byte(fields[0]), req, count)
-	default:
-		return build.ErrImageOptions
+func parseMultipartPageOptions(r *http.Request, req *BuildRequest, count int) error {
+	for _, field := range []struct {
+		name string
+		dest any
+	}{
+		{"image_options", &req.ImageOptions},
+		{"blank_pages", &req.BlankPages},
+	} {
+		fields := r.MultipartForm.Value[field.name]
+		if len(fields) > 1 {
+			return build.ErrImageOptions
+		}
+		if len(fields) == 1 {
+			if err := decodeBuildPageOptions([]byte(fields[0]), field.dest); err != nil {
+				return err
+			}
+		}
 	}
+	return build.Options(*req).ValidatePageOptions(count)
 }
 
-func parseBuildImageOptions(raw []byte, req *BuildRequest, count int) error {
-	if raw != nil {
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&req.ImageOptions); err != nil {
-			return build.ErrImageOptions
-		}
-		if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
-			return build.ErrImageOptions
-		}
+func decodeBuildPageOptions(raw []byte, dest any) error {
+	if raw == nil {
+		return nil
 	}
-	return build.ValidateImageOptions(req.SplitPolicy, req.ImageOptions, count)
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dest); err != nil {
+		return build.ErrImageOptions
+	}
+	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return build.ErrImageOptions
+	}
+	return nil
 }
 
 func normalizeBuildRequest(req BuildRequest) BuildRequest {
@@ -335,7 +345,7 @@ func buildRequestError(err error) error {
 	case errors.Is(err, build.ErrSplitPolicy):
 		return newBadRequestError("invalid_split_policy", "Invalid split policy.", err)
 	case errors.Is(err, build.ErrImageOptions):
-		return newBadRequestError("invalid_image_options", "Invalid split or placement options for the submitted images.", err)
+		return newBadRequestError("invalid_image_options", "Invalid page options for the submitted images or blank pages.", err)
 	case errors.Is(err, build.ErrViewportMode):
 		return newBadRequestError("invalid_viewport_mode", "Invalid viewport mode.", err)
 	case errors.Is(err, build.ErrViewportDimensions):

@@ -9,7 +9,7 @@ import type { BuildImport } from "#components/build/build-draft";
 import { getEmptyBuildValues } from "#components/build/build-draft";
 import { UploadPicker } from "#components/editor/upload-picker";
 import { DiscardUploads, UploadStatus } from "#components/editor/upload-status";
-import { createBuildAsset } from "#lib/build";
+import { createBuildAsset, isBuildAsset } from "#lib/build";
 import { importChapterMarkers } from "#lib/build-chapters";
 import { formatSizeLabel } from "#lib/format";
 import { useAppConfigPromise, useAppIntl, useDrop } from "#lib/hooks";
@@ -455,11 +455,13 @@ export const ExtractForm = () => {
       return;
     }
     const imported = selectedImages.map((image) => {
-      const existing = buildValues.buildAssets.find(
-        ({ importKey, file }) =>
-          importKey === image.key ||
-          ("source" in image && file === image.source)
-      );
+      const existing = buildValues.buildAssets
+        .filter(isBuildAsset)
+        .find(
+          ({ importKey, file }) =>
+            importKey === image.key ||
+            ("source" in image && file === image.source)
+        );
       if (existing) {
         return existing;
       }
@@ -588,7 +590,10 @@ export const ExtractForm = () => {
             setBuildValues((previous) => ({
               ...previous,
               buildAssets: previous.buildAssets.filter(
-                ({ file }) => !("project" in file) || file.input
+                (entry) =>
+                  !isBuildAsset(entry) ||
+                  !("project" in entry.file) ||
+                  entry.file.input
               ),
             }));
             setBuildImport((previous) => (previous?.project ? null : previous));

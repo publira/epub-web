@@ -1,6 +1,10 @@
 import * as z from "zod";
 
-import type { BuildImageOptions, BuildSplitPolicy } from "./build";
+import type {
+  BuildImageOptions,
+  BuildSplitPolicy,
+  getBuildBlankPages,
+} from "./build";
 import { chapterEntriesSchema } from "./build-chapters";
 import type { ChapterEntry } from "./build-chapters";
 import type { BuildImageQuality } from "./build-quality";
@@ -123,6 +127,7 @@ interface BuildMutationParams {
   files: UploadSource[];
   splitPolicy?: BuildSplitPolicy;
   imageOptions?: BuildImageOptions[];
+  blankPages?: ReturnType<typeof getBuildBlankPages>;
   viewport?: BuildViewport;
   quality?: BuildImageQuality;
   uploads?: UploadRefs;
@@ -321,6 +326,9 @@ const buildFormData = (params: BuildMutationParams) => {
   if (params.imageOptions) {
     data.set("image_options", JSON.stringify(params.imageOptions));
   }
+  if (params.blankPages?.length) {
+    data.set("blank_pages", JSON.stringify(params.blankPages));
+  }
   for (const author of params.authors) {
     data.append("authors", author);
   }
@@ -346,6 +354,7 @@ export const buildMutationFn = async (
     quality,
     splitPolicy,
     imageOptions,
+    blankPages,
     files,
     ...metadata
   } = params;
@@ -359,10 +368,12 @@ export const buildMutationFn = async (
           ...uploads,
           split_policy: splitPolicy,
           image_options: imageOptions,
+          blank_pages: blankPages,
         }
       : buildFormData({
           ...metadata,
           files,
+          blankPages,
           imageOptions,
           quality,
           splitPolicy,

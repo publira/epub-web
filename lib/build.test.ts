@@ -4,6 +4,8 @@ import { loadMessages } from "#locales";
 
 import {
   createBuildAsset,
+  createBuildBlank,
+  getBuildBlankPages,
   compareFilesByLastModified,
   compareFilesByName,
   validateSelectedBuildFiles,
@@ -90,4 +92,23 @@ describe("build helpers", () => {
       })
     ).toBeNull();
   }, 1000);
+});
+
+describe("blank page order", () => {
+  it("keeps stable identities while calculating blank positions from the reordered draft", () => {
+    const first = createBuildAsset(new File(["one"], "one.png"));
+    const second = createBuildAsset(new File(["two"], "two.png"));
+    const blank = { ...createBuildBlank(), options: { background: "#2299ee" } };
+    const trailing = createBuildBlank();
+
+    expect(getBuildBlankPages([first, blank, second, trailing])).toStrictEqual([
+      { before_image: 1, background: "#2299ee" },
+      { before_image: 2 },
+    ]);
+    expect(getBuildBlankPages([blank, trailing, second, first])).toStrictEqual([
+      { before_image: 0, background: "#2299ee" },
+      { before_image: 0 },
+    ]);
+    expect(blank.id).not.toBe(trailing.id);
+  });
 });

@@ -456,6 +456,78 @@ describe("build form EPUB language", () => {
     }).toStrictEqual({ invalid: "false", disabled: true });
   });
 
+  it("keeps page edits through a locale switch and submits only original image files", async () => {
+    const switchLocale = await renderBuildForm("en");
+    const first = new File(["first"], "first.png", { type: "image/png" });
+    const second = new File(["second"], "second.png", { type: "image/png" });
+    await act(() =>
+      fireEvent.change(getImagePicker(), { target: { files: [first, second] } })
+    );
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Rotation for first.png" }),
+      {
+        target: { value: "270" },
+      }
+    );
+    await act(() =>
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Insert blank page after first.png",
+        })
+      )
+    );
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Page placement for Blank page" }),
+      {
+        target: { value: "left" },
+      }
+    );
+    fireEvent.input(screen.getByLabelText("Background color for Blank page"), {
+      target: { value: "#336699" },
+    });
+
+    await switchLocale("ja");
+    expect(screen.getByText("空白ページ")).toBeTruthy();
+    await switchLocale("en");
+    expect(
+      (
+        screen.getByRole("combobox", {
+          name: "Rotation for first.png",
+        }) as HTMLSelectElement
+      ).value
+    ).toBe("270");
+
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json(
+          { code: "build_failed", message: "Test" },
+          { status: 400 }
+        )
+      );
+    vi.stubGlobal("fetch", fetcher);
+    await act(() =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Generate and download EPUB" })
+      )
+    );
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    const body = fetcher.mock.calls[0]?.[1]?.body as FormData;
+    expect({
+      files: body.getAll("images"),
+      options: JSON.parse(String(body.get("image_options"))),
+    }).toStrictEqual({
+      files: [first, second],
+      options: [{ rotation: 270 }, {}],
+    });
+    expect(JSON.parse(String(body.get("blank_pages")))).toStrictEqual([
+      { before_image: 1, placement: "left", background: "#336699" },
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove blank page" }));
+    expect(screen.queryByText("Blank page")).toBeNull();
+  });
+
   it("keeps draft metadata until the import is applied and allows explicit identifier reuse", async () => {
     const drafts = createDrafts();
     const limits = Promise.resolve(config);

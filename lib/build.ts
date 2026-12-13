@@ -18,9 +18,18 @@ export type BuildSplitPolicy = "auto" | "keep";
 export type BuildImageSplit = BuildSplitPolicy | "split";
 export type BuildPlacement = "center" | "left" | "right";
 
-export interface BuildImageOptions {
-  split?: BuildImageSplit;
+export const buildRotations = [0, 90, 180, 270] as const;
+export type BuildRotation = (typeof buildRotations)[number];
+export const buildBackgroundPattern = /^#[0-9a-f]{6}$/iu;
+
+export interface BuildPageOptions {
+  background?: string;
   placement?: BuildPlacement | "auto";
+}
+
+export interface BuildImageOptions extends BuildPageOptions {
+  rotation?: BuildRotation;
+  split?: BuildImageSplit;
 }
 
 export interface BuildAsset {
@@ -30,15 +39,40 @@ export interface BuildAsset {
   options: BuildImageOptions;
 }
 
-export const createBuildAsset = (file: UploadSource): BuildAsset => ({
-  file,
+export interface BuildBlank {
+  id: string;
+  options: BuildPageOptions;
+}
+
+export type BuildEntry = BuildAsset | BuildBlank;
+
+export const isBuildAsset = (entry: BuildEntry): entry is BuildAsset =>
+  "file" in entry;
+
+export const createBuildBlank = (): BuildBlank => ({
   id: crypto.getRandomValues(new Uint32Array(4)).join("-"),
   options: {},
+});
+
+export const createBuildAsset = (file: UploadSource): BuildAsset => ({
+  file,
+  ...createBuildBlank(),
 });
 
 export const isBuildImageFile = (file: File): boolean =>
   file.type.startsWith("image/") ||
   /\.(?<ext>png|jpe?g|gif|webp|avif|bmp|svg)$/iu.test(file.name);
+
+export const getBuildBlankPages = (entries: BuildEntry[]) => {
+  let beforeImage = 0;
+  return entries.flatMap((entry) => {
+    if (isBuildAsset(entry)) {
+      beforeImage += 1;
+      return [];
+    }
+    return [{ ...entry.options, before_image: beforeImage }];
+  });
+};
 
 export const validateSelectedBuildFiles = (
   files: UploadSource[],
