@@ -5,7 +5,7 @@ A web application that builds EPUB files from images and extracts the images fro
 ## Features
 
 - **Build**: Generates a fixed-layout EPUB from multiple image files. Preview a uniform page size chosen automatically or set it yourself. You can also keep each page's original size.
-- **Extract**: Extracts the images from an existing EPUB file and downloads them as a ZIP file.
+- **Extract**: Inspects an existing EPUB for reader compatibility and extracts its images as a ZIP file.
 
 The interface is available in English and Japanese. On the first visit it follows the browser's language setting (`Accept-Language`). A language chosen from the on-screen language menu or with `/?lang=ja` or `/?lang=en` is reflected in the URL's `lang` parameter and saved in the `epub-web-locale` cookie for a year, so the server renders later visits in it.
 
@@ -91,7 +91,7 @@ A session and its projects expire after `EPUB_WEB_S3_RETENTION` or 24 hours, whi
 
 Discarding a project revokes app access before attempting cleanup. Successful cleanup deletes published outputs and replaces input keys and possibly in-flight outputs with empty objects. That prevents outstanding create-only writes from restoring user data. Issued GET links lose access to the file contents once cleanup succeeds. A download already in progress may finish. Write attempts may leave incomplete multipart parts, and empty objects, quota records and failed deletions remain eligible for lifecycle cleanup. Keep object expiration at or after the longest session so the empty objects outlive issued PUT URLs. Users can retry a failed cleanup while their session is valid. During rolling upgrades, drain older app instances before enabling discard on the new version so earlier conversions cannot publish untracked outputs after cleanup.
 
-Direct uploads apply the configured request size limit to the total size of the selected inputs, along with the asset and page limits. They also enforce 256 MiB and 256 files per project, 1 GiB and 512 total file reservations across 24 projects per session, and at most eight PUT grants per file. Generated EPUBs have a separate limit of 512 MiB per file and 1 GiB per session. The bucket admits up to 120 new sessions per hour and tracks up to 240 management or conversion requests per minute and 2,400 per session. Discard requests have a separate allowance of 60 per minute and 2,400 per session. Reservations remain charged after deletion. Apply per-client rate limits to `/api/v1/uploads` and its subpaths and to the conversion endpoints at the public ingress to shed traffic before it reaches the app or bucket.
+Direct uploads apply the configured request size limit to the total size of the selected inputs, along with the asset and page limits. They also enforce 256 MiB and 256 files per project, 1 GiB and 512 total file reservations across 24 projects per session, and at most eight PUT grants per file. Generated EPUBs have a separate limit of 512 MiB per file and 1 GiB per session. The bucket admits up to 120 new sessions per hour and tracks up to 240 management or conversion requests per minute and 2,400 per session. Discard requests have a separate allowance of 60 per minute and 2,400 per session. Reservations remain charged after deletion. Apply per-client rate limits to `/api/v1/uploads` and its subpaths and to the conversion and inspection endpoints at the public ingress to shed traffic before it reaches the app or bucket.
 
 ### Browser CORS
 
@@ -175,6 +175,12 @@ Build offers the extracted publication details and compatible page settings afte
 
 Image-based rebuilding discards original text, stylesheets, annotations, navigation, and other unsupported structure. Extraction omits unsupported metadata and values that exceed its limits. The `metadata.omitted` flag signals omitted oversized values.
 
+#### `POST /api/v1/inspect` (inspect an EPUB)
+
+Choose **Inspect EPUB** in Extract to see the package version, metadata, reading direction, cover, spine and image counts, image formats and dimensions, and fixed-layout viewport sizes before extracting images. The report uses the EPUB library's structure checks, selected Kindle profile checks, and reader compatibility heuristics. It analyzes local archive contents and image headers. It skips external resources and does not run EPUBCheck.
+
+Send a multipart `epub` file or JSON `{project, assets: [id]}` referring to exactly one confirmed EPUB in the current Extract session. The same reference can be used for extraction after inspection. Requests that reach inspection return a private, non-cacheable JSON report, including for unreadable EPUBs. Findings contain a stable `code`, a `severity` of `error`, `warning`, or `info`, and an optional location or spine entry number. The report limits each list to 128 details and indicates when checks cannot be completed or details have been omitted.
+
 ### Direct uploads
 
 Upload management and conversion requests use same-origin JSON POSTs authenticated by the anonymous session cookie. Use a fresh UUID for each project and file.
@@ -183,13 +189,13 @@ Upload management and conversion requests use same-origin JSON POSTs authenticat
 - `POST /api/v1/uploads/confirm` accepts `{project, assets: [id]}` and returns the subset verified in storage.
 - `POST /api/v1/uploads/renew` accepts the same references and returns a fresh grant for each pending file. A confirmed file's entry omits the URL.
 - `POST /api/v1/uploads/discard` revokes those references and attempts cleanup. An empty `assets` list discards the project and its outputs. A `204` confirms cleanup. On a temporary error, retry the same request.
-- Send `{project, assets: [id]}` to `/api/build` or `/api/extract` once the inputs are confirmed. For builds, list assets in page order and include EPUB metadata such as `title`, `authors`, `direction`, `layout`, `spread`, `language`, `cover`, the viewport fields, and the image quality fields in the same JSON body. Supply manual viewport dimensions as decimal strings. Extraction takes exactly one asset.
+- Send `{project, assets: [id]}` to `/api/build`, `/api/extract`, or `/api/v1/inspect` once the inputs are confirmed. For builds, list assets in page order and include EPUB metadata such as `title`, `authors`, `direction`, `layout`, `spread`, `language`, `cover`, the viewport fields, and the image quality fields in the same JSON body. Supply manual viewport dimensions as decimal strings. Extraction and inspection take exactly one asset.
 - A JSON build request generates the EPUB synchronously and returns `{filename, size, url}` after the file has been saved in private storage. The `size` field gives the archive length in bytes. Navigate to the short-lived signed URL to download the EPUB with its filename and `application/epub+zip` content type. The URL grants access to anyone who has it until it expires or the file is discarded. A fresh build can reuse the same confirmed inputs while the project session is valid. Multipart builds return the EPUB in the response.
 
 - A JSON extraction returns `{project, archive, filename, url, title, readingDirection, spreadStartIndex, metadata, images: [{id, name, size, mimeType, cover?, placement?, viewport?}]}` after the ZIP and images have been written to private storage. Images are listed in spine order. The signed `url` downloads the ZIP as `application/zip`. Publication details are returned in the private JSON response and stay out of the stored image ZIP.
 - `GET /api/v1/uploads/download?project=…&asset=…` redirects to a fresh signed URL for one image or the archive under the same session. `POST /api/v1/uploads/download` takes `{project, assets: [id]}` and returns `{filename, url}` for a ZIP of the selected images in request order. The project must still be active to resolve its references. Signed URLs expire at their own deadline. Discard closes access to the stored files before then when cleanup succeeds.
 - To reuse extracted images in a JSON build, list their IDs alongside any confirmed uploads in `assets`, and set `sources` to an object mapping each extracted image ID to its Extract project ID. Use a fresh Build project UUID when there are no new uploads. The source projects and the Build project must belong to the same upload session.
-- Extraction also bounds archives to 2,048 entries, 512 MiB of uncompressed data, 64 MiB per entry, and 1 MiB per package, container, or XHTML entry. Direct extraction returns at most 256 image references. Configured upload, image, page, and timeout limits still apply.
+- Extraction and inspection also bound archives to 2,048 entries, 512 MiB of uncompressed data, 64 MiB per entry, and 1 MiB per package, container, or XHTML entry. Direct extraction returns at most 256 image references. Configured upload, image, page, and timeout limits still apply.
 
 ## Limitations
 
