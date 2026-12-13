@@ -6,7 +6,20 @@ export type UploadMode = "build" | "extract";
 export interface UploadRefs {
   project: string;
   assets: string[];
+  sources?: Record<string, string>;
 }
+
+export interface StoredImage {
+  id: string;
+  project: string;
+  name: string;
+  size: number;
+  type: string;
+  lastModified: number;
+  url: string;
+}
+
+export type UploadSource = File | StoredImage;
 
 interface Grant {
   id: string;
@@ -19,7 +32,7 @@ type Status = "queued" | "uploading" | "confirmed" | "failed";
 
 interface Entry {
   id: string;
-  original: File;
+  original: UploadSource;
   prepare: Prepare;
   file?: File;
   controller: AbortController;
@@ -41,7 +54,7 @@ export interface UploadProgress {
 
 export interface UploadFileProgress {
   id: string;
-  file: File;
+  file: UploadSource;
   percent: number;
   status: Status;
   error?: unknown;
@@ -199,7 +212,7 @@ export class UploadQueue {
     }
   }
 
-  sync(files: readonly File[], prepare: Prepare) {
+  sync(files: readonly UploadSource[], prepare: Prepare) {
     if (
       files.length === this.entries.length &&
       files.every((file, i) => file === this.entries[i].original)
@@ -212,7 +225,7 @@ export class UploadQueue {
     }
 
     this.project ??= crypto.randomUUID();
-    const available = new Map<File, Entry[]>();
+    const available = new Map<UploadSource, Entry[]>();
     for (const entry of this.entries) {
       const matches = available.get(entry.original) ?? [];
       matches.push(entry);
@@ -223,12 +236,12 @@ export class UploadQueue {
         available.get(file)?.shift() ?? {
           controller: new AbortController(),
           granted: false,
-          id: crypto.randomUUID(),
+          id: "project" in file ? file.id : crypto.randomUUID(),
           loaded: 0,
           original: file,
           prepare,
           requested: false,
-          status: "queued",
+          status: "project" in file ? "confirmed" : "queued",
         }
     );
     const removed = this.discards.get(this.project) ?? [];
@@ -247,14 +260,15 @@ export class UploadQueue {
     this.start();
   }
 
-  reset() {
+  reset(discard = true) {
     const { project } = this;
     if (!project) {
       return;
     }
     if (
-      this.entries.some((entry) => entry.requested) ||
-      this.discards.has(project)
+      discard &&
+      (this.entries.some((entry) => entry.requested) ||
+        this.discards.has(project))
     ) {
       this.discards.set(project, null);
     }
@@ -295,7 +309,16 @@ export class UploadQueue {
     if (pending) {
       throw pending.error ?? incomplete();
     }
-    return { assets: entries.map((entry) => entry.id), project };
+    const sources = Object.fromEntries(
+      entries.flatMap(({ original }) =>
+        "project" in original ? [[original.id, original.project]] : []
+      )
+    );
+    return {
+      assets: entries.map((entry) => entry.id),
+      project,
+      ...(Object.keys(sources).length > 0 ? { sources } : {}),
+    };
   }
 
   private start() {
@@ -378,7 +401,9 @@ export class UploadQueue {
   ) {
     await mapConcurrent(batch, getSafeImageConcurrency(), async (entry) => {
       try {
-        entry.file ??= await entry.prepare(entry.original);
+        if (!("project" in entry.original)) {
+          entry.file ??= await entry.prepare(entry.original);
+        }
       } catch (error) {
         this.fail([entry], error);
       }

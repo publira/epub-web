@@ -144,7 +144,7 @@ EPUBCheck 5.4.0 passed with zero errors or warnings for automatic RTL and LTR bo
 
 ### Direct uploads
 
-All management requests are same-origin JSON POSTs authenticated by the anonymous session cookie. Use a fresh UUID for each project and file.
+Upload management and conversion requests use same-origin JSON POSTs authenticated by the anonymous session cookie. Use a fresh UUID for each project and file.
 
 - `POST /api/v1/uploads` accepts `{project, mode, files: [{id, name, size}]}`, with `mode` set to `build` or `extract`, and returns up to 16 grants at a time. PUT each file to its grant's URL with the returned headers. The browser supplies the signed byte length.
 - `POST /api/v1/uploads/confirm` accepts `{project, assets: [id]}` and returns the subset verified in storage.
@@ -152,6 +152,11 @@ All management requests are same-origin JSON POSTs authenticated by the anonymou
 - `POST /api/v1/uploads/discard` revokes those references. An empty `assets` list discards the project.
 - Send `{project, assets: [id]}` to `/api/build` or `/api/extract` once the inputs are confirmed. For builds, list assets in page order and include EPUB metadata such as `title`, `authors`, `direction`, `layout`, `spread`, `language`, `cover`, and the viewport fields in the same JSON body. Supply manual viewport dimensions as decimal strings. Extraction takes exactly one asset.
 - A JSON build request generates the EPUB synchronously and returns `{filename, url}` after the file has been saved in private storage. Navigate to the short-lived signed URL to download the EPUB with its filename and `application/epub+zip` content type. The URL grants access to anyone who has it until it expires. A fresh build can reuse the same confirmed inputs while the project session is valid. Multipart builds return the EPUB in the response.
+
+- A JSON extraction returns `{project, archive, filename, url, title, readingDirection, spreadStartIndex, images: [{id, name, size, mimeType}]}` after the ZIP and images have been written to private storage. Images are listed in spine order. The signed `url` downloads the ZIP as `application/zip`. Multipart extraction still returns the ZIP and EPUB metadata headers.
+- `GET /api/v1/uploads/download?project=…&asset=…` redirects to a fresh signed URL for one image or the archive under the same session. `POST /api/v1/uploads/download` takes `{project, assets: [id]}` and returns `{filename, url}` for a ZIP of the selected images in request order. The project must still be active to resolve its references. Signed URLs remain valid until their own deadline, and the bucket lifecycle removes temporary bytes.
+- To reuse extracted images in a JSON build, list their IDs alongside any confirmed uploads in `assets`, and set `sources` to an object mapping each extracted image ID to its Extract project ID. Use a fresh Build project UUID when there are no new uploads. The source projects and the Build project must belong to the same upload session.
+- Extraction also bounds archives to 2,048 entries, 512 MiB of uncompressed data, 64 MiB per entry, and 1 MiB per package, container, or XHTML entry. Direct extraction returns at most 256 image references. Configured upload, image, page, and timeout limits still apply.
 
 ## Limitations
 

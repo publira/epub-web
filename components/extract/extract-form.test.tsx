@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -54,6 +55,8 @@ const extractFormTree = (
 describe("extract form", () => {
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("applies a reset that waited while the page was away", async () => {
@@ -138,5 +141,132 @@ describe("extract form", () => {
     });
 
     expect(screen.getByText("Selected: b.epub")).toBeTruthy();
+  });
+
+  it("waits for confirmation and transfers selected storage images in spine order", async () => {
+    const start = Promise.withResolvers<undefined>();
+    const complete = Promise.withResolvers<undefined>();
+    const url = "https://storage.example/book.zip";
+    const ids = [crypto.randomUUID(), crypto.randomUUID()];
+    const archive = crypto.randomUUID();
+    const downloads = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    class StorageRequest extends EventTarget {
+      readonly upload = new EventTarget();
+      open = vi.fn<() => void>();
+      abort = vi.fn<() => void>();
+      send() {
+        start.resolve(undefined);
+        void complete.promise.then(() =>
+          this.dispatchEvent(new Event("loadend"))
+        );
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", StorageRequest);
+    let project = "";
+    const network = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((path, options) => {
+        const input = JSON.parse(String(options?.body)) as {
+          assets: string[];
+          files: { id: string }[];
+          project: string;
+        };
+        switch (path) {
+          case "/api/v1/uploads": {
+            ({ project } = input);
+            return Promise.resolve(
+              Response.json(input.files.map(({ id }) => ({ id, url })))
+            );
+          }
+          case "/api/v1/uploads/confirm": {
+            return Promise.resolve(Response.json(input.assets));
+          }
+          case "/api/extract": {
+            return Promise.resolve(
+              Response.json({
+                archive,
+                filename: "book.zip",
+                images: ids.map((id, i) => ({
+                  id,
+                  mimeType: "image/png",
+                  name: `page-${i + 1}.png`,
+                  size: 42,
+                })),
+                project,
+                readingDirection: "ltr",
+                spreadStartIndex: 1,
+                title: "Book",
+                url,
+              })
+            );
+          }
+          case "/api/v1/uploads/download": {
+            return Promise.resolve(
+              Response.json({ filename: "selected-images.zip", url })
+            );
+          }
+          default: {
+            throw new Error(`Unexpected request to ${String(path)}`);
+          }
+        }
+      });
+
+    const drafts = createDrafts();
+    const direct = limits.then((config) => ({
+      ...config,
+      directUploads: true,
+    }));
+    await act(async () => {
+      render(extractFormTree("en", direct, drafts));
+      await direct;
+    });
+    fireEvent.change(
+      document.querySelector("input[type=file]") as HTMLInputElement,
+      {
+        target: {
+          files: [
+            new File(["epub"], "book.epub", { type: "application/epub+zip" }),
+          ],
+        },
+      }
+    );
+    await screen.findByRole("progressbar", { name: "Upload progress" });
+    await start.promise;
+    fireEvent.click(screen.getByRole("button", { name: "Extract images" }));
+    expect(network.mock.calls.map(([path]) => path)).toStrictEqual([
+      "/api/v1/uploads",
+    ]);
+    await act(() => complete.resolve(undefined));
+    const first = await screen.findByRole("checkbox", {
+      name: "Select page-1.png",
+    });
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select page-2.png" })
+    );
+    fireEvent.click(first);
+    fireEvent.click(screen.getByRole("button", { name: "Download selected" }));
+    await waitFor(() => expect(downloads).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Add to Build" }));
+
+    const source = (id: string) => ({
+      id,
+      project,
+      url: expect.stringContaining(id),
+    });
+    expect(drafts.get("build.values")).toMatchObject({
+      buildFiles: ids.map(source),
+    });
+    expect(network.mock.calls.map(([path]) => path)).toStrictEqual([
+      "/api/v1/uploads",
+      "/api/v1/uploads/confirm",
+      "/api/extract",
+      "/api/v1/uploads/download",
+    ]);
+    expect(JSON.parse(String(network.mock.lastCall?.[1]?.body))).toStrictEqual({
+      assets: ids,
+      project,
+    });
   });
 });

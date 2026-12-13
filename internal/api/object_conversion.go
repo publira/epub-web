@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/google/uuid"
+
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/upload"
@@ -20,11 +22,18 @@ type objectInput struct {
 
 func withConversionLimit(multipart, object http.HandlerFunc) http.HandlerFunc {
 	multipartHandler := withTimeout(withLimit(multipart))
+	objectHandler := withObjectConversionLimit(object)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !isJSON(r) {
 			multipartHandler(w, r)
 			return
 		}
+		objectHandler(w, r)
+	}
+}
+
+func withObjectConversionLimit(object http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if !directRequest(w, r) {
 			return
 		}
@@ -48,6 +57,7 @@ func withConversionLimit(multipart, object http.HandlerFunc) http.HandlerFunc {
 func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		uploadRefs
+		Sources map[uuid.UUID]uuid.UUID `json:"sources"`
 		BuildRequest
 	}
 	if err := readUploadJSON(w, r, &request); err != nil {
@@ -55,7 +65,9 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := normalizeBuildRequest(request.BuildRequest)
-	withObjectInputs(w, r, request.uploadRefs, upload.Build, func(conversion upload.Conversion, files []objectInput) {
+	withObjectInputs(w, r, func(s upload.Service) (upload.Conversion, error) {
+		return s.BeginBuild(r.Context(), request.Project, request.Assets, request.Sources)
+	}, func(conversion upload.Conversion, files []objectInput) {
 		images := make([]buildImage, len(files))
 		for i, f := range files {
 			images[i] = buildImage{name: f.info.Name, size: f.info.Size, reader: f.reader}
@@ -81,26 +93,14 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func handleObjectExtract(w http.ResponseWriter, r *http.Request) {
-	var request uploadRefs
-	if err := readUploadJSON(w, r, &request); err != nil {
-		writeUploadError(w, err)
-		return
-	}
-	withObjectInputs(w, r, request, upload.Extract, func(_ upload.Conversion, files []objectInput) {
-		f := files[0]
-		writeExtract(w, r, f.reader, f.info.Name, f.info.Size)
-	})
-}
-
-func withObjectInputs(w http.ResponseWriter, r *http.Request, refs uploadRefs, mode upload.Mode, consume func(upload.Conversion, []objectInput)) {
+func withObjectInputs(w http.ResponseWriter, r *http.Request, begin func(upload.Service) (upload.Conversion, error), consume func(upload.Conversion, []objectInput)) {
 	service, err := uploadService(r)
 	if err != nil {
 		writeUploadError(w, err)
 		return
 	}
 	ctx := r.Context()
-	conversion, err := service.Begin(ctx, refs.Project, refs.Assets, mode)
+	conversion, err := begin(service)
 	if err != nil {
 		writeUploadError(w, err)
 		return

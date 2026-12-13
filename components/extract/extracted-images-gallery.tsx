@@ -1,5 +1,5 @@
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import { Button } from "../ui/button";
@@ -14,22 +14,60 @@ interface ExtractedPreviewItem {
 }
 
 interface ExtractedImagesGalleryProps {
-  extractedCount: number;
   items: ExtractedPreviewItem[];
-  previewDimensions: Record<string, string>;
+  selected: string[];
+  onToggle: (key: string) => void;
   onDownloadAllImages: () => void;
   onDownloadImage: React.MouseEventHandler<HTMLButtonElement>;
+  onDownloadSelected: () => void;
+  onTransfer: () => void;
+  downloading: boolean;
+  transferDisabled: boolean;
+  transferred: number;
   readingDirection: "ltr" | "rtl";
   spreadStartIndex: number;
   viewerTitle: string;
 }
 
+const GalleryImage = ({ image }: { image: ExtractedPreviewItem }) => {
+  const [dimensions, setDimensions] = useState("...");
+  return (
+    <>
+      <div className="mb-2 flex aspect-square items-center justify-center overflow-hidden rounded-control bg-muted">
+        <img
+          src={image.url}
+          alt={image.name}
+          loading="lazy"
+          onLoad={({ currentTarget }) =>
+            setDimensions(
+              `${currentTarget.naturalWidth}x${currentTarget.naturalHeight}`
+            )
+          }
+          onError={() => setDimensions("-")}
+          className="h-full w-full object-cover"
+        />
+      </div>
+      <p className="truncate text-xs text-muted-foreground" title={image.name}>
+        {image.name}
+      </p>
+      <p className="m-0 mt-1 text-[11px] text-muted-foreground/90">
+        {image.sizeLabel} / {dimensions}
+      </p>
+    </>
+  );
+};
+
 export const ExtractedImagesGallery = ({
-  extractedCount,
   items,
-  previewDimensions,
+  selected,
+  onToggle,
   onDownloadAllImages,
   onDownloadImage,
+  onDownloadSelected,
+  onTransfer,
+  downloading,
+  transferDisabled,
+  transferred,
   readingDirection,
   spreadStartIndex,
   viewerTitle,
@@ -37,22 +75,12 @@ export const ExtractedImagesGallery = ({
   const t = useTranslations();
   const viewerDialogRef = useRef<HTMLDialogElement>(null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
-  const viewerPages = useMemo(
-    () =>
-      items.map((image) => ({
-        id: image.key,
-        mimeType: image.mimeType,
-        src: image.url,
-        title: image.name,
-      })),
-    [items]
-  );
-  const handleOpenViewer = useCallback(() => {
-    setIsViewerOpen(true);
-  }, []);
-  const handleCloseViewer = useCallback(() => {
-    setIsViewerOpen(false);
-  }, []);
+  const viewerPages = items.map((image) => ({
+    id: image.key,
+    mimeType: image.mimeType,
+    src: image.url,
+    title: image.name,
+  }));
 
   useEffect(() => {
     const dialog = viewerDialogRef.current;
@@ -64,37 +92,50 @@ export const ExtractedImagesGallery = ({
   return (
     <div className="mt-6 min-w-0 border-t border-border pt-6">
       <h3 className="mb-3 text-sm font-medium">
-        {t("gallery.heading", { count: extractedCount })}
+        {t("gallery.heading", { count: items.length })}
       </h3>
       <div className="mb-3 flex flex-row-reverse flex-wrap items-center justify-between gap-2">
-        <Button size="sm" variant="ghost" onClick={handleOpenViewer}>
+        <Button size="sm" variant="ghost" onClick={() => setIsViewerOpen(true)}>
           {t("common.openInComicViewer")}
         </Button>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={onDownloadAllImages}>
             {t("gallery.downloadAll")}
           </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={onDownloadSelected}
+            disabled={selected.length === 0 || downloading}
+          >
+            {t("gallery.downloadSelected")}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={onTransfer}
+            disabled={selected.length === 0 || transferDisabled}
+          >
+            {t("gallery.transfer")}
+          </Button>
         </div>
       </div>
+      {transferred > 0 && (
+        <output>{t("gallery.transferred", { count: transferred })}</output>
+      )}
       <ScrollRow>
         {items.map((image) => (
           <div key={image.key} className="group w-32 shrink-0 snap-start">
-            <div className="mb-2 flex aspect-square items-center justify-center overflow-hidden rounded-control bg-muted">
-              <img
-                src={image.url}
-                alt={image.name}
-                className="h-full w-full object-cover"
+            <GalleryImage image={image} />
+            <label className="mt-2 flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={selected.includes(image.key)}
+                aria-label={t("gallery.selectImage", { name: image.name })}
+                onChange={() => onToggle(image.key)}
               />
-            </div>
-            <p
-              className="truncate text-xs text-muted-foreground"
-              title={image.name}
-            >
-              {image.name}
-            </p>
-            <p className="m-0 mt-1 text-[11px] text-muted-foreground/90">
-              {image.sizeLabel} / {previewDimensions[image.key] ?? "..."}
-            </p>
+              {t("gallery.select")}
+            </label>
             <Button
               className="mt-2 w-full"
               data-image-key={image.key}
@@ -110,7 +151,7 @@ export const ExtractedImagesGallery = ({
       {isViewerOpen && (
         <ComicViewerDialog
           dialogRef={viewerDialogRef}
-          onClose={handleCloseViewer}
+          onClose={() => setIsViewerOpen(false)}
           pages={viewerPages}
           readingDirection={readingDirection}
           spreadStartIndex={spreadStartIndex}

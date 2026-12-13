@@ -174,14 +174,18 @@ func asRequestError(err error) (*requestError, bool) {
 	return reqErr, true
 }
 
-func buildExtractContentDisposition(epubFilename string) string {
+func extractZIPFilename(epubFilename string) string {
 	base := strings.TrimSpace(epubFilename)
 	base = strings.TrimSuffix(base, ".epub")
 	base = strings.TrimSuffix(base, ".EPUB")
 	if base == "" {
 		base = "extracted"
 	}
-	return formatContentDisposition(base + ".zip")
+	return base + ".zip"
+}
+
+func buildExtractContentDisposition(epubFilename string) string {
+	return formatContentDisposition(extractZIPFilename(epubFilename))
 }
 
 func buildEPUBFilename(title string) string {
@@ -233,8 +237,11 @@ func extractSpineImageRefs(ctx context.Context, file epubInput, filename string)
 		}
 	}
 
-	doc, err := epub.Decode(file, size)
+	doc, err := decodeExtractBook(ctx, file, size)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, newRequestTimeoutError(ctx.Err())
+		}
 		slog.Warn("extract: failed to decode epub", "filename", filename, "error", err)
 		return nil, newBadRequestError("invalid_epub", "Failed to decode EPUB.", err)
 	}
@@ -245,8 +252,14 @@ func extractSpineImageRefs(ctx context.Context, file epubInput, filename string)
 		return nil, newBadRequestError("page_limit_exceeded", "Page limit exceeded.", fmt.Errorf("page count %d exceeded max pages %d", len(doc.Pages), maxPages))
 	}
 
-	refs, err := doc.ExtractReferencedImagesFromSpine()
+	refs, err := collectExtractRefs(ctx, doc)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, newRequestTimeoutError(ctx.Err())
+		}
+		if errors.Is(err, errExtractBounds) {
+			return nil, newBadRequestError("invalid_epub", "Failed to decode EPUB.", err)
+		}
 		slog.Error("extract: failed to extract images", "filename", filename, "error", err)
 		return nil, &requestError{
 			status:  http.StatusInternalServerError,
@@ -436,7 +449,7 @@ func writeExtractArchive(ctx context.Context, w io.Writer, filename string, refs
 			return err
 		}
 
-		if _, err := io.Copy(zf, rc); err != nil {
+		if err := copyExtractImage(ctx, zf, rc, int64(ref.Asset.Size)); err != nil {
 			_ = rc.Close()
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				slog.Warn("extract: request canceled while streaming zip", "filename", filename, "href", ref.Href, "error", ctxErr)

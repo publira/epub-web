@@ -18,7 +18,7 @@ import (
 var Build http.Handler = withLog(withFetchSiteCheck(withConversionLimit(handleBuild, handleObjectBuild)))
 
 // Extract is POST /api/extract: an EPUB in, its spine images as a ZIP out.
-var Extract http.Handler = withLog(withFetchSiteCheck(withConversionLimit(handleExtract, withTimeout(handleObjectExtract))))
+var Extract http.Handler = withLog(withFetchSiteCheck(withConversionLimit(handleExtract, handleObjectExtract)))
 
 type ErrorResponse struct {
 	Code    string `json:"code"`

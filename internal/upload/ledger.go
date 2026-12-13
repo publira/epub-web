@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,13 +59,14 @@ func New(store *storage.Store, session Session) Service {
 }
 
 type ledger struct {
-	Projects    map[uuid.UUID]*project
-	Assets      int
-	Bytes       int64
-	OutputBytes int64
-	Minute      int64
-	Requests    int
-	Total       int
+	Projects     map[uuid.UUID]*project
+	Assets       int
+	Bytes        int64
+	OutputBytes  int64
+	OutputImages int
+	Minute       int64
+	Requests     int
+	Total        int
 }
 
 type project struct {
@@ -73,6 +75,8 @@ type project struct {
 	Assets    map[uuid.UUID]asset
 	Lease     uuid.UUID
 	LeaseEnd  time.Time
+	Extracted map[uuid.UUID]File
+	Archive   uuid.UUID
 }
 
 type asset struct {
@@ -107,11 +111,16 @@ func update[T any](ctx context.Context, store objectStore, key storage.Key,
 		if err := change(&state, missing); err != nil {
 			return err
 		}
-		data, err = json.Marshal(state)
-		if err != nil {
+		var encoded bytes.Buffer
+		encoder := json.NewEncoder(&encoded)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(state); err != nil {
 			return err
 		}
-		err = store.SaveManifest(ctx, key, revision, data)
+		if encoded.Len() > storage.MaxManifestBytes {
+			return ErrQuota
+		}
+		err = store.SaveManifest(ctx, key, revision, encoded.Bytes())
 		if !errors.Is(err, storage.ErrManifestConflict) {
 			return err
 		}
@@ -197,6 +206,11 @@ func (s Service) inputKey(projectID, assetID uuid.UUID) (storage.Key, error) {
 	projectKey := uuid.NewSHA1(s.session.ID, projectID[:])
 	assetKey := uuid.NewSHA1(projectKey, assetID[:])
 	return s.store.Key(storage.Input, projectKey, assetKey, s.session.Expires)
+}
+
+func (s Service) outputKey(projectID, objectID uuid.UUID) (storage.Key, error) {
+	projectKey := uuid.NewSHA1(s.session.ID, projectID[:])
+	return s.store.Key(storage.Output, projectKey, objectID, s.session.Expires)
 }
 
 func (s Service) project(state *ledger, id uuid.UUID, mode Mode, create bool) (*project, error) {
