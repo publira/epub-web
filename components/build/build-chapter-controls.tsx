@@ -1,5 +1,8 @@
 import { useTranslations } from "next-intl";
 
+import { Button } from "#components/ui/button";
+import { SelectInput } from "#components/ui/select-input";
+import { TextInput } from "#components/ui/text-input";
 import type { BuildAsset } from "#lib/build";
 import {
   chapterTitlesFit,
@@ -11,10 +14,6 @@ import {
   removeChapterMarker,
 } from "#lib/build-chapters";
 import type { ChapterMarker, ChapterRow } from "#lib/build-chapters";
-
-import { Button } from "../ui/button";
-import { SelectInput } from "../ui/select-input";
-import { TextInput } from "../ui/text-input";
 
 interface ChapterNode {
   row: ChapterRow;
