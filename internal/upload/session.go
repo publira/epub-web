@@ -33,7 +33,7 @@ func readSession(r *http.Request, secret []byte, now time.Time) (Session, error)
 	if !ok || !hmac.Equal([]byte(signature), []byte(sign(data, secret))) {
 		return Session{}, ErrSession
 	}
-	idString, deadline, _ := strings.Cut(data, ":")
+	idString, deadline, _ := strings.Cut(data, "~")
 	id, idErr := uuid.Parse(idString)
 	seconds, timeErr := strconv.ParseInt(deadline, 10, 64)
 	expires := time.Unix(seconds, 0)
@@ -65,7 +65,9 @@ func ensureCookie(w http.ResponseWriter, r *http.Request, secret []byte, now tim
 		return
 	}
 	expires := now.Add(lifetime).Truncate(time.Second)
-	data := id.String() + ":" + strconv.FormatInt(expires.Unix(), 10)
+	// Next.js can serialize these cookies again. Use URL-safe delimiters so
+	// the browser sends the same signed value that the Go Proxy wrote.
+	data := id.String() + "~" + strconv.FormatInt(expires.Unix(), 10)
 	w.Header().Set("Cache-Control", "private, no-store")
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: data + "." + sign(data, secret),

@@ -8,6 +8,12 @@
 
 ## Setup
 
+### Dev Container
+
+Reopen the repository in the Dev Container to install dependencies and start a local RustFS service automatically. The startup hook creates the development bucket, configures CORS for port 3000, and generates a session key in `.env.development.local`. The Dev Container forwards port 9615 for browser uploads.
+
+Run `pnpm dev` and open `http://localhost:3000` to try direct uploads in Build and Extract. Run `pnpm build` followed by `pnpm test:integration` to exercise both multipart and direct uploads. CI uses the same RustFS setup. If RustFS failed to start, rerun `.devcontainer/post-start.sh` from the repository root.
+
 ### Prerequisites
 
 - Go, at the version in the `go` directive of `go.mod`

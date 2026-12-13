@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -21,6 +22,9 @@ func TestSessionCookie(t *testing.T) {
 		t.Fatal("first visit should create one session cookie")
 	}
 	cookie := cookies[0]
+	if url.QueryEscape(cookie.Value) != cookie.Value {
+		t.Fatal("serializing the cookie again would change the signed value")
+	}
 	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" {
 		t.Fatal("session cookie lacks required attributes")
 	}

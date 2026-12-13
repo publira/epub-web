@@ -8,6 +8,16 @@
       "version": "29.3.1"
     }
   },
+  "runArgs": ["--env-file", "${localWorkspaceFolder}/.devcontainer/rustfs.env"],
+  "forwardPorts": [3000, 9615],
+  "portsAttributes": {
+    "3000": { "label": "EPUB Web", "requireLocalPort": true },
+    "9615": {
+      "label": "RustFS S3 API",
+      "requireLocalPort": true,
+      "onAutoForward": "silent"
+    }
+  },
   "mounts": [
     "source=epub-web-claude-${devcontainerId},target=/home/vscode/.claude,type=volume",
     "source=epub-web-codex-${devcontainerId},target=/home/vscode/.codex,type=volume",
@@ -24,5 +34,6 @@
     }
   },
   "postCreateCommand": ".devcontainer/post-create.sh",
+  "waitFor": "postStartCommand",
   "postStartCommand": ".devcontainer/post-start.sh"
 }

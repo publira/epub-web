@@ -65,7 +65,7 @@ Set `EPUB_WEB_S3_BUCKET` and `EPUB_WEB_UPLOAD_SESSION_SECRET` to have Build and 
 
 Direct uploads require a provider that verifies SigV4-signed `Content-Length` and `If-None-Match` headers, enforces create-only object writes, and implements atomic `If-Match` and `If-None-Match` writes for metadata. Run the provider integration test below before enabling a custom endpoint. For providers that lack those guarantees, keep the multipart flow by leaving the session secret unset. [AWS conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)
 
-With a disposable bucket configured through the `EPUB_WEB_S3_*` variables, run `pnpm build` and `pnpm test:integration integration/uploads.test.ts`. The test checks exact-size ingress, create-only uploads, concurrent manifests, ownership, and both conversion endpoints against the bucket. CI runs it with RustFS.
+With a disposable bucket configured through the `EPUB_WEB_S3_*` variables, run `pnpm build` and `pnpm test:integration integration/uploads.test.ts`. The test checks exact-size ingress, create-only uploads, concurrent manifests, ownership, and both conversion endpoints against the bucket. The [Dev Container](CONTRIBUTING.md#dev-container) starts and configures RustFS for local development. CI uses the same setup.
 
 ### Bucket and credentials
 
