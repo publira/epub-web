@@ -2,10 +2,13 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createBuildAsset } from "#lib/build";
+import type { BuildAsset } from "#lib/build";
+
 import { useBuildImagePreviews } from "./use-build-image-previews";
 
-const PreviewsProbe = ({ files }: { files: File[] }) => {
-  const previews = useBuildImagePreviews(files);
+const PreviewsProbe = ({ assets }: { assets: BuildAsset[] }) => {
+  const previews = useBuildImagePreviews(assets);
   return (
     <output data-testid="previews">
       {JSON.stringify(previews.map(({ id, name, url }) => ({ id, name, url })))}
@@ -35,7 +38,8 @@ describe("build image preview lifecycle", () => {
       lastModified: 2,
       type: "image/png",
     });
-    const { rerender } = render(<PreviewsProbe files={[first, second]} />);
+    const assets = [createBuildAsset(first), createBuildAsset(second)];
+    const { rerender } = render(<PreviewsProbe assets={assets} />);
 
     await waitFor(() => {
       expect(screen.getByTestId("previews").textContent).toContain(
@@ -44,7 +48,7 @@ describe("build image preview lifecycle", () => {
     });
     expect(createObjectURL).toHaveBeenCalledTimes(2);
 
-    rerender(<PreviewsProbe files={[second]} />);
+    rerender(<PreviewsProbe assets={[assets[1]]} />);
 
     await waitFor(() => {
       expect(screen.getByTestId("previews").textContent).not.toContain(
@@ -60,7 +64,9 @@ describe("build image preview lifecycle", () => {
     const revokeObjectURL = vi.fn<(url: string) => void>();
     vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
     const file = new File(["page"], "001.png", { type: "image/png" });
-    const { unmount } = render(<PreviewsProbe files={[file]} />);
+    const { unmount } = render(
+      <PreviewsProbe assets={[createBuildAsset(file)]} />
+    );
 
     await waitFor(() => {
       expect(createObjectURL).toHaveBeenCalledOnce();

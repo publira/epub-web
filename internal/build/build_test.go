@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -195,6 +196,21 @@ func TestBuildViewport(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildSplitRequiresTwoColumns(t *testing.T) {
+	images := testImages(testPNGWithSize(t, 1, 4))
+	options := Options{ImageOptions: []ImageOptions{{Split: "split"}}}
+	if _, err := buildTestDocument(t, options, images); !errors.Is(err, ErrImageOptions) {
+		t.Fatalf("expected ErrImageOptions for one-column image, got %v", err)
+	}
+
+	options.Cover = true
+	doc, err := buildTestDocument(t, options, images)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPageSpreads(t, doc, []string{"center"})
 }
 
 func readBuildAsset(t *testing.T, asset *epub.Asset) []byte {

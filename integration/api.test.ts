@@ -7,6 +7,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { BuildImageOptions } from "#lib/build";
+import {
+  getAutomaticViewport,
+  getBuildPagePreviews,
+} from "#lib/build-viewport";
+
 import { png, readJSONError, sameOrigin } from "./fixtures";
 import { startServer } from "./server";
 import type { RunningServer } from "./server";
@@ -160,6 +166,104 @@ describe("the API", () => {
     expect(
       Object.values(unzipSync(new Uint8Array(await extracted.arrayBuffer())))
     ).toStrictEqual(images);
+  });
+
+  it.each(["ltr", "rtl"] as const)(
+    "matches the %s preview for mixed landscape pages and a cover",
+    async (direction) => {
+      const dimensions = [
+        { width: 130, height: 60 },
+        { width: 101, height: 70 },
+        { width: 121, height: 80 },
+        { width: 60, height: 80 },
+        { width: 60, height: 80 },
+      ];
+      const options: BuildImageOptions[] = [
+        { split: "split", placement: "left" },
+        { split: "keep", placement: "center" },
+        { split: "split" },
+        { placement: "right" },
+        { placement: "left" },
+      ];
+      const build = buildForm(0);
+      build.set("direction", direction);
+      build.set("cover", "true");
+      build.set("split_policy", "keep");
+      build.set("image_options", JSON.stringify(options));
+      for (const [index, { width, height }] of dimensions.entries()) {
+        build.append(
+          "images",
+          new Blob([png(width, height)]),
+          `page-${index}.png`
+        );
+      }
+      const preview = getBuildPagePreviews(
+        dimensions.map((size, index) => ({
+          dimensions: size,
+          options: options[index],
+        })),
+        { cover: true, direction, spread: "right", splitPolicy: "keep" }
+      );
+      if (!preview.every((image) => image !== null)) {
+        throw new Error("Expected every preview image to have pages.");
+      }
+      const pages = preview.flat();
+      const viewport = getAutomaticViewport(preview, true);
+      const built = await post(server, "/api/build", build);
+      expect(built.status).toBe(200);
+      const bytes = await built.blob();
+      const entries = unzipSync(new Uint8Array(await bytes.arrayBuffer()));
+      const decoder = new TextDecoder();
+      const opf = Object.entries(entries).find(([name]) =>
+        name.endsWith(".opf")
+      );
+      const placements = [
+        ...decoder
+          .decode(opf?.[1])
+          .matchAll(
+            /properties="(?:rendition:)?page-spread-(?<side>left|right|center)"/gu
+          ),
+      ].map(({ groups }) => groups?.side);
+      expect(placements).toStrictEqual(pages.map(({ placement }) => placement));
+      const xhtml = Object.entries(entries).filter(([name]) =>
+        name.startsWith("item/xhtml/")
+      );
+      expect(xhtml).toHaveLength(pages.length);
+      for (const [, data] of xhtml) {
+        expect(decoder.decode(data)).toContain(
+          `content="width=${viewport?.width}, height=${viewport?.height}"`
+        );
+      }
+      const extract = new FormData();
+      extract.set("epub", bytes, "mixed.epub");
+      const extracted = await post(server, "/api/extract", extract);
+      expect(extracted.status).toBe(200);
+      const imageSizes = Object.values(
+        unzipSync(new Uint8Array(await extracted.arrayBuffer()))
+      ).map((image) => {
+        const header = new DataView(image.buffer, image.byteOffset);
+        return [header.getUint32(16), header.getUint32(20)];
+      });
+      expect(imageSizes).toStrictEqual(
+        pages.map(({ width, height }) => [width, height])
+      );
+    }
+  );
+
+  it.each([
+    ["split_policy", "split", "invalid_split_policy"],
+    ["image_options", "{}", "invalid_image_options"],
+    ["image_options", '[{"position":"left"}]', "invalid_image_options"],
+    ["image_options", "[{}] {}", "invalid_image_options"],
+    ["image_options", "[]", "invalid_image_options"],
+    ["image_options", '[{"placement":"middle"}]', "invalid_image_options"],
+    ["image_options", '[{"split":"sometimes"}]', "invalid_image_options"],
+  ])("rejects invalid %s values", async (field, value, code) => {
+    const build = buildForm(1);
+    build.set(field, value);
+    await expect(
+      readJSONError(await post(server, "/api/build", build))
+    ).resolves.toStrictEqual(jsonError(400, code));
   });
 
   it("extracts normalized spine images in place of the original page pixels", async () => {
@@ -330,6 +434,16 @@ describe("the API limits", () => {
     const response = await post(server, "/api/build", build);
 
     await expect(readJSONError(response)).resolves.toStrictEqual(
+      jsonError(400, "page_limit_exceeded")
+    );
+
+    build.set("split_policy", "keep");
+    const kept = await post(server, "/api/build", build);
+    expect(kept.status).toBe(200);
+
+    build.set("image_options", '[{},{"split":"split"}]');
+    const forced = await post(server, "/api/build", build);
+    await expect(readJSONError(forced)).resolves.toStrictEqual(
       jsonError(400, "page_limit_exceeded")
     );
   });

@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import type { BuildImageOptions, BuildSplitPolicy } from "./build";
 import type { BuildViewport } from "./build-viewport";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
 import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
@@ -98,6 +99,8 @@ interface BuildMutationParams {
   language: string;
   cover: boolean;
   files: UploadSource[];
+  splitPolicy?: BuildSplitPolicy;
+  imageOptions?: BuildImageOptions[];
   viewport?: BuildViewport;
   uploads?: UploadRefs;
 }
@@ -140,6 +143,8 @@ const apiErrorMessageResolvers: Record<
   invalid_image: (intl) => intl.t("error.invalidImage"),
   invalid_layout: (intl) => intl.t("error.invalidLayout"),
   invalid_raster_mode: (intl) => intl.t("build.viewport.invalidRasterMode"),
+  invalid_image_options: (intl) => intl.t("build.imageOptions.invalid"),
+  invalid_split_policy: (intl) => intl.t("build.imageOptions.invalidPolicy"),
   invalid_spread: (intl) => intl.t("error.invalidSpread"),
   invalid_viewport_dimensions: (intl) =>
     intl.t("build.viewport.invalidDimensions"),
@@ -263,6 +268,12 @@ const buildFormData = (params: BuildMutationParams) => {
   )) {
     data.set(name, String(value));
   }
+  if (params.splitPolicy) {
+    data.set("split_policy", params.splitPolicy);
+  }
+  if (params.imageOptions) {
+    data.set("image_options", JSON.stringify(params.imageOptions));
+  }
   for (const author of params.authors) {
     data.append("authors", author);
   }
@@ -282,12 +293,25 @@ type BuildResult =
 export const buildMutationFn = async (
   params: BuildMutationParams
 ): Promise<BuildResult> => {
-  const { uploads, viewport, files, ...metadata } = params;
+  const { uploads, viewport, splitPolicy, imageOptions, files, ...metadata } =
+    params;
   const res = await sendConversion(
     "/api/build",
     uploads
-      ? { ...metadata, ...buildViewportFields(viewport), ...uploads }
-      : buildFormData({ ...metadata, files, viewport })
+      ? {
+          ...metadata,
+          ...buildViewportFields(viewport),
+          ...uploads,
+          split_policy: splitPolicy,
+          image_options: imageOptions,
+        }
+      : buildFormData({
+          ...metadata,
+          files,
+          imageOptions,
+          splitPolicy,
+          viewport,
+        })
   );
 
   if (!res.ok) {

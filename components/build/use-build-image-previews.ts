@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
-import { buildFileKey } from "#lib/build";
-import type { UploadSource } from "#lib/uploads";
+import type { BuildAsset } from "#lib/build";
 
 import type { ImagePreview } from "./image-preview-cards";
 
-export const useBuildImagePreviews = (
-  buildFiles: UploadSource[]
-): ImagePreview[] => {
+export const useBuildImagePreviews = (assets: BuildAsset[]): ImagePreview[] => {
   const objectUrlCacheRef = useRef<Map<File, string>>(new Map());
   const [imagePreviews, setImagePreviews] = useState<ImagePreview[]>([]);
 
@@ -15,8 +12,7 @@ export const useBuildImagePreviews = (
     const cache = objectUrlCacheRef.current;
     const activeFiles = new Set<File>();
 
-    const previews = buildFiles.map((file, index) => {
-      const key = buildFileKey(file);
+    const previews = assets.map(({ file, id, options }, index) => {
       let url: string;
       if ("project" in file) {
         ({ url } = file);
@@ -28,11 +24,11 @@ export const useBuildImagePreviews = (
 
       return {
         file,
-        id: `${key}:${index}`,
+        id,
         index,
         lastModified: file.lastModified,
-        mimeType: file.type,
         name: file.name,
+        options,
         url,
       };
     });
@@ -45,7 +41,7 @@ export const useBuildImagePreviews = (
     }
 
     setImagePreviews(previews);
-  }, [buildFiles]);
+  }, [assets]);
 
   useEffect(() => {
     const cache = objectUrlCacheRef.current;

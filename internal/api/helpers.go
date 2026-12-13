@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -77,7 +79,34 @@ func parseBuildRequest(r *http.Request) BuildRequest {
 		ViewportWidth:   r.FormValue("viewport_width"),
 		ViewportHeight:  r.FormValue("viewport_height"),
 		NormalizeRaster: normalizeRaster == "true" || normalizeRaster == "1",
+		SplitPolicy:     r.FormValue("split_policy"),
 	})
+}
+
+func parseMultipartImageOptions(r *http.Request, req *BuildRequest, count int) error {
+	fields := r.MultipartForm.Value["image_options"]
+	switch len(fields) {
+	case 0:
+		return parseBuildImageOptions(nil, req, count)
+	case 1:
+		return parseBuildImageOptions([]byte(fields[0]), req, count)
+	default:
+		return build.ErrImageOptions
+	}
+}
+
+func parseBuildImageOptions(raw []byte, req *BuildRequest, count int) error {
+	if raw != nil {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req.ImageOptions); err != nil {
+			return build.ErrImageOptions
+		}
+		if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+			return build.ErrImageOptions
+		}
+	}
+	return build.ValidateImageOptions(req.SplitPolicy, req.ImageOptions, count)
 }
 
 func normalizeBuildRequest(req BuildRequest) BuildRequest {
@@ -229,6 +258,10 @@ func buildRequestError(err error) error {
 		return newBadRequestError("invalid_layout", "Invalid layout.", err)
 	case errors.Is(err, build.ErrSpread):
 		return newBadRequestError("invalid_spread", "Invalid spread.", err)
+	case errors.Is(err, build.ErrSplitPolicy):
+		return newBadRequestError("invalid_split_policy", "Invalid split policy.", err)
+	case errors.Is(err, build.ErrImageOptions):
+		return newBadRequestError("invalid_image_options", "Invalid split or placement options for the submitted images.", err)
 	case errors.Is(err, build.ErrViewportMode):
 		return newBadRequestError("invalid_viewport_mode", "Invalid viewport mode.", err)
 	case errors.Is(err, build.ErrViewportDimensions):

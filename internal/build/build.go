@@ -28,6 +28,8 @@ var (
 	ErrPageLimit          = errors.New("page limit exceeded")
 	ErrLayout             = errors.New("invalid layout")
 	ErrSpread             = errors.New("invalid spread")
+	ErrSplitPolicy        = errors.New("invalid split policy")
+	ErrImageOptions       = errors.New("invalid image options")
 	ErrViewportMode       = errors.New("invalid viewport mode")
 	ErrViewportDimensions = errors.New("invalid viewport dimensions")
 	ErrRasterMode         = errors.New("invalid raster normalization mode")
@@ -51,6 +53,14 @@ type Options struct {
 	ViewportWidth   string
 	ViewportHeight  string
 	NormalizeRaster bool
+	SplitPolicy     string
+	ImageOptions    []ImageOptions
+}
+
+// ImageOptions overrides the book defaults for a single input.
+type ImageOptions struct {
+	Split     string `json:"split"`
+	Placement string `json:"placement"`
 }
 
 // Image is an input in the requested reading order. Reader must stay open
@@ -162,6 +172,9 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 	if err != nil {
 		return nil, err
 	}
+	if err := ValidateImageOptions(req.SplitPolicy, req.ImageOptions, len(images)); err != nil {
+		return nil, err
+	}
 	mode, viewport, err := parseBuildViewport(req, layout)
 	if err != nil {
 		return nil, err
@@ -186,7 +199,10 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 	if err != nil {
 		return nil, err
 	}
-	plan, pageCount := planBuildPages(dimensions, spread, req.Direction, req.Cover)
+	plan, pageCount, err := planBuildPages(dimensions, spread, req)
+	if err != nil {
+		return nil, err
+	}
 	if err := ValidatePageCount(pageCount); err != nil {
 		return nil, err
 	}
@@ -313,34 +329,81 @@ func validateBuildImages(ctx context.Context, images []Image, limits buildDimens
 	return dimensions, nil
 }
 
-func planBuildPages(dimensions []image.Point, spread, direction string, cover bool) ([]buildImagePlan, int) {
+// ValidateImageOptions checks the transport-independent shape before loading inputs.
+func ValidateImageOptions(policy string, overrides []ImageOptions, count int) error {
+	switch policy {
+	case "", "auto", "keep":
+	default:
+		return fmt.Errorf("%w: %q", ErrSplitPolicy, policy)
+	}
+	if overrides != nil && len(overrides) != count {
+		return fmt.Errorf("%w: expected %d entries, got %d", ErrImageOptions, count, len(overrides))
+	}
+	for i, override := range overrides {
+		switch override.Split {
+		case "", "auto", "split", "keep":
+		default:
+			return fmt.Errorf("%w: invalid split for image %d", ErrImageOptions, i+1)
+		}
+		switch override.Placement {
+		case "", "auto", "center", "left", "right":
+		default:
+			return fmt.Errorf("%w: invalid placement for image %d", ErrImageOptions, i+1)
+		}
+	}
+	return nil
+}
+
+func planBuildPages(dimensions []image.Point, spread string, req Options) ([]buildImagePlan, int, error) {
 	plan := make([]buildImagePlan, len(dimensions))
 	bodyCount := 0
 	for i, size := range dimensions {
+		var override ImageOptions
+		if req.ImageOptions != nil {
+			override = req.ImageOptions[i]
+		}
 		switch {
-		case cover && i == 0:
+		case req.Cover && i == 0:
 			plan[i] = buildImagePlan{cover: true, pages: []buildPage{{size, "center"}}}
-		case size.X > size.Y:
+		case shouldSplitBuildImage(size, req.SplitPolicy, override.Split):
+			if size.X < 2 {
+				return nil, 0, fmt.Errorf("%w: image %d needs at least two columns to split", ErrImageOptions, i+1)
+			}
 			leftWidth := size.X / 2
 			pages := []buildPage{
 				{image.Pt(leftWidth, size.Y), "left"},
 				{image.Pt(size.X-leftWidth, size.Y), "right"},
 			}
-			if direction != "ltr" {
+			if req.Direction != "ltr" {
 				pages[0], pages[1] = pages[1], pages[0]
 			}
 			plan[i] = buildImagePlan{pages: pages}
 			bodyCount += 2
 		default:
-			plan[i] = buildImagePlan{pages: []buildPage{{size, calculatePageSpread(bodyCount, spread)}}}
+			placement := override.Placement
+			if placement == "" || placement == "auto" {
+				placement = calculatePageSpread(bodyCount, spread)
+			}
+			plan[i] = buildImagePlan{pages: []buildPage{{size, placement}}}
 			bodyCount++
 		}
 		plan[i].size = size
 	}
-	if cover {
+	if req.Cover {
 		bodyCount++
 	}
-	return plan, bodyCount
+	return plan, bodyCount, nil
+}
+
+func shouldSplitBuildImage(size image.Point, policy, override string) bool {
+	switch override {
+	case "split":
+		return true
+	case "keep":
+		return false
+	default:
+		return policy != "keep" && size.X > size.Y
+	}
 }
 
 func automaticBuildViewport(plan []buildImagePlan) image.Point {
@@ -380,7 +443,7 @@ func addBuildImage(doc *epub.Document, input Image, plan buildImagePlan, viewpor
 	if err != nil {
 		return err
 	}
-	if normalizeRaster && format == "gif" {
+	if format == "gif" {
 		img = placeBuildGIFFrame(img, plan.size)
 	}
 	pageImages := []image.Image{img}
@@ -392,11 +455,10 @@ func addBuildImage(doc *epub.Document, input Image, plan buildImagePlan, viewpor
 	}
 
 	outputFormat := format
-	var assetLimit int64
 	if normalizeRaster {
 		outputFormat = "png"
-		assetLimit = config.MaxAssetBytes()
 	}
+	assetLimit := config.MaxAssetBytes()
 	for i, pageImage := range pageImages {
 		if err := scratch.ctx.Err(); err != nil {
 			return err

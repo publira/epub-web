@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent, useId, useRef } from "react";
 import { getEmptyBuildValues } from "#components/build/build-draft";
 import { UploadPicker } from "#components/editor/upload-picker";
 import { DiscardUploads, UploadStatus } from "#components/editor/upload-status";
+import { createBuildAsset } from "#lib/build";
 import { formatSizeLabel } from "#lib/format";
 import { useAppConfigPromise, useAppIntl, useDrop } from "#lib/hooks";
 import { localized } from "#lib/i18n";
@@ -370,9 +371,13 @@ export const ExtractForm = () => {
     );
     setBuildValues((previous) => ({
       ...previous,
-      buildFiles: [
-        ...previous.buildFiles,
-        ...files.filter((file) => !previous.buildFiles.includes(file)),
+      buildAssets: [
+        ...previous.buildAssets,
+        ...files
+          .filter(
+            (file) => !previous.buildAssets.some((asset) => asset.file === file)
+          )
+          .map(createBuildAsset),
       ],
     }));
     setTransferred(files.length);
@@ -443,8 +448,8 @@ export const ExtractForm = () => {
             void handleExtractFileChange(null);
             setBuildValues((previous) => ({
               ...previous,
-              buildFiles: previous.buildFiles.filter(
-                (file) => !("project" in file)
+              buildAssets: previous.buildAssets.filter(
+                ({ file }) => !("project" in file)
               ),
             }));
           }}

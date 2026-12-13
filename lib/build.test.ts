@@ -3,7 +3,7 @@ import { vi, describe, expect, it } from "vitest";
 import { loadMessages } from "#locales";
 
 import {
-  buildFileKey,
+  createBuildAsset,
   compareFilesByLastModified,
   compareFilesByName,
   getFileImagePixels,
@@ -32,10 +32,13 @@ describe("build helpers", () => {
     ).toStrictEqual(["page-2.png", "Page-1.png", "page-10.png"]);
   }, 1000);
 
-  it("buildFileKey() returns stable key from file metadata", () => {
+  it("assigns a distinct asset ID to each occurrence of the same file", () => {
     const file = createMockFile("page-01.png", 1024, 123_456);
-    expect(buildFileKey(file)).toBe("page-01.png:1024:123456");
-  }, 1000);
+    const first = createBuildAsset(file);
+    const second = createBuildAsset(file);
+    expect(first.id).not.toBe(second.id);
+    expect(first.file).toBe(second.file);
+  });
 
   it("getFileImagePixels() returns width * height and closes bitmap", async () => {
     const close = vi.fn<() => void>();

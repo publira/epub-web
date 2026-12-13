@@ -51,6 +51,23 @@
       "pixelsUnreadable": "画像の解像度を確認できませんでした。別の画像でお試しください。",
       "selectImages": "画像ファイルを選択してください。"
     },
+    "imageOptions": {
+      "auto": "本全体の設定に従う",
+      "autoPlacement": "自動",
+      "invalid": "画像の分割と配置の設定を確認してください。",
+      "invalidPolicy": "横長画像の処理方法を選択してください。",
+      "keep": "分割しない",
+      "placementFor": "{name}のページ配置",
+      "placementLabel": "配置",
+      "policy": "横長画像の処理",
+      "replace": "画像を差し替え",
+      "replaceNamed": "{name}を差し替え",
+      "split": "左右に分割",
+      "splitFor": "{name}の分割設定",
+      "splitLabel": "分割",
+      "splitLandscape": "横長画像を自動で分割",
+      "tooNarrow": "分割するには画像の幅が2ピクセル以上必要です。"
+    },
     "imagePicker": {
       "cta": "画像を選択",
       "helper": "クリックまたはドラッグ＆ドロップで画像を追加（複数選択可）"

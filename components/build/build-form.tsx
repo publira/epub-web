@@ -18,7 +18,6 @@ import {
   useEffect,
   useEffectEvent,
   useId,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -29,11 +28,12 @@ import { getSafeImageConcurrency, mapConcurrent } from "#lib/async";
 import {
   compareFilesByLastModified,
   compareFilesByName,
+  createBuildAsset,
   getFileImagePixels,
+  isBuildImageFile,
   validateSelectedBuildFiles,
 } from "#lib/build";
-import { getSpreadStartIndex } from "#lib/comic-viewer";
-import type { ComicViewerSpreadPosition } from "#lib/comic-viewer";
+import type { BuildImageOptions, BuildSplitPolicy } from "#lib/build";
 import { formatLanguageName } from "#lib/format";
 import {
   useAppConfig,
@@ -48,7 +48,6 @@ import { ApiError, buildMutationFn, getApiErrorMessage } from "#lib/mutations";
 import type { UploadSource } from "#lib/uploads";
 import { triggerDownload, triggerURLDownload } from "#lib/utils";
 
-import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import {
   useDraftState,
   useDraftUploads,
@@ -70,17 +69,6 @@ import {
 } from "./build-viewport-controls";
 import { SortableImagePreviewList } from "./sortable-image-preview-list";
 import { useBuildImagePreviews } from "./use-build-image-previews";
-
-const getViewerFirstPageSpread = (
-  cover: boolean,
-  spread: string
-): ComicViewerSpreadPosition => {
-  if (cover || spread === "center") {
-    return "center";
-  }
-
-  return spread === "left" ? "left" : "right";
-};
 
 // A new field takes an ID none of the current ones has, including those of a
 // form taken back from its draft.
@@ -336,7 +324,7 @@ export const BuildForm = () => {
           .filter((name) => name.length > 0);
 
         const { directUploads, supportedLanguages } = await config;
-        let files = value.buildFiles;
+        let files = value.buildAssets.map(({ file }) => file);
         if (directUploads) {
           if (files.length === 0) {
             setClientValidationError(localized("error.noImagesProvided"));
@@ -367,16 +355,25 @@ export const BuildForm = () => {
 
         clearClientValidationBlock();
 
+        const imageOptions = value.buildAssets.map(({ options }) => options);
         await mutation
           .mutateAsync({
             authors,
             cover: value.cover,
             direction: value.direction,
             files,
+            ...(imageOptions.some(
+              ({ split, placement }) =>
+                (split && split !== "auto") ||
+                (placement && placement !== "auto")
+            ) && { imageOptions }),
             language:
               value.language || resolveEpubLanguage(locale, supportedLanguages),
             layout: "pre-paginated",
             spread: value.spread,
+            ...(value.splitPolicy !== "auto" && {
+              splitPolicy: value.splitPolicy,
+            }),
             title,
             viewport,
           })
@@ -400,16 +397,15 @@ export const BuildForm = () => {
     setShouldResetForm(false);
   }, [form, setIsLanguagePicked, setShouldResetForm, shouldResetForm]);
 
-  const buildFilesCount = useStore(
-    form.store,
-    (s) => s.values.buildFiles.length
-  );
-  const buildFiles = useStore(form.store, (s) => s.values.buildFiles);
+  const buildAssets = useStore(form.store, (s) => s.values.buildAssets);
 
   const syncUploads = useEffectEvent(async (signal: AbortSignal) => {
     const { directUploads } = await config;
     if (directUploads && !signal.aborted) {
-      uploads.sync(draft.read().buildFiles, prepareUpload);
+      uploads.sync(
+        draft.read().buildAssets.map(({ file }) => file),
+        prepareUpload
+      );
     }
   });
 
@@ -417,65 +413,20 @@ export const BuildForm = () => {
     const controller = new AbortController();
     void syncUploads(controller.signal);
     return () => controller.abort();
-  }, [buildFiles, config]);
+  }, [buildAssets, config]);
 
   const buildCover = useStore(form.store, (s) => s.values.cover);
   const buildDirection = useStore(form.store, (s) => s.values.direction);
   const buildSpread = useStore(form.store, (s) => s.values.spread);
+  const splitPolicy = useStore(form.store, (s) => s.values.splitPolicy);
   const buildTitle = useStore(form.store, (s) => s.values.title);
   const viewportValues = useStore(form.store, (s) => s.values.viewport);
   const viewport = getBuildViewport(viewportValues);
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
-  const imagePreviews = useBuildImagePreviews(buildFiles);
+  const imagePreviews = useBuildImagePreviews(buildAssets);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [isPreviewViewerOpen, setIsPreviewViewerOpen] = useState(false);
-  const previewViewerDialogRef = useRef<HTMLDialogElement>(null);
-  const viewerReadingDirection = buildDirection === "ltr" ? "ltr" : "rtl";
-  const viewerFirstPageSpread = getViewerFirstPageSpread(
-    buildCover,
-    buildSpread
-  );
-  const viewerSpreadStartIndex = useMemo(
-    () =>
-      getSpreadStartIndex({
-        firstPageSpread: viewerFirstPageSpread,
-        pageCount: imagePreviews.length,
-        readingDirection: viewerReadingDirection,
-      }),
-    [imagePreviews.length, viewerFirstPageSpread, viewerReadingDirection]
-  );
-  const viewerPages = useMemo(
-    () =>
-      imagePreviews.map((preview) => ({
-        id: preview.id,
-        mimeType: preview.mimeType,
-        src: preview.url,
-        title: preview.name,
-      })),
-    [imagePreviews]
-  );
-  const handleOpenPreviewViewer = useCallback(() => {
-    setIsPreviewViewerOpen(true);
-  }, []);
-  const handleClosePreviewViewer = useCallback(() => {
-    setIsPreviewViewerOpen(false);
-  }, []);
-
-  useEffect(() => {
-    const dialog = previewViewerDialogRef.current;
-    if (isPreviewViewerOpen && dialog && !dialog.open) {
-      dialog.showModal();
-    }
-  }, [isPreviewViewerOpen]);
-
-  const activePreview = useMemo(() => {
-    if (activeId === null) {
-      return null;
-    }
-
-    return imagePreviews.find((preview) => preview.id === activeId) ?? null;
-  }, [activeId, imagePreviews]);
+  const activePreview = imagePreviews.find(({ id }) => id === activeId) ?? null;
 
   const handleSubmit = useCallback<React.SubmitEventHandler<HTMLFormElement>>(
     (e) => {
@@ -534,11 +485,7 @@ export const BuildForm = () => {
         return;
       }
 
-      const imageFiles = files.filter(
-        (file) =>
-          file.type.startsWith("image/") ||
-          /\.(?<ext>png|jpe?g|gif|webp|avif|bmp|svg)$/iu.test(file.name)
-      );
+      const imageFiles = files.filter(isBuildImageFile);
       if (imageFiles.length === 0) {
         setError(() => localized("build.error.selectImages"));
         setSuccess(null);
@@ -549,11 +496,11 @@ export const BuildForm = () => {
       // the way, so the batch joins the draft as it is then.
       const { maxPages } = await config;
       const values = draft.read();
-      const nextFiles = [
-        ...values.buildFiles,
-        ...imageFiles.toSorted(compareFilesByName),
+      const nextAssets = [
+        ...values.buildAssets,
+        ...imageFiles.toSorted(compareFilesByName).map(createBuildAsset),
       ];
-      if (maxPages > 0 && nextFiles.length > maxPages) {
+      if (maxPages > 0 && nextAssets.length > maxPages) {
         setClientValidationError(
           localized("error.pageLimit.known", { max: maxPages })
         );
@@ -563,7 +510,7 @@ export const BuildForm = () => {
       clearClientValidationBlock();
       setError(null);
       setSuccess(null);
-      draft.write({ ...values, buildFiles: nextFiles });
+      draft.write({ ...values, buildAssets: nextAssets });
     },
     [
       clearClientValidationBlock,
@@ -582,11 +529,7 @@ export const BuildForm = () => {
         return;
       }
 
-      const droppedImages = droppedFiles.filter(
-        (file) =>
-          file.type.startsWith("image/") ||
-          /\.(?<ext>png|jpe?g|gif|webp|avif|bmp|svg)$/iu.test(file.name)
-      );
+      const droppedImages = droppedFiles.filter(isBuildImageFile);
       if (droppedImages.length === 0) {
         setClientValidationError(localized("build.dropImages"));
         return;
@@ -596,11 +539,11 @@ export const BuildForm = () => {
       // the way, so the batch joins the draft as it is then.
       const { maxPages } = await config;
       const values = draft.read();
-      const nextFiles = [
-        ...values.buildFiles,
-        ...droppedImages.toSorted(compareFilesByName),
+      const nextAssets = [
+        ...values.buildAssets,
+        ...droppedImages.toSorted(compareFilesByName).map(createBuildAsset),
       ];
-      if (maxPages > 0 && nextFiles.length > maxPages) {
+      if (maxPages > 0 && nextAssets.length > maxPages) {
         setClientValidationError(
           localized("error.pageLimit.known", { max: maxPages })
         );
@@ -610,7 +553,7 @@ export const BuildForm = () => {
       clearClientValidationBlock();
       setError(null);
       setSuccess(null);
-      draft.write({ ...values, buildFiles: nextFiles });
+      draft.write({ ...values, buildAssets: nextAssets });
     },
     [
       clearClientValidationBlock,
@@ -629,51 +572,55 @@ export const BuildForm = () => {
     }
   }, isSubmitting);
 
-  const handleRemoveImage = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      if (isSubmitting) {
-        return;
-      }
-
-      const { index } = (e.currentTarget as HTMLButtonElement).dataset;
-      const indexNum = Math.trunc(Number(index || "0"));
-      setError(null);
-      setSuccess(null);
-      form.setFieldValue(
-        "buildFiles",
-        buildFiles.filter((_, fileIndex) => fileIndex !== indexNum)
-      );
-    },
-    [buildFiles, form, isSubmitting, setError, setSuccess]
-  );
-
-  const handleRemoveAllImages = useCallback(() => {
-    if (isSubmitting) {
-      return;
-    }
-
+  const handleRemoveImage = (id: string) => {
     setError(null);
     setSuccess(null);
-    form.setFieldValue("buildFiles", []);
-  }, [form, isSubmitting, setError, setSuccess]);
+    form.setFieldValue("buildAssets", (assets) =>
+      assets.filter((asset) => asset.id !== id)
+    );
+  };
 
-  const handleSortByName = useCallback(() => {
-    if (isSubmitting || buildFiles.length === 0) {
+  const handleReplaceImage = (id: string, file: File) => {
+    if (!isBuildImageFile(file)) {
+      setError(() => localized("build.error.selectImages"));
+      setSuccess(null);
       return;
     }
+    setError(null);
+    setSuccess(null);
+    form.setFieldValue("buildAssets", (assets) =>
+      assets.map((asset) => (asset.id === id ? { ...asset, file } : asset))
+    );
+  };
 
-    const sorted = buildFiles.toSorted(compareFilesByName);
-    form.setFieldValue("buildFiles", sorted);
-  }, [buildFiles, form, isSubmitting]);
+  const handleImageOptions = (id: string, options: BuildImageOptions) => {
+    setError(null);
+    form.setFieldValue("buildAssets", (assets) =>
+      assets.map((asset) =>
+        asset.id === id
+          ? { ...asset, options: { ...asset.options, ...options } }
+          : asset
+      )
+    );
+  };
 
-  const handleSortByDate = useCallback(() => {
-    if (isSubmitting || buildFiles.length === 0) {
-      return;
-    }
+  const handleRemoveAllImages = () => {
+    setError(null);
+    setSuccess(null);
+    form.setFieldValue("buildAssets", []);
+  };
 
-    const sorted = buildFiles.toSorted(compareFilesByLastModified);
-    form.setFieldValue("buildFiles", sorted);
-  }, [buildFiles, form, isSubmitting]);
+  const handleSortByName = () => {
+    form.setFieldValue("buildAssets", (assets) =>
+      assets.toSorted((a, b) => compareFilesByName(a.file, b.file))
+    );
+  };
+
+  const handleSortByDate = () => {
+    form.setFieldValue("buildAssets", (assets) =>
+      assets.toSorted((a, b) => compareFilesByLastModified(a.file, b.file))
+    );
+  };
 
   const handleCoverChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -738,11 +685,14 @@ export const BuildForm = () => {
 
   useEffect(() => {
     const controller = new AbortController();
-    void revalidateIfBlocked(buildFiles, controller.signal);
+    void revalidateIfBlocked(
+      buildAssets.map(({ file }) => file),
+      controller.signal
+    );
     return () => {
       controller.abort();
     };
-  }, [buildFiles]);
+  }, [buildAssets]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -772,12 +722,8 @@ export const BuildForm = () => {
         return;
       }
 
-      const oldIndex = imagePreviews.findIndex(
-        (preview) => preview.id === active.id
-      );
-      const newIndex = imagePreviews.findIndex(
-        (preview) => preview.id === over.id
-      );
+      const oldIndex = buildAssets.findIndex((asset) => asset.id === active.id);
+      const newIndex = buildAssets.findIndex((asset) => asset.id === over.id);
 
       if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
         return;
@@ -786,11 +732,11 @@ export const BuildForm = () => {
       setError(null);
       setSuccess(null);
       form.setFieldValue(
-        "buildFiles",
-        arrayMove(buildFiles, oldIndex, newIndex)
+        "buildAssets",
+        arrayMove(buildAssets, oldIndex, newIndex)
       );
     },
-    [buildFiles, form, imagePreviews, isSubmitting, setError, setSuccess]
+    [buildAssets, form, isSubmitting, setError, setSuccess]
   );
 
   return (
@@ -910,6 +856,32 @@ export const BuildForm = () => {
           </form.Field>
         </div>
 
+        <form.Field name="splitPolicy">
+          {(field) => (
+            <div className="grid gap-1.5">
+              <label
+                className="font-medium"
+                htmlFor={`${fieldId}-split-policy`}
+              >
+                {t("build.imageOptions.policy")}
+              </label>
+              <SelectInput
+                id={`${fieldId}-split-policy`}
+                value={field.state.value}
+                onValueChange={(value) =>
+                  field.handleChange(value as BuildSplitPolicy)
+                }
+                disabled={isSubmitting}
+              >
+                <option value="auto">
+                  {t("build.imageOptions.splitLandscape")}
+                </option>
+                <option value="keep">{t("build.imageOptions.keep")}</option>
+              </SelectInput>
+            </div>
+          )}
+        </form.Field>
+
         <form.Field name="viewport">
           {(field) => (
             <BuildViewportControls
@@ -922,7 +894,7 @@ export const BuildForm = () => {
         </form.Field>
 
         <form.Field
-          name="buildFiles"
+          name="buildAssets"
           validators={{
             onSubmit: ({ value }) => {
               if (value.length === 0) {
@@ -972,20 +944,12 @@ export const BuildForm = () => {
         </form.Field>
 
         <p className="m-0 text-muted-foreground">
-          {t("build.selectedCount", { count: buildFilesCount })}
+          {t("build.selectedCount", { count: buildAssets.length })}
         </p>
 
         {imagePreviews.length > 0 && (
           <div className="grid gap-3">
-            <div className="flex flex-row-reverse flex-wrap items-center justify-between gap-2">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={isSubmitting}
-                onClick={handleOpenPreviewViewer}
-              >
-                {t("common.openInComicViewer")}
-              </Button>
+            <div className="flex flex-wrap items-center gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
@@ -1023,8 +987,13 @@ export const BuildForm = () => {
             >
               <SortableImagePreviewList
                 sensors={sensors}
-                cover={buildCover}
-                direction={buildDirection}
+                settings={{
+                  cover: buildCover,
+                  direction: buildDirection,
+                  spread: buildSpread,
+                  splitPolicy,
+                }}
+                title={buildTitle.trim() || "Untitled"}
                 viewport={viewport}
                 imagePreviews={imagePreviews}
                 activePreview={activePreview}
@@ -1033,6 +1002,8 @@ export const BuildForm = () => {
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
                 onRemoveImage={handleRemoveImage}
+                onReplaceImage={handleReplaceImage}
+                onImageOptions={handleImageOptions}
               />
             </Suspense>
           </div>
@@ -1091,17 +1062,6 @@ export const BuildForm = () => {
           <span>{t(isSubmitting ? "build.submitting" : "build.submit")}</span>
         </Button>
       </form>
-
-      {isPreviewViewerOpen && (
-        <ComicViewerDialog
-          dialogRef={previewViewerDialogRef}
-          onClose={handleClosePreviewViewer}
-          pages={viewerPages}
-          readingDirection={viewerReadingDirection}
-          spreadStartIndex={viewerSpreadStartIndex}
-          title={buildTitle.trim() || "Untitled"}
-        />
-      )}
 
       {error && (
         <p className="mb-0 font-medium text-destructive">{error(intl)}</p>
