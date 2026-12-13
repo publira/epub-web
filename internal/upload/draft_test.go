@@ -1,0 +1,155 @@
+package upload
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func TestDraftRestoresCompletedPUTAndChecksObjectPresence(t *testing.T) {
+	store := newTestStore(t)
+	service := testSession(store)
+	ctx := t.Context()
+	initial, err := service.ReadDraft(ctx)
+	if err != nil || initial.Saved || initial.Expires != service.session.Expires {
+		t.Fatalf("unexpected initial draft: %+v, %v", initial, err)
+	}
+
+	projectID := uuid.New()
+	uploaded, interrupted, expired := uuid.New(), uuid.New(), uuid.New()
+	files := []File{
+		{ID: uploaded, Name: "first.png", Size: 5},
+		{ID: interrupted, Name: "second.png", Size: 5},
+		{ID: expired, Name: "third.png", Size: 5},
+	}
+	if _, err := service.Sign(ctx, projectID, Build, files); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{uploaded, expired} {
+		key, err := service.inputKey(projectID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.objects[key] = []byte("image")
+		if id == expired {
+			if _, err := service.Confirm(ctx, projectID, []uuid.UUID{id}); err != nil {
+				t.Fatal(err)
+			}
+			delete(store.objects, key)
+		}
+	}
+	document := &DraftDocument{
+		Version: 1, Projects: []uuid.UUID{projectID}, Editor: []byte(`{"title":"Book"}`),
+		Refs: []DraftRef{
+			{Project: projectID, Asset: uploaded, Kind: "input"},
+			{Project: projectID, Asset: interrupted, Kind: "input"},
+			{Project: projectID, Asset: expired, Kind: "input"},
+		},
+	}
+	saved, err := service.SaveDraft(ctx, initial.DraftVersion, document)
+	if err != nil || !saved.Saved {
+		t.Fatalf("save: %+v, %v", saved, err)
+	}
+	restored, err := service.RestoreDraft(ctx, saved.DraftVersion)
+	if err != nil || string(restored.Document.Editor) != string(document.Editor) ||
+		!slices.Equal(restored.Available, document.Refs[:1]) {
+		t.Fatalf("restore returned unexpected files: %+v, %v", restored, err)
+	}
+	conversion, err := service.Begin(ctx, projectID, []uuid.UUID{uploaded}, Build)
+	if err != nil || conversion.Inputs[0].Name != "first.png" {
+		t.Fatalf("completed PUT was not usable for conversion: %+v, %v", conversion, err)
+	}
+	conversion.End(ctx)
+
+	other := testSession(store)
+	if _, err := other.RestoreDraft(ctx, saved.DraftVersion); !errors.Is(err, ErrSession) {
+		t.Fatalf("foreign session could restore document: %v", err)
+	}
+	service.now = func() time.Time { return service.session.Expires }
+	if _, err := service.RestoreDraft(ctx, saved.DraftVersion); !errors.Is(err, ErrSession) {
+		t.Fatalf("expired session could restore document: %v", err)
+	}
+}
+
+func TestDraftConcurrentSavesAndDiscardDoNotReviveStaleVersions(t *testing.T) {
+	store := newTestStore(t)
+	service := testSession(store)
+	ctx := t.Context()
+	initial, err := service.ReadDraft(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID, assetID := uuid.New(), uuid.New()
+	if _, err := service.Sign(ctx, projectID, Extract, []File{{ID: assetID, Name: "book.epub", Size: 4}}); err != nil {
+		t.Fatal(err)
+	}
+	document := &DraftDocument{Version: 1, Projects: []uuid.UUID{projectID}, Editor: []byte(`{}`)}
+	type result struct {
+		status DraftStatus
+		err    error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			status, err := service.SaveDraft(ctx, initial.DraftVersion, document)
+			results <- result{status: status, err: err}
+		}()
+	}
+	first, second := <-results, <-results
+	if errors.Is(first.err, ErrDraftConflict) {
+		first, second = second, first
+	}
+	if first.err != nil || !errors.Is(second.err, ErrDraftConflict) {
+		t.Fatalf("one concurrent save should succeed: %v, %v", first.err, second.err)
+	}
+
+	if _, err := service.DiscardDraft(ctx, initial.DraftVersion); !errors.Is(err, ErrDraftConflict) {
+		t.Fatalf("stale discard did not conflict: %v", err)
+	}
+	store.sealError = errors.New("temporary outage")
+	if _, err := service.DiscardDraft(ctx, first.status.DraftVersion); !errors.Is(err, store.sealError) {
+		t.Fatalf("cleanup failure was not reported: %v", err)
+	}
+	pending, err := service.ReadDraft(ctx)
+	if err != nil || pending.Saved || !pending.Deleting {
+		t.Fatalf("discarded draft should only expose pending cleanup: %+v, %v", pending, err)
+	}
+	if _, err := service.Renew(ctx, projectID, []uuid.UUID{assetID}); !errors.Is(err, ErrMissing) {
+		t.Fatalf("discard should revoke access before cleanup: %v", err)
+	}
+	if _, err := service.SaveDraft(ctx, first.status.DraftVersion, document); !errors.Is(err, ErrDraftConflict) {
+		t.Fatalf("stale save resurrected a discarded draft: %v", err)
+	}
+	store.sealError = nil
+	discarded, err := service.DiscardDraft(ctx, pending.DraftVersion)
+	if err != nil || discarded.Saved || discarded.Deleting {
+		t.Fatalf("discard retry failed: %+v, %v", discarded, err)
+	}
+}
+
+func TestDraftInvalidOrOversizedSaveKeepsLastRevision(t *testing.T) {
+	service := testSession(newTestStore(t))
+	ctx := t.Context()
+	initial, err := service.ReadDraft(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := service.SaveDraft(ctx, initial.DraftVersion, &DraftDocument{Version: 1, Editor: []byte(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SaveDraft(ctx, saved.DraftVersion, &DraftDocument{Version: 2, Editor: []byte(`{}`)}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unsupported version should fail: %v", err)
+	}
+	oversized := &DraftDocument{Version: 1, Editor: []byte(`{"title":"` + strings.Repeat("a", MaxDraftBytes) + `"}`)}
+	if _, err := service.SaveDraft(ctx, saved.DraftVersion, oversized); !errors.Is(err, ErrQuota) {
+		t.Fatalf("oversized document should fail: %v", err)
+	}
+	if _, err := service.RestoreDraft(ctx, saved.DraftVersion); err != nil {
+		t.Fatalf("failed saves affected last good draft: %v", err)
+	}
+}

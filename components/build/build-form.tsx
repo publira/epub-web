@@ -68,6 +68,7 @@ import {
   getBuildMetadata,
 } from "./build-metadata-controls";
 import { BuildQualityControls } from "./build-quality-controls";
+import { BuildResultDownload, useBuildResult } from "./build-result-download";
 import {
   BuildViewportControls,
   getBuildViewport,
@@ -161,6 +162,7 @@ export const BuildForm = () => {
     null
   );
 
+  const { recordOutput, clearOutput } = useBuildResult();
   const config = useAppConfigPromise();
   const uploads = useDraftUploads("build");
 
@@ -225,6 +227,7 @@ export const BuildForm = () => {
       clearClientValidationBlock();
       if ("url" in result) {
         triggerURLDownload(result.url, result.filename);
+        recordOutput(result);
       } else {
         triggerDownload(result.blob, result.filename);
       }
@@ -1059,6 +1062,7 @@ export const BuildForm = () => {
             uploads.read()?.discardAll();
             draft.write(getEmptyBuildValues());
             setBuildImport(null);
+            clearOutput();
             setIsLanguagePicked(false);
             setError(null);
             setSuccess(null);
@@ -1083,6 +1087,7 @@ export const BuildForm = () => {
         </Button>
       </form>
 
+      <BuildResultDownload queue={uploads.queue} />
       {error && (
         <p className="mb-0 font-medium text-destructive">{error(intl)}</p>
       )}

@@ -62,6 +62,7 @@ func New(store *storage.Store, session Session) Service {
 
 type ledger struct {
 	Projects       map[uuid.UUID]*project
+	Draft          draftRecord `json:",omitzero"`
 	Assets         int
 	Bytes          int64
 	OutputBytes    int64
@@ -82,6 +83,7 @@ type project struct {
 	LeaseEnd       time.Time
 	Extracted      map[uuid.UUID]File
 	Archive        uuid.UUID
+	BuildOutputs   map[uuid.UUID]bool `json:",omitempty"`
 	PendingOutputs map[uuid.UUID]bool `json:",omitempty"`
 	Cleaned        bool               `json:",omitempty"`
 }

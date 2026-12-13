@@ -24,6 +24,7 @@ import {
   getApiErrorMessage,
   inspectMutationFn,
 } from "#lib/mutations";
+import type { UploadSource } from "#lib/uploads";
 import { triggerDownload, triggerURLDownload } from "#lib/utils";
 import { zipAsync } from "#lib/zip";
 
@@ -144,7 +145,7 @@ export const ExtractForm = () => {
   };
 
   const getExtractClientValidationError = async (
-    file: File | null
+    file: UploadSource | null
   ): Promise<LocalizedText | null> => {
     if (!file) {
       return localized("extract.error.selectEpub");
@@ -181,21 +182,24 @@ export const ExtractForm = () => {
     );
   };
 
-  const getUploadRefs = async (file: File) => {
+  const getConversionInput = async (file: UploadSource) => {
     const { directUploads } = await config;
     if (!directUploads) {
-      return;
+      if ("project" in file) {
+        throw new ApiError("upload_unavailable", "");
+      }
+      return { file };
     }
     const queue = uploads.sync([file], uploadFile);
     if (!queue) {
       throw new ApiError("missing_epub_file", "");
     }
-    return queue.ready();
+    return { file, uploads: await queue.ready() };
   };
 
   const mutation = useMutation({
-    mutationFn: async (file: File) =>
-      extractMutationFn({ file, uploads: await getUploadRefs(file) }),
+    mutationFn: async (file: UploadSource) =>
+      extractMutationFn(await getConversionInput(file)),
     onError: async (caughtError, file) => {
       if (draft.read().extractFile === file) {
         await reportError(caughtError);
@@ -218,7 +222,7 @@ export const ExtractForm = () => {
   });
 
   const form = useForm({
-    defaultValues: { extractFile: null as File | null },
+    defaultValues: { extractFile: null as UploadSource | null },
     onSubmit: async ({ value }) => {
       if (isSending || inspecting) {
         return;
@@ -307,10 +311,7 @@ export const ExtractForm = () => {
       }
 
       try {
-        const result = await inspectMutationFn({
-          file,
-          uploads: await getUploadRefs(file),
-        });
+        const result = await inspectMutationFn(await getConversionInput(file));
         if (draft.read().extractFile === file) {
           setInspection(result);
         }
@@ -399,10 +400,12 @@ export const ExtractForm = () => {
   const handleDownloadAllImages = async () => {
     if (extractResult && !downloading) {
       if ("project" in extractResult) {
-        triggerURLDownload(
-          extractedAssetURL(extractResult.project, extractResult.archive),
-          extractResult.zipFilename
-        );
+        if (extractResult.archive) {
+          triggerURLDownload(
+            extractedAssetURL(extractResult.project, extractResult.archive),
+            extractResult.zipFilename
+          );
+        }
       } else if (extractResult.zipBlob) {
         triggerDownload(extractResult.zipBlob, extractResult.zipFilename);
       } else {
@@ -567,7 +570,7 @@ export const ExtractForm = () => {
             setBuildValues((previous) => ({
               ...previous,
               buildAssets: previous.buildAssets.filter(
-                ({ file }) => !("project" in file)
+                ({ file }) => !("project" in file) || file.input
               ),
             }));
             setBuildImport((previous) => (previous?.project ? null : previous));
@@ -600,7 +603,11 @@ export const ExtractForm = () => {
       {extractResult && (
         <ExtractedImagesGallery
           items={extractedPreviewItems}
-          onDownloadAllImages={handleDownloadAllImages}
+          onDownloadAllImages={
+            "project" in extractResult && !extractResult.archive
+              ? undefined
+              : handleDownloadAllImages
+          }
           onDownloadImage={handleDownloadImage}
           readingDirection={extractResult.readingDirection}
           spreadStartIndex={extractResult.spreadStartIndex}

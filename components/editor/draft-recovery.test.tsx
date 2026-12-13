@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { getEmptyBuildValues } from "#components/build/build-draft";
+import { TestIntlProvider } from "#components/i18n/test-intl-provider";
+import { captureDraft } from "#lib/editor-draft-values";
+import type { AppConfig } from "#lib/hooks";
+import { AppConfigContext } from "#lib/hooks";
+import { UploadQueue } from "#lib/uploads";
+
+import { DraftRecovery } from "./draft-recovery";
+import {
+  createDrafts,
+  EditorStateProvider,
+  useDraftState,
+} from "./editor-state";
+
+const scope = "922efca4-2d1a-496c-b63a-4a35a7907091";
+const revision = "cca87368-bf06-40a0-8307-939705735789";
+const project = "5d9ce635-6ac1-4b90-85ad-fca1e78a71eb";
+const asset = "1f89c236-65e0-4548-80cf-318f0a865158";
+
+const savedStatus = () => ({
+  deleting: false,
+  expires: new Date(Date.now() + 600_000).toISOString(),
+  revision,
+  saved: true,
+  scope,
+});
+
+const Editor = () => {
+  const [values, setValues] = useDraftState(
+    "build.values",
+    getEmptyBuildValues()
+  );
+  return (
+    <>
+      <span>{values.title || "Empty title"}</span>
+      <button
+        onClick={() => setValues({ ...values, title: "Changed" })}
+        type="button"
+      >
+        Edit title
+      </button>
+    </>
+  );
+};
+
+const showEditor = (directUploads = true) => {
+  const drafts = createDrafts();
+  render(
+    <TestIntlProvider>
+      <AppConfigContext value={Promise.resolve({ directUploads } as AppConfig)}>
+        <EditorStateProvider drafts={drafts}>
+          <DraftRecovery>
+            <Editor />
+          </DraftRecovery>
+        </EditorStateProvider>
+      </AppConfigContext>
+    </TestIntlProvider>
+  );
+  return drafts;
+};
+
+describe(DraftRecovery, () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("waits for a resume decision, restores confirmed files in order, and asks for missing files", async () => {
+    const previous = createDrafts();
+    const page = {
+      id: asset,
+      input: true as const,
+      lastModified: 1,
+      name: "page.png",
+      project,
+      size: 5,
+      type: "image/png",
+      url: "https://bucket.invalid/?signed=private",
+    };
+    const queue = UploadQueue.restore("build", project, [page], []);
+    previous.set("build.uploads", queue);
+    previous.set("build.values", {
+      ...getEmptyBuildValues(),
+      buildAssets: [
+        { file: page, id: "first", options: { split: "keep" } },
+        { file: new File(["image"], "pending.png"), id: "second", options: {} },
+      ],
+      spread: "center",
+      title: "Recovered book",
+    });
+    const document = captureDraft(previous);
+    expect(JSON.stringify(document)).not.toContain("signed=private");
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(savedStatus()))
+      .mockResolvedValueOnce(
+        Response.json({ available: document?.refs, discarded: [], document })
+      );
+    vi.stubGlobal("fetch", fetcher);
+    const drafts = showEditor();
+
+    const resume = await screen.findByRole("button", { name: "Resume draft" });
+    fireEvent.click(resume);
+    await expect(screen.findByText("Recovered book")).resolves.toBeTruthy();
+    expect(
+      screen.getByText(/Select these files again.*pending\.png/u)
+    ).toBeTruthy();
+    const restored = drafts.get("build.uploads") as UploadQueue;
+    await expect(restored.ready()).resolves.toStrictEqual({
+      assets: [asset],
+      project,
+    });
+    expect(restored.snapshot().files[0].file).toMatchObject({
+      url: expect.stringContaining("/api/v1/uploads/download?"),
+    });
+  });
+
+  it("discards the saved draft without loading its contents", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(savedStatus()))
+      .mockResolvedValueOnce(Response.json({ ...savedStatus(), saved: false }));
+    vi.stubGlobal("fetch", fetcher);
+    showEditor();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Discard draft and delete files",
+      })
+    );
+    await vi.waitFor(() => {
+      expect(screen.queryByText("Resume your saved draft?")).toBeNull();
+    });
+    expect(fetcher).toHaveBeenLastCalledWith(
+      "/api/v1/uploads/draft",
+      expect.objectContaining({ method: "DELETE" })
+    );
+    expect(screen.getByText("Empty title")).toBeTruthy();
+  });
+
+  it("keeps the local edits and stops autosaving when another tab changes the draft", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ ...savedStatus(), saved: false }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "draft_conflict", message: "Conflict" },
+          { status: 409 }
+        )
+      );
+    vi.stubGlobal("fetch", fetcher);
+    showEditor();
+    await vi.waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Edit title" }).closest("[inert]")
+      ).toBeNull();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit title" }));
+    await screen.findByRole("alert");
+    expect(screen.getByText(/changed in another tab/u)).toBeTruthy();
+    expect(screen.getByText("Changed")).toBeTruthy();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows an expired session instead of reopening a draft", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "upload_session_expired", message: "Expired" },
+          { status: 401 }
+        )
+      );
+    vi.stubGlobal("fetch", fetcher);
+    showEditor();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/temporary session expired/u);
+    expect(screen.queryByRole("button", { name: "Resume draft" })).toBeNull();
+  });
+
+  it("keeps disabled deployments in memory without calling the draft API", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetcher);
+    showEditor(false);
+    await vi.waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Edit title" }).closest("[inert]")
+      ).toBeNull();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit title" }));
+    expect(screen.getByText("Changed")).toBeTruthy();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

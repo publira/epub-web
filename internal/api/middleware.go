@@ -38,7 +38,7 @@ func withLog(next http.Handler) http.Handler {
 
 func withFetchSiteCheck(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete {
 			fetchSite := r.Header.Get("Sec-Fetch-Site")
 			if fetchSite != "same-origin" {
 				writeJSONError(w, http.StatusForbidden, "forbidden", "Only same-origin requests are allowed.")

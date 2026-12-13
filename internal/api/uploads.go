@@ -139,6 +139,8 @@ func writeUploadError(w http.ResponseWriter, err error) {
 		writeJSONError(w, http.StatusNotFound, "upload_not_found", "The temporary upload could not be found.")
 	case errors.Is(err, upload.ErrPending), errors.Is(err, storage.ErrAlreadyExists):
 		writeJSONError(w, http.StatusConflict, "upload_incomplete", "One or more uploads could not be verified.")
+	case errors.Is(err, upload.ErrDraftConflict):
+		writeJSONError(w, http.StatusConflict, "draft_conflict", "The saved draft has changed.")
 	case errors.Is(err, upload.ErrBusy):
 		writeJSONError(w, http.StatusConflict, "upload_busy", "The upload project is busy. Try again.")
 	case errors.Is(err, upload.ErrRate):
