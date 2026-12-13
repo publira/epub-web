@@ -106,7 +106,7 @@ func TestParseBuildRequest_LanguageAndCover(t *testing.T) {
 
 func TestBuildDocument_SetsLanguage(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Spread: "right", Language: "ja"}, fileHeaders)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Spread: "right", Language: "ja"}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestBuildDocument_SetsLanguage(t *testing.T) {
 
 func TestBuildDocument_SetsCover(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t), testPNGWithSize(t, 20, 20)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Spread: "right", Language: "ja", Cover: true}, fileHeaders)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Spread: "right", Language: "ja", Cover: true}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestBuildDocument_NoImages(t *testing.T) {
 
 func TestBuildDocument_AuthorIsOptional(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Spread: "right"}, fileHeaders)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Spread: "right"}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestBuildDocument_AuthorIsOptional(t *testing.T) {
 
 func TestBuildDocument_SetsAuthorCreators(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Authors: []string{"Alice", "Bob"}, Direction: "rtl", Spread: "right"}, fileHeaders)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Authors: []string{"Alice", "Bob"}, Direction: "rtl", Spread: "right"}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestBuildDocument_SetsAuthorCreators(t *testing.T) {
 
 func TestBuildDocument_RejectsInvalidLayout(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	_, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Layout: "fixed", Spread: "right"}, fileHeaders)
+	_, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Layout: "fixed", Spread: "right"}, openTestBuildImages(t, fileHeaders))
 	if err == nil {
 		t.Fatal("expected error for invalid layout")
 	}
@@ -209,7 +209,7 @@ func TestBuildDocument_RejectsInvalidLayout(t *testing.T) {
 
 func TestBuildDocument_RejectsInvalidSpread(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	_, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Layout: "pre-paginated", Spread: "none"}, fileHeaders)
+	_, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Layout: "pre-paginated", Spread: "none"}, openTestBuildImages(t, fileHeaders))
 	if err == nil {
 		t.Fatal("expected error for invalid spread")
 	}
@@ -225,7 +225,7 @@ func TestBuildDocument_RejectsInvalidSpread(t *testing.T) {
 
 func TestBuildDocument_NormalizesBuildOptions(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
-	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Layout: " Reflowable ", Spread: " RIGHT "}, fileHeaders)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "book", Direction: "rtl", Layout: " Reflowable ", Spread: " RIGHT "}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestBuildDocument_NormalizesSpreadAndAssignsPages(t *testing.T) {
 		Direction: "rtl",
 		Layout:    " pre-paginated ",
 		Spread:    " LEFT ",
-	}, fileHeaders)
+	}, openTestBuildImages(t, fileHeaders))
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
@@ -255,11 +255,11 @@ func TestBuildDocument_NormalizesSpreadAndAssignsPages(t *testing.T) {
 	assertPageSpreads(t, doc, []string{"center", "left", "right"})
 }
 
-func TestValidateBuildFiles_RejectsAssetSizeLimit(t *testing.T) {
+func TestValidateBuildImages_RejectsAssetSizeLimit(t *testing.T) {
 	t.Setenv("EPUB_WEB_MAX_ASSET_BYTES", "10")
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
 
-	err := validateBuildFiles(context.Background(), fileHeaders)
+	_, err := validateBuildImages(context.Background(), openTestBuildImages(t, fileHeaders))
 	if err == nil {
 		t.Fatal("expected error for asset size limit")
 	}
@@ -273,12 +273,12 @@ func TestValidateBuildFiles_RejectsAssetSizeLimit(t *testing.T) {
 	}
 }
 
-func TestAddBuildPagesInOrder_PreservesOrder(t *testing.T) {
+func TestBuildDocument_PreservesOrder(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNGWithSize(t, 10, 20), testPNGWithSize(t, 30, 40)})
-	doc := &epub.Document{Metadata: epub.Metadata{Title: "ordered"}, Direction: "rtl"}
 
-	if err := addBuildPagesInOrder(context.Background(), doc, fileHeaders, "right", false); err != nil {
-		t.Fatalf("addBuildPagesInOrder failed: %v", err)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "ordered", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	if err != nil {
+		t.Fatalf("buildDocument failed: %v", err)
 	}
 
 	refs, err := doc.ExtractReferencedImagesFromSpine()
@@ -305,54 +305,54 @@ func TestAddBuildPagesInOrder_PreservesOrder(t *testing.T) {
 	}
 }
 
-func TestAddBuildPagesInOrder_AssignsSpreadFromRight(t *testing.T) {
+func TestBuildDocument_AssignsSpreadFromRight(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{
 		testPNGWithSize(t, 10, 10),
 		testPNGWithSize(t, 20, 20),
 		testPNGWithSize(t, 30, 30),
 		testPNGWithSize(t, 40, 40),
 	})
-	doc := &epub.Document{Metadata: epub.Metadata{Title: "spread-right"}, Direction: "rtl"}
 
-	if err := addBuildPagesInOrder(context.Background(), doc, fileHeaders, "right", false); err != nil {
-		t.Fatalf("addBuildPagesInOrder failed: %v", err)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "spread-right", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	if err != nil {
+		t.Fatalf("buildDocument failed: %v", err)
 	}
 
 	assertPageSpreads(t, doc, []string{"center", "right", "left", "right"})
 }
 
-func TestAddBuildPagesInOrder_AssignsSpreadFromLeft(t *testing.T) {
+func TestBuildDocument_AssignsSpreadFromLeft(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{
 		testPNGWithSize(t, 10, 10),
 		testPNGWithSize(t, 20, 20),
 		testPNGWithSize(t, 30, 30),
 		testPNGWithSize(t, 40, 40),
 	})
-	doc := &epub.Document{Metadata: epub.Metadata{Title: "spread-left"}, Direction: "rtl"}
 
-	if err := addBuildPagesInOrder(context.Background(), doc, fileHeaders, "left", false); err != nil {
-		t.Fatalf("addBuildPagesInOrder failed: %v", err)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "spread-left", Direction: "rtl", Spread: "left", Cover: false}, openTestBuildImages(t, fileHeaders))
+	if err != nil {
+		t.Fatalf("buildDocument failed: %v", err)
 	}
 
 	assertPageSpreads(t, doc, []string{"center", "left", "right", "left"})
 }
 
-func TestAddBuildPagesInOrder_AssignsSpreadCenter(t *testing.T) {
+func TestBuildDocument_AssignsSpreadCenter(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{
 		testPNGWithSize(t, 10, 10),
 		testPNGWithSize(t, 20, 20),
 		testPNGWithSize(t, 30, 30),
 	})
-	doc := &epub.Document{Metadata: epub.Metadata{Title: "spread-center"}, Direction: "rtl"}
 
-	if err := addBuildPagesInOrder(context.Background(), doc, fileHeaders, "center", false); err != nil {
-		t.Fatalf("addBuildPagesInOrder failed: %v", err)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "spread-center", Direction: "rtl", Spread: "center", Cover: false}, openTestBuildImages(t, fileHeaders))
+	if err != nil {
+		t.Fatalf("buildDocument failed: %v", err)
 	}
 
 	assertPageSpreads(t, doc, []string{"center", "center", "center"})
 }
 
-func TestAddBuildPagesInOrder_LandscapeAutoDetect(t *testing.T) {
+func TestBuildDocument_LandscapeAutoDetect(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{
 		testPNGWithSize(t, 10, 10),
 		testPNGWithSize(t, 20, 20),
@@ -360,39 +360,37 @@ func TestAddBuildPagesInOrder_LandscapeAutoDetect(t *testing.T) {
 		testPNGWithSize(t, 40, 40),
 		testPNGWithSize(t, 50, 50),
 	})
-	doc := &epub.Document{Metadata: epub.Metadata{Title: "landscape-auto"}, Direction: "rtl"}
-
 	// index 0: portrait (10x10) → logicalPage=0 → center, logicalPage becomes 1
 	// index 1: portrait (20x20) → logicalPage=1 → right, logicalPage becomes 2
 	// index 2: landscape (60x30) → split right half (right), left half (left), logicalPage becomes 4
 	// index 3: portrait (40x40) → logicalPage=4 → left (even), logicalPage becomes 5
 	// index 4: portrait (50x50) → logicalPage=5 → right (odd), logicalPage becomes 6
-	if err := addBuildPagesInOrder(context.Background(), doc, fileHeaders, "right", false); err != nil {
-		t.Fatalf("addBuildPagesInOrder failed: %v", err)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "landscape-auto", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	if err != nil {
+		t.Fatalf("buildDocument failed: %v", err)
 	}
 
 	assertPageSpreads(t, doc, []string{"center", "right", "right", "left", "left", "right"})
 }
 
-func TestAddBuildPagesInOrder_LandscapeAtStart(t *testing.T) {
+func TestBuildDocument_LandscapeAtStart(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{
 		testPNGWithSize(t, 40, 20), // landscape
 		testPNGWithSize(t, 20, 20),
 		testPNGWithSize(t, 30, 30),
 	})
-	doc := &epub.Document{Metadata: epub.Metadata{Title: "landscape-start"}, Direction: "rtl"}
-
 	// index 0: landscape → split right half (right), left half (left), logicalPage becomes 2
 	// index 1: portrait → logicalPage=2 → left (even), logicalPage becomes 3
 	// index 2: portrait → logicalPage=3 → right (odd), logicalPage becomes 4
-	if err := addBuildPagesInOrder(context.Background(), doc, fileHeaders, "right", false); err != nil {
-		t.Fatalf("addBuildPagesInOrder failed: %v", err)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "landscape-start", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	if err != nil {
+		t.Fatalf("buildDocument failed: %v", err)
 	}
 
 	assertPageSpreads(t, doc, []string{"right", "left", "left", "right"})
 }
 
-func TestAddBuildPagesInOrder_MultipleLandscape(t *testing.T) {
+func TestBuildDocument_MultipleLandscape(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{
 		testPNGWithSize(t, 10, 10),
 		testPNGWithSize(t, 40, 20), // landscape
@@ -400,35 +398,33 @@ func TestAddBuildPagesInOrder_MultipleLandscape(t *testing.T) {
 		testPNGWithSize(t, 60, 30), // landscape
 		testPNGWithSize(t, 50, 50),
 	})
-	doc := &epub.Document{Metadata: epub.Metadata{Title: "multi-landscape"}, Direction: "rtl"}
-
 	// index 0: portrait (10x10) → logicalPage=0 → center, logicalPage becomes 1
 	// index 1: landscape (40x20) → split right half (right), left half (left), logicalPage becomes 3
 	// index 2: portrait (30x30) → logicalPage=3 → right (odd), logicalPage becomes 4
 	// index 3: landscape (60x30) → split right half (right), left half (left), logicalPage becomes 6
 	// index 4: portrait (50x50) → logicalPage=6 → left (even), logicalPage becomes 7
-	if err := addBuildPagesInOrder(context.Background(), doc, fileHeaders, "right", false); err != nil {
-		t.Fatalf("addBuildPagesInOrder failed: %v", err)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "multi-landscape", Direction: "rtl", Spread: "right", Cover: false}, openTestBuildImages(t, fileHeaders))
+	if err != nil {
+		t.Fatalf("buildDocument failed: %v", err)
 	}
 
 	assertPageSpreads(t, doc, []string{"center", "right", "left", "right", "right", "left", "left"})
 }
 
-func TestAddBuildPagesInOrder_LandscapeWithCover(t *testing.T) {
+func TestBuildDocument_LandscapeWithCover(t *testing.T) {
 	fileHeaders := createImageFileHeaders(t, [][]byte{
 		testPNGWithSize(t, 10, 10),
 		testPNGWithSize(t, 20, 20),
 		testPNGWithSize(t, 60, 30), // landscape
 		testPNGWithSize(t, 40, 40),
 	})
-	doc := &epub.Document{Metadata: epub.Metadata{Title: "landscape-cover"}, Direction: "rtl"}
-
 	// index 0: cover (skipped)
 	// index 1: portrait (20x20) → logicalPage=0 → center, logicalPage becomes 1
 	// index 2: landscape (60x30) → split right half (right), left half (left), logicalPage becomes 3
 	// index 3: portrait (40x40) → logicalPage=3 → right (odd), logicalPage becomes 4
-	if err := addBuildPagesInOrder(context.Background(), doc, fileHeaders, "right", true); err != nil {
-		t.Fatalf("addBuildPagesInOrder failed: %v", err)
+	doc, err := buildDocument(context.Background(), BuildRequest{Title: "landscape-cover", Direction: "rtl", Spread: "right", Cover: true}, openTestBuildImages(t, fileHeaders))
+	if err != nil {
+		t.Fatalf("buildDocument failed: %v", err)
 	}
 
 	if len(doc.Pages) != 5 {
@@ -493,12 +489,12 @@ func TestValidateExtractRefs_RejectsImagePixelsLimit(t *testing.T) {
 	}
 }
 
-func TestValidateBuildFiles_RejectsImageLongEdgeLimit(t *testing.T) {
+func TestValidateBuildImages_RejectsImageLongEdgeLimit(t *testing.T) {
 	t.Setenv("EPUB_WEB_MAX_IMAGE_LONG_EDGE", "100")
 
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNGWithSize(t, 101, 10)})
 
-	err := validateBuildFiles(context.Background(), fileHeaders)
+	_, err := validateBuildImages(context.Background(), openTestBuildImages(t, fileHeaders))
 	if err == nil {
 		t.Fatal("expected error for image long edge limit")
 	}
@@ -578,4 +574,14 @@ func assertPageSpreads(t *testing.T, doc *epub.Document, expected []string) {
 			t.Fatalf("expected page[%d] spread %q, got %q", i, expected[i], doc.Pages[i].Spread)
 		}
 	}
+}
+
+func openTestBuildImages(t *testing.T, headers []*multipart.FileHeader) []buildImage {
+	t.Helper()
+	inputs, closeImages, err := openMultipartBuildImages(headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeImages)
+	return inputs
 }

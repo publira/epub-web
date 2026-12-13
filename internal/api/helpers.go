@@ -2,14 +2,11 @@ package api
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
-	"image/jpeg"
-	"image/png"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -88,13 +85,16 @@ func parseBuildRequest(r *http.Request) BuildRequest {
 	coverStr := strings.TrimSpace(r.FormValue("cover"))
 
 	req := BuildRequest{
-		Title:     title,
-		Authors:   authors,
-		Direction: direction,
-		Layout:    layout,
-		Spread:    spread,
-		Language:  language,
-		Cover:     coverStr == "true" || coverStr == "1",
+		Title:          title,
+		Authors:        authors,
+		Direction:      direction,
+		Layout:         layout,
+		Spread:         spread,
+		Language:       language,
+		Cover:          coverStr == "true" || coverStr == "1",
+		ViewportMode:   r.FormValue("viewport"),
+		ViewportWidth:  r.FormValue("viewport_width"),
+		ViewportHeight: r.FormValue("viewport_height"),
 	}
 
 	if req.Title == "" {
@@ -162,15 +162,6 @@ func asRequestError(err error) (*requestError, bool) {
 	}
 
 	return reqErr, true
-}
-
-func closeMultipartFiles(files []multipart.File) {
-	for _, file := range files {
-		if file == nil {
-			continue
-		}
-		_ = file.Close()
-	}
 }
 
 func buildExtractContentDisposition(epubFilename string) string {
@@ -454,310 +445,6 @@ func writeExtractArchive(ctx context.Context, w io.Writer, filename string, refs
 	return nil
 }
 
-func buildDocument(ctx context.Context, req BuildRequest, files []*multipart.FileHeader) (*epub.Document, error) {
-	if len(files) == 0 {
-		slog.Warn("build: no images provided")
-		return nil, newBadRequestError("no_images_provided", "No images provided.", fmt.Errorf("no images provided"))
-	}
-
-	layoutType, spread, err := normalizeAndValidateBuildOptions(req.Layout, req.Spread)
-	if err != nil {
-		return nil, err
-	}
-
-	maxPages := config.MaxPages()
-	if maxPages > 0 && len(files) > maxPages {
-		slog.Warn("build: too many pages", "pages", len(files), "maxPages", maxPages)
-		return nil, newBadRequestError("page_limit_exceeded", "Page limit exceeded.", fmt.Errorf("page count %d exceeded max pages %d", len(files), maxPages))
-	}
-
-	creators := make([]epub.Creator, 0, len(req.Authors))
-	for _, name := range req.Authors {
-		creators = append(creators, epub.Creator{Name: name})
-	}
-
-	doc := &epub.Document{
-		Metadata:  epub.Metadata{Title: req.Title, Language: req.Language, Creators: creators},
-		Direction: req.Direction,
-		Layout:    layoutType,
-	}
-
-	if err := validateBuildFiles(ctx, files); err != nil {
-		return nil, err
-	}
-
-	if err := addBuildPagesInOrder(ctx, doc, files, spread, req.Cover); err != nil {
-		return nil, err
-	}
-
-	return doc, nil
-}
-
-func normalizeAndValidateBuildOptions(layout string, spread string) (epub.LayoutType, string, error) {
-	layoutNormalized := strings.ToLower(strings.TrimSpace(layout))
-	spreadNormalized := strings.ToLower(strings.TrimSpace(spread))
-	if layoutNormalized == "" {
-		layoutNormalized = "pre-paginated"
-	}
-	if spreadNormalized == "" {
-		spreadNormalized = "right"
-	}
-
-	var layoutType epub.LayoutType
-	switch layoutNormalized {
-	case "pre-paginated":
-		layoutType = epub.LayoutPrePaginated
-	case "reflowable":
-		layoutType = epub.LayoutReflowable
-	default:
-		return epub.LayoutUnknown, "", newBadRequestError(
-			"invalid_layout",
-			"Invalid layout.",
-			fmt.Errorf("unsupported layout: %q", layout),
-		)
-	}
-
-	switch spreadNormalized {
-	case "right", "left", "center":
-		return layoutType, spreadNormalized, nil
-	default:
-		return epub.LayoutUnknown, "", newBadRequestError(
-			"invalid_spread",
-			"Invalid spread.",
-			fmt.Errorf("unsupported spread: %q", spread),
-		)
-	}
-}
-
-func validateBuildFiles(ctx context.Context, files []*multipart.FileHeader) error {
-	maxAssetSize := config.MaxAssetBytes()
-	maxImagePixels := config.MaxImagePixels()
-	maxImageLongEdge := config.MaxImageLongEdge()
-
-	var eg errgroup.Group
-	eg.SetLimit(config.Workers())
-
-	for _, fileHeader := range files {
-		eg.Go(func() error {
-			if err := ctx.Err(); err != nil {
-				return newRequestTimeoutError(err)
-			}
-
-			if maxAssetSize > 0 && fileHeader.Size > maxAssetSize {
-				slog.Warn("build: asset size limit exceeded", "filename", fileHeader.Filename, "assetSize", fileHeader.Size, "maxAssetSize", maxAssetSize)
-				return newBadRequestError("asset_size_limit_exceeded", "Asset size limit exceeded.", fmt.Errorf("asset %s exceeded size limit", fileHeader.Filename))
-			}
-
-			f, err := fileHeader.Open()
-			if err != nil {
-				return newBadRequestError("open_image_failed", "Failed to open image.", err)
-			}
-			defer func() { _ = f.Close() }()
-
-			if maxImagePixels > 0 || maxImageLongEdge > 0 {
-				metrics, pixelErr := getMultipartFileImageMetrics(f)
-				if pixelErr != nil {
-					slog.Warn("build: failed to decode image dimensions", "filename", fileHeader.Filename, "error", pixelErr)
-					return newBadRequestError("invalid_image", "Failed to parse image dimensions.", pixelErr)
-				}
-
-				if maxImagePixels > 0 && metrics.pixels > maxImagePixels {
-					slog.Warn("build: image pixels limit exceeded", "filename", fileHeader.Filename, "pixels", metrics.pixels, "maxPixels", maxImagePixels)
-					return newBadRequestError("image_pixels_limit_exceeded", "Image pixel limit exceeded.", fmt.Errorf("asset %s exceeded image pixel limit", fileHeader.Filename))
-				}
-
-				if maxImageLongEdge > 0 && metrics.longEdge > maxImageLongEdge {
-					slog.Warn("build: image long edge limit exceeded", "filename", fileHeader.Filename, "longEdge", metrics.longEdge, "maxLongEdge", maxImageLongEdge)
-					return newBadRequestError("image_long_edge_limit_exceeded", "Image long edge limit exceeded.", fmt.Errorf("asset %s exceeded image long edge limit", fileHeader.Filename))
-				}
-			}
-
-			if err := ctx.Err(); err != nil {
-				return newRequestTimeoutError(err)
-			}
-
-			return nil
-		})
-	}
-
-	if err := eg.Wait(); err != nil {
-		if _, ok := asRequestError(err); ok {
-			return err
-		}
-		slog.Error("build: checks failed", "error", err)
-		return &requestError{
-			status:  http.StatusInternalServerError,
-			code:    "invalid_image",
-			message: "Failed to add image.",
-			err:     err,
-		}
-	}
-
-	return nil
-}
-
-func isLandscapeFile(f multipart.File) bool {
-	currentPos, err := f.Seek(0, io.SeekCurrent)
-	if err != nil {
-		return false
-	}
-
-	config, _, decodeErr := image.DecodeConfig(f)
-	if _, seekErr := f.Seek(currentPos, io.SeekStart); seekErr != nil {
-		return false
-	}
-	if decodeErr != nil {
-		return false
-	}
-
-	return config.Width > config.Height
-}
-
-func splitLandscapeImage(f multipart.File) (leftHalf, rightHalf []byte, err error) {
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, nil, err
-	}
-
-	img, format, err := image.Decode(f)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	bounds := img.Bounds()
-	midX := (bounds.Min.X + bounds.Max.X) / 2
-
-	type subImager interface {
-		SubImage(r image.Rectangle) image.Image
-	}
-
-	si, ok := img.(subImager)
-	if !ok {
-		return nil, nil, fmt.Errorf("image type %T does not support SubImage", img)
-	}
-
-	leftImg := si.SubImage(image.Rect(bounds.Min.X, bounds.Min.Y, midX, bounds.Max.Y))
-	rightImg := si.SubImage(image.Rect(midX, bounds.Min.Y, bounds.Max.X, bounds.Max.Y))
-
-	leftHalf, err = encodeImage(leftImg, format)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	rightHalf, err = encodeImage(rightImg, format)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return leftHalf, rightHalf, nil
-}
-
-func encodeImage(img image.Image, format string) ([]byte, error) {
-	var buf bytes.Buffer
-	switch format {
-	case "jpeg":
-		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}); err != nil {
-			return nil, err
-		}
-	default:
-		if err := png.Encode(&buf, img); err != nil {
-			return nil, err
-		}
-	}
-	return buf.Bytes(), nil
-}
-
-func addBuildPagesInOrder(ctx context.Context, doc *epub.Document, files []*multipart.FileHeader, spread string, cover bool) error {
-	openFiles := make([]multipart.File, 0, len(files))
-	defer closeMultipartFiles(openFiles)
-
-	logicalPageIndex := 0
-
-	for i, fileHeader := range files {
-		if err := ctx.Err(); err != nil {
-			return newRequestTimeoutError(err)
-		}
-
-		f, err := fileHeader.Open()
-		if err != nil {
-			return newBadRequestError("open_image_failed", "Failed to open image.", err)
-		}
-
-		openFiles = append(openFiles, f)
-
-		if cover && i == 0 {
-			if _, _, err := doc.SetCover(f, fileHeader.Size); err != nil {
-				slog.Warn("build: failed to set cover", "filename", fileHeader.Filename, "error", err)
-				return newBadRequestError("invalid_image", "Failed to add image.", err)
-			}
-			continue
-		}
-
-		if isLandscapeFile(f) {
-			leftBytes, rightBytes, splitErr := splitLandscapeImage(f)
-			if splitErr != nil {
-				slog.Warn("build: failed to split landscape image", "filename", fileHeader.Filename, "error", splitErr)
-				return newBadRequestError("invalid_image", "Failed to add image.", splitErr)
-			}
-
-			var firstBytes, secondBytes []byte
-			var firstSpread, secondSpread string
-			if doc.Direction == "ltr" {
-				firstBytes, secondBytes = leftBytes, rightBytes
-				firstSpread, secondSpread = "left", "right"
-			} else {
-				firstBytes, secondBytes = rightBytes, leftBytes
-				firstSpread, secondSpread = "right", "left"
-			}
-
-			firstReader := bytes.NewReader(firstBytes)
-			if _, _, err := doc.AddPageWithAsset(firstReader, int64(len(firstBytes)), firstSpread); err != nil {
-				slog.Warn("build: failed to add split image", "filename", fileHeader.Filename, "error", err)
-				return newBadRequestError("invalid_image", "Failed to add image.", err)
-			}
-
-			secondReader := bytes.NewReader(secondBytes)
-			if _, _, err := doc.AddPageWithAsset(secondReader, int64(len(secondBytes)), secondSpread); err != nil {
-				slog.Warn("build: failed to add split image", "filename", fileHeader.Filename, "error", err)
-				return newBadRequestError("invalid_image", "Failed to add image.", err)
-			}
-
-			logicalPageIndex += 2
-			continue
-		}
-
-		pageSpread := calculatePageSpread(logicalPageIndex, spread)
-		logicalPageIndex++
-
-		if _, _, err := doc.AddPageWithAsset(f, fileHeader.Size, pageSpread); err != nil {
-			slog.Warn("build: failed to add image", "filename", fileHeader.Filename, "error", err)
-			return newBadRequestError("invalid_image", "Failed to add image.", err)
-		}
-	}
-
-	return nil
-}
-
-func calculatePageSpread(index int, spread string) string {
-	if index == 0 {
-		return "center"
-	}
-
-	switch spread {
-	case "right":
-		if index%2 == 1 {
-			return "right"
-		}
-		return "left"
-	case "left":
-		if index%2 == 1 {
-			return "left"
-		}
-		return "right"
-	default:
-		return "center"
-	}
-}
-
 func getFileSize(file multipart.File) (int64, error) {
 	currentPos, err := file.Seek(0, io.SeekCurrent)
 	if err != nil {
@@ -774,27 +461,6 @@ func getFileSize(file multipart.File) (int64, error) {
 	}
 
 	return endPos, nil
-}
-
-func getMultipartFileImageMetrics(file multipart.File) (imageMetrics, error) {
-	currentPos, err := file.Seek(0, io.SeekCurrent)
-	if err != nil {
-		return imageMetrics{}, err
-	}
-
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return imageMetrics{}, err
-	}
-
-	config, _, err := image.DecodeConfig(file)
-	if _, seekErr := file.Seek(currentPos, io.SeekStart); seekErr != nil {
-		return imageMetrics{}, seekErr
-	}
-	if err != nil {
-		return imageMetrics{}, err
-	}
-
-	return toImageMetrics(config), nil
 }
 
 func getAssetImageMetrics(asset *epub.Asset) (imageMetrics, error) {

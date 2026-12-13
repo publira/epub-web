@@ -17,6 +17,20 @@
     }
   },
   "build": {
+    "viewport": {
+      "label": "Fixed-layout page size",
+      "automatic": "Automatic uniform size",
+      "manual": "Custom uniform size",
+      "original": "Original page sizes",
+      "width": "Width (px)",
+      "height": "Height (px)",
+      "dimensions": "Page size: {width, number} × {height, number} px",
+      "pending": "Reading image dimensions…",
+      "unreadable": "Some image dimensions could not be read.",
+      "cover": "Cover",
+      "invalidDimensions": "Enter a width and height between 1 and 2,147,483,647 pixels.",
+      "invalidMode": "Choose a valid page size option."
+    },
     "addAuthor": "Add",
     "authorPlaceholder": "Enter an author name",
     "authors": "Authors",

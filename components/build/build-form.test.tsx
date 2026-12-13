@@ -16,6 +16,7 @@ import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 import type { AppConfig } from "#lib/config";
 import { AppConfigContext } from "#lib/hooks";
 import { localeCookieName } from "#lib/i18n";
+import { getPreviewImageDimensions } from "#lib/image";
 
 import { createDrafts, EditorStateProvider } from "../editor/editor-state";
 import type { Drafts } from "../editor/editor-state";
@@ -27,6 +28,13 @@ vi.mock(import("next/navigation"), async (importOriginal) => ({
     ({ refresh: vi.fn<() => void>() }) as unknown as ReturnType<
       typeof import("next/navigation").useRouter
     >,
+}));
+
+vi.mock(import("#lib/image"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getPreviewImageDimensions: vi
+    .fn<typeof getPreviewImageDimensions>()
+    .mockRejectedValue(new Error("Image decoding unavailable in jsdom")),
 }));
 
 const config: AppConfig = {
@@ -91,6 +99,7 @@ describe("build form EPUB language", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     // oxlint-disable-next-line unicorn/no-document-cookie -- jsdom has no Cookie Store API.
     document.cookie = `${localeCookieName}=; Path=/; Max-Age=0`;
   });
@@ -235,6 +244,90 @@ describe("build form EPUB language", () => {
       (screen.getByRole("textbox", { name: /^タイトル/u }) as HTMLInputElement)
         .disabled
     ).toBeTruthy();
+  });
+
+  it("recalculates viewport dimensions as the cover and image order change", async () => {
+    vi.spyOn(URL, "createObjectURL").mockImplementation(
+      (file) => `blob:${(file as File).name}` as `blob:${string}`
+    );
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    vi.mocked(getPreviewImageDimensions).mockImplementation((url) => {
+      const size = {
+        height: 80,
+        width: url.endsWith("01-cover.png") ? 100 : 60,
+      };
+      const oriented = { height: size.width, width: size.height };
+      return Promise.resolve({ oriented, original: size });
+    });
+    await renderBuildForm("en");
+    fireEvent.change(
+      document.querySelector(
+        "input[type=file][accept^=image]"
+      ) as HTMLInputElement,
+      {
+        target: {
+          files: [
+            new File(["cover"], "01-cover.png", {
+              lastModified: 2,
+              type: "image/png",
+            }),
+            new File(["body"], "02-body.png", {
+              lastModified: 1,
+              type: "image/png",
+            }),
+          ],
+        },
+      }
+    );
+
+    await expect(
+      screen.findByText("Page size: 60 × 80 px")
+    ).resolves.toBeTruthy();
+    const coverOption = screen.getByRole("checkbox", { name: /cover/iu });
+    fireEvent.click(coverOption);
+    await expect(
+      screen.findByText("Page size: 50 × 80 px")
+    ).resolves.toBeTruthy();
+    fireEvent.click(coverOption);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Sort by date modified" })
+    );
+    await expect(
+      screen.findByText("Page size: 50 × 80 px")
+    ).resolves.toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Remove 01-cover.png from the selection",
+      })
+    );
+    await expect(
+      screen.findByText("Page size: 60 × 80 px")
+    ).resolves.toBeTruthy();
+  });
+
+  it("validates and retains custom dimensions across language changes", async () => {
+    const switchLocale = await renderBuildForm("en");
+    const select = screen.getByRole("combobox", {
+      name: "Fixed-layout page size",
+    });
+    fireEvent.change(select, { target: { value: "manual" } });
+    const generate = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Generate and download EPUB",
+    });
+    expect(generate.disabled).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Width (px)" }), {
+      target: { value: "801" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Height (px)" }), {
+      target: { value: "1200" },
+    });
+    expect(screen.getByText("Page size: 801 × 1,200 px")).toBeTruthy();
+    expect(generate.disabled).toBeFalsy();
+
+    await switchLocale("ja");
+    expect(
+      screen.getByRole<HTMLInputElement>("textbox", { name: "幅（px）" }).value
+    ).toBe("801");
   });
 
   it("keeps the title entered before a language switch", async () => {

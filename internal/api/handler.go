@@ -3,6 +3,7 @@ package api
 
 import (
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,13 +23,16 @@ type ErrorResponse struct {
 }
 
 type BuildRequest struct {
-	Title     string
-	Authors   []string
-	Direction string
-	Layout    string
-	Spread    string
-	Language  string
-	Cover     bool
+	Title          string
+	Authors        []string
+	Direction      string
+	Layout         string
+	Spread         string
+	Language       string
+	Cover          bool
+	ViewportMode   string
+	ViewportWidth  string
+	ViewportHeight string
 }
 
 func handleExtract(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +86,14 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 
 	slog.Info("build: start", "title", req.Title, "images", len(files), "direction", req.Direction, "spread", req.Spread, "language", req.Language, "cover", req.Cover)
 
-	doc, err := buildDocument(r.Context(), req, files)
+	images, closeImages, err := openMultipartBuildImages(files)
+	if err != nil {
+		writeHandledRequestError(w, err)
+		return
+	}
+	defer closeImages()
+
+	doc, err := buildDocument(r.Context(), req, images)
 	if err != nil {
 		if writeHandledRequestError(w, err) {
 			return
@@ -106,4 +117,27 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("build: done", "title", req.Title)
+}
+
+func openMultipartBuildImages(files []*multipart.FileHeader) ([]buildImage, func(), error) {
+	if err := validateBuildPageCount(len(files)); err != nil {
+		return nil, nil, err
+	}
+	images := make([]buildImage, 0, len(files))
+	opened := make([]multipart.File, 0, len(files))
+	closeImages := func() {
+		for _, f := range opened {
+			_ = f.Close()
+		}
+	}
+	for _, header := range files {
+		f, err := header.Open()
+		if err != nil {
+			closeImages()
+			return nil, nil, newBadRequestError("open_image_failed", "Failed to open image.", err)
+		}
+		opened = append(opened, f)
+		images = append(images, buildImage{name: header.Filename, size: header.Size, reader: f})
+	}
+	return images, closeImages, nil
 }
