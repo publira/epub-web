@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { BuildAsset } from "#lib/build";
+import { isBuildAsset } from "#lib/build";
+import type { BuildEntry } from "#lib/build";
 
 import type { ImagePreview } from "./image-preview-cards";
 
-export const useBuildImagePreviews = (assets: BuildAsset[]): ImagePreview[] => {
+export const useBuildImagePreviews = (assets: BuildEntry[]): ImagePreview[] => {
   const objectUrlCacheRef = useRef<Map<File, string>>(new Map());
   const [imagePreviews, setImagePreviews] = useState<ImagePreview[]>([]);
 
@@ -12,26 +13,28 @@ export const useBuildImagePreviews = (assets: BuildAsset[]): ImagePreview[] => {
     const cache = objectUrlCacheRef.current;
     const activeFiles = new Set<File>();
 
-    const previews = assets.map(({ file, id, options }, index) => {
-      let url: string;
-      if ("project" in file) {
-        ({ url } = file);
-      } else {
-        activeFiles.add(file);
-        url = cache.get(file) ?? URL.createObjectURL(file);
-        cache.set(file, url);
-      }
+    const previews = assets
+      .filter(isBuildAsset)
+      .map(({ file, id, options }, index) => {
+        let url: string;
+        if ("project" in file) {
+          ({ url } = file);
+        } else {
+          activeFiles.add(file);
+          url = cache.get(file) ?? URL.createObjectURL(file);
+          cache.set(file, url);
+        }
 
-      return {
-        file,
-        id,
-        index,
-        lastModified: file.lastModified,
-        name: file.name,
-        options,
-        url,
-      };
-    });
+        return {
+          file,
+          id,
+          index,
+          lastModified: file.lastModified,
+          name: file.name,
+          options,
+          url,
+        };
+      });
 
     for (const [file, url] of cache) {
       if (!activeFiles.has(file)) {

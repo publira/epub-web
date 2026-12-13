@@ -88,7 +88,8 @@ describe(DraftRecovery, () => {
     previous.set("build.values", {
       ...getEmptyBuildValues(),
       buildAssets: [
-        { file: page, id: "first", options: { split: "keep" } },
+        { file: page, id: "first", options: { split: "keep", rotation: 90 } },
+        { id: "blank", options: { background: "#aabbcc", placement: "left" } },
         { file: new File(["image"], "pending.png"), id: "second", options: {} },
       ],
       chapters: [
@@ -111,10 +112,16 @@ describe(DraftRecovery, () => {
 
     const resume = await screen.findByRole("button", { name: "Resume draft" });
     fireEvent.click(resume);
-    await expect(screen.findByText("Recovered book")).resolves.toBeTruthy();
+    await screen.findByText("Recovered book");
     expect(
       screen.getByText(/Select these files again.*pending\.png/u)
     ).toBeTruthy();
+    expect(drafts.get("build.values")).toMatchObject({
+      buildAssets: [
+        { id: "first", options: { split: "keep", rotation: 90 } },
+        { id: "blank", options: { background: "#aabbcc", placement: "left" } },
+      ],
+    });
     const restored = drafts.get("build.uploads") as UploadQueue;
     await expect(restored.ready()).resolves.toStrictEqual({
       assets: [asset],

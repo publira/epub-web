@@ -63,6 +63,7 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		uploadRefs
 		Sources      map[uuid.UUID]uuid.UUID `json:"sources"`
 		ImageOptions json.RawMessage         `json:"image_options"`
+		BlankPages   json.RawMessage         `json:"blank_pages"`
 		Chapters     json.RawMessage         `json:"chapters"`
 		BuildRequest
 	}
@@ -79,7 +80,15 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		writeHandledRequestError(w, buildRequestError(err))
 		return
 	}
-	if err := parseBuildImageOptions(request.ImageOptions, &req, len(request.Assets)); err != nil {
+	if err := decodeBuildPageOptions(request.ImageOptions, &req.ImageOptions); err != nil {
+		writeHandledRequestError(w, buildRequestError(err))
+		return
+	}
+	if err := decodeBuildPageOptions(request.BlankPages, &req.BlankPages); err != nil {
+		writeHandledRequestError(w, buildRequestError(err))
+		return
+	}
+	if err := build.Options(req).ValidatePageOptions(len(request.Assets)); err != nil {
 		writeHandledRequestError(w, buildRequestError(err))
 		return
 	}

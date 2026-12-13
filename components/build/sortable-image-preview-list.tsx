@@ -12,13 +12,15 @@ import {
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 
-import type { BuildImageOptions } from "#lib/build";
+import { isBuildAsset } from "#lib/build";
+import type { BuildEntry, BuildImageOptions } from "#lib/build";
 import { getBuildImageQuality } from "#lib/build-quality";
 import type { ImageQualityValues } from "#lib/build-quality";
 import {
   getAutomaticViewport,
   getBuildPagePreviews,
   getBuildViewerSlots,
+  getRotatedDimensions,
 } from "#lib/build-viewport";
 import type {
   BuildPageSettings,
@@ -26,6 +28,7 @@ import type {
   Dimensions,
 } from "#lib/build-viewport";
 import { useAppConfig } from "#lib/hooks";
+import type { AppIntl } from "#lib/i18n";
 import type { PreviewImageDimensions } from "#lib/image";
 import type { UploadQueue } from "#lib/uploads";
 
@@ -33,13 +36,13 @@ import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import { FileUploadStatus, useUploadProgress } from "../editor/upload-status";
 import { Button } from "../ui/button";
 import { ScrollRow } from "../ui/scroll-row";
-import { BuildPageImage } from "./build-page-preview";
+import { BuildPageImage, getPageRasterSize } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
 import {
   ImagePreviewCard,
   SortableImagePreviewCard,
 } from "./image-preview-cards";
-import type { ImagePreview } from "./image-preview-cards";
+import type { BuildEntryPreview, ImagePreview } from "./image-preview-cards";
 import { useBuildThumbnails } from "./use-build-thumbnails";
 
 const getPreviewIssue = (
@@ -54,6 +57,38 @@ const getPreviewIssue = (
   return "build.imageOptions.tooNarrow";
 };
 
+const getPreviewViewport = (
+  t: AppIntl["t"],
+  previews: BuildEntryPreview[],
+  images: (PreviewImageDimensions | null | undefined)[],
+  pages: ReturnType<typeof getBuildPagePreviews>,
+  settings: BuildPageSettings,
+  viewport: BuildViewport | null
+) => {
+  let status: string | undefined;
+  const allPlanned = pages.every((input) => input !== null);
+  const automatic = allPlanned
+    ? getAutomaticViewport(pages, settings.cover, settings.coverIndex)
+    : null;
+  if (!allPlanned) {
+    status = t(
+      getPreviewIssue(images.filter((_, index) => previews[index].file))
+    );
+  }
+  let uniform: Dimensions | null = null;
+  if (viewport?.mode === "manual") {
+    uniform = viewport.dimensions;
+  } else if (viewport?.mode === "auto" && automatic) {
+    uniform = automatic;
+    status = t("build.viewport.dimensions", {
+      width: uniform.width,
+      height: uniform.height,
+    });
+  }
+  const blankCanvas = uniform ?? automatic;
+  return { automatic, blankCanvas, status, uniform };
+};
+
 interface SortableImagePreviewListProps {
   sensors: SensorDescriptor<SensorOptions>[];
   settings: BuildPageSettings;
@@ -61,7 +96,8 @@ interface SortableImagePreviewListProps {
   viewport: BuildViewport | null;
   qualityValues: ImageQualityValues;
   imagePreviews: ImagePreview[];
-  activePreview: ImagePreview | null;
+  entries: BuildEntry[];
+  activeId: string | null;
   isSubmitting: boolean;
   uploads: UploadQueue | null;
   onDragStart: (event: DragStartEvent) => void;
@@ -69,6 +105,7 @@ interface SortableImagePreviewListProps {
   onRemoveImage: (id: string) => void;
   onReplaceImage: (id: string, file: File) => void;
   onImageOptions: (id: string, options: BuildImageOptions) => void;
+  onInsertBlank: (id: string) => void;
 }
 
 export const SortableImagePreviewList = ({
@@ -78,7 +115,8 @@ export const SortableImagePreviewList = ({
   viewport,
   qualityValues,
   imagePreviews,
-  activePreview,
+  entries,
+  activeId,
   isSubmitting,
   uploads,
   onDragStart,
@@ -86,6 +124,7 @@ export const SortableImagePreviewList = ({
   onRemoveImage,
   onReplaceImage,
   onImageOptions,
+  onInsertBlank,
 }: SortableImagePreviewListProps) => {
   // Named for hydration, as in AddableSortableTextFields.
   const dndContextId = useId();
@@ -102,69 +141,90 @@ export const SortableImagePreviewList = ({
   const quality = getBuildImageQuality(qualityValues, limits);
   const uploadProgress = useUploadProgress(uploads);
   const thumbnails = useBuildThumbnails(imagePreviews);
-  const images = imagePreviews.map(({ file }) => {
-    const thumbnail = thumbnails.get(file);
-    return thumbnail && thumbnail.dimensions;
+  const previewsById = new Map(
+    imagePreviews.map((preview) => [preview.id, preview])
+  );
+  const previews = entries.map((entry): BuildEntryPreview => {
+    if (!isBuildAsset(entry)) {
+      return { ...entry, name: t("build.pageEdits.blank") };
+    }
+    return (
+      previewsById.get(entry.id) ?? {
+        ...entry,
+        index: -1,
+        lastModified: entry.file.lastModified,
+        name: entry.file.name,
+        url: "",
+      }
+    );
   });
+  const images = previews.map(({ file }) =>
+    file ? thumbnails.get(file)?.dimensions : null
+  );
   const pages = getBuildPagePreviews(
-    imagePreviews.map(({ options }, index) => ({
+    previews.map(({ file, options }, index) => ({
+      blank: !file,
       dimensions: images[index]?.original ?? null,
       options,
     })),
     settings
   );
 
-  let uniform: Dimensions | null = null;
-  let status: string | undefined;
-  const allPlanned = pages.every((input) => input !== null);
-  if (!allPlanned) {
-    status = t(getPreviewIssue(images));
-  }
-  if (viewport?.mode === "manual") {
-    uniform = viewport.dimensions;
-  } else if (viewport?.mode === "auto" && allPlanned) {
-    uniform = getAutomaticViewport(pages, settings.cover, settings.coverIndex);
-    if (uniform) {
-      status = t("build.viewport.dimensions", {
-        width: uniform.width,
-        height: uniform.height,
-      });
-    }
-  }
-
-  const layouts = images.map(
-    (image, index): BuildImagePreviewLayout | undefined => {
+  const { automatic, blankCanvas, status, uniform } = getPreviewViewport(
+    t,
+    previews,
+    images,
+    pages,
+    settings,
+    viewport
+  );
+  const layouts = previews.map(
+    ({ file, options }, index): BuildImagePreviewLayout | undefined => {
       const inputPages = pages[index];
-      if (!image || !inputPages) {
+      if (!inputPages || (file ? !images[index] : !blankCanvas)) {
         return undefined;
       }
-      const { file } = imagePreviews[index];
       return {
         normalizeRaster: !!viewport?.normalizeRaster,
-        pages: inputPages,
+        options,
+        pages: inputPages.map((page) =>
+          page.blank && blankCanvas
+            ? {
+                ...page,
+                width: blankCanvas.width,
+                height: blankCanvas.height,
+              }
+            : page
+        ),
         quality,
-        source: image,
-        sourceJPEG: file.type === "image/jpeg" || /\.jpe?g$/iu.test(file.name),
+        source: images[index] ?? undefined,
+        sourceJPEG:
+          !!file &&
+          (file.type === "image/jpeg" || /\.jpe?g$/iu.test(file.name)),
         viewport: uniform,
       };
     }
   );
-  const viewerReady = allPlanned && Boolean(viewport && quality);
+  const viewerReady = Boolean(automatic && viewport && quality);
   const direction = settings.direction === "ltr" ? "ltr" : "rtl";
   const viewerPages =
     viewerOpen && viewerReady
-      ? layouts.flatMap(
-          (layout, index) =>
+      ? layouts.flatMap((layout, index) => {
+          const preview = previews[index];
+          return (
             layout?.pages.map((page) => ({
-              id: `${imagePreviews[index].id}:${page.offset}`,
+              id: `${preview.id}:${page.offset}`,
               layout,
               page,
               placement: page.placement,
-              title: imagePreviews[index].name,
-              url: imagePreviews[index].url,
+              title: preview.name,
+              url: preview.file ? preview.url : undefined,
             })) ?? []
-        )
+          );
+        })
       : [];
+  const activeIndex = previews.findIndex(({ id }) => id === activeId);
+  const activePreview = previews[activeIndex];
   const viewerSlots = getBuildViewerSlots(viewerPages, direction);
 
   return (
@@ -198,29 +258,38 @@ export const SortableImagePreviewList = ({
         onDragEnd={onDragEnd}
       >
         <SortableContext
-          items={imagePreviews.map(({ id }) => id)}
+          items={previews.map(({ id }) => id)}
           strategy={horizontalListSortingStrategy}
         >
           <ScrollRow>
-            {imagePreviews.map((preview) => {
-              const progress = uploadProgress.files[preview.index];
+            {previews.map((preview, index) => {
+              const { file } = preview;
+              const progress = file
+                ? uploadProgress.files[preview.index]
+                : undefined;
+              const original = images[index]?.original;
+              const canSplit =
+                !original ||
+                getRotatedDimensions(original, preview.options.rotation)
+                  .width >= 2;
               return (
                 <SortableImagePreviewCard
                   key={preview.id}
                   preview={preview}
-                  layout={layouts[preview.index]}
-                  thumbnail={thumbnails.get(preview.file)?.urls}
+                  layout={layouts[index]}
+                  thumbnail={file ? thumbnails.get(file)?.urls : undefined}
                   disabled={isSubmitting}
                   isCover={
-                    settings.cover &&
-                    preview.index === (settings.coverIndex ?? 0)
+                    settings.cover && index === (settings.coverIndex ?? 0)
                   }
-                  canSplit={images[preview.index]?.original.width !== 1}
+                  canSplit={canSplit}
                   onRemove={onRemoveImage}
                   onReplace={onReplaceImage}
                   onOptions={onImageOptions}
+                  onInsertBlank={onInsertBlank}
                   uploadStatus={
-                    progress?.file === preview.file && (
+                    progress &&
+                    progress.file === file && (
                       <FileUploadStatus
                         progress={progress}
                         disabled={isSubmitting}
@@ -234,11 +303,15 @@ export const SortableImagePreviewList = ({
           </ScrollRow>
         </SortableContext>
         <DragOverlay>
-          {activePreview !== null && (
+          {activePreview && (
             <ImagePreviewCard
               preview={activePreview}
-              layout={layouts[activePreview.index]}
-              thumbnail={thumbnails.get(activePreview.file)?.urls}
+              layout={layouts[activeIndex]}
+              thumbnail={
+                activePreview.file
+                  ? thumbnails.get(activePreview.file)?.urls
+                  : undefined
+              }
             />
           )}
         </DragOverlay>
@@ -258,15 +331,23 @@ export const SortableImagePreviewList = ({
             numberAt: (index) => viewerSlots[index].number,
             renderPage: (index) => {
               const { page } = viewerSlots[index];
+              if (!page) {
+                return null;
+              }
+              const dimensions =
+                page.layout.viewport ??
+                getPageRasterSize(page.layout, page.page);
               return (
-                page && (
-                  <BuildPageImage
-                    layout={page.layout}
-                    name={page.title}
-                    page={page.page}
-                    url={page.url}
-                  />
-                )
+                <BuildPageImage
+                  caption={t("build.pageEdits.previewDetails", {
+                    ...dimensions,
+                    side: t(`build.spread.${page.placement}`),
+                  })}
+                  layout={page.layout}
+                  name={page.title}
+                  page={page.page}
+                  url={page.url}
+                />
               );
             },
           }}

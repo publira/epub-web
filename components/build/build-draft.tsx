@@ -1,4 +1,5 @@
-import type { BuildAsset, BuildSplitPolicy } from "#lib/build";
+import { isBuildAsset } from "#lib/build";
+import type { BuildEntry, BuildSplitPolicy } from "#lib/build";
 import { getChapterRows } from "#lib/build-chapters";
 import type { ChapterMarker } from "#lib/build-chapters";
 import type { ImageQualityValues } from "#lib/build-quality";
@@ -44,7 +45,7 @@ export interface BuildImport {
 // follows the interface language until the user picks one.
 export const getEmptyBuildValues = () => ({
   authors: defaultAuthorFields,
-  buildAssets: [] as BuildAsset[],
+  buildAssets: [] as BuildEntry[],
   chapters: [] as ChapterMarker[],
   cover: true,
   coverAssetId: "",
@@ -72,10 +73,10 @@ export const applyBuildImport = (
     title,
     ...optional
   } = metadata;
-  const cover =
-    !!coverAssetId && draft.buildAssets.some(({ id }) => id === coverAssetId);
+  const images = draft.buildAssets.filter(isBuildAsset);
+  const cover = !!coverAssetId && images.some(({ id }) => id === coverAssetId);
   const existing = new Set(draft.chapters.map(({ id }) => id));
-  const imported = getChapterRows(source.chapters ?? [], draft.buildAssets);
+  const imported = getChapterRows(source.chapters ?? [], images);
 
   return {
     ...draft,

@@ -843,13 +843,18 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       });
     });
 
-    it("uses the same image overrides for direct and multipart builds", async () => {
-      const inputs = [png(91, 70), png(81, 65)];
+    it("uses the same page edits for direct and multipart builds", async () => {
+      const inputs = [png(70, 91), png(81, 65)];
       const refs = await uploadImages(inputs);
-      const imageOptions = [{ split: "split" }, { placement: "center" }];
+      const imageOptions = [
+        { rotation: 90, split: "keep" },
+        { placement: "center", background: "#ffeecc" },
+      ];
+      const blankPages = [{ before_image: 1, background: "#334455" }];
       const options = { direction: "ltr", split_policy: "keep" };
       const form = new FormData();
       form.set("image_options", JSON.stringify(imageOptions));
+      form.set("blank_pages", JSON.stringify(blankPages));
       for (const [key, value] of Object.entries(options)) {
         form.set(key, value);
       }
@@ -859,7 +864,12 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
 
       const [direct, multipart] = await Promise.all([
         requireSuccess(
-          post("/build", { ...refs, ...options, image_options: imageOptions })
+          post("/build", {
+            ...refs,
+            ...options,
+            image_options: imageOptions,
+            blank_pages: blankPages,
+          })
         ),
         requireSuccess(
           fetch(`${server.url}/api/build`, {
@@ -885,8 +895,23 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         text(files["item/standard.opf"]).match(/<spine[\s\S]*?<\/spine>/u)?.[0];
       expect(Object.keys(pages(directFiles))).toHaveLength(6);
       expect(pages(directFiles)).toStrictEqual(pages(multipartFiles));
-      expect(spine(directFiles)).toBe(spine(multipartFiles));
-      expect(spine(directFiles)).toContain("rendition:page-spread-center");
+      const directSpine = spine(directFiles);
+      expect({
+        directSpine,
+        multipartSpine: spine(multipartFiles),
+      }).toStrictEqual({
+        directSpine: expect.stringContaining("rendition:page-spread-center"),
+        multipartSpine: directSpine,
+      });
+
+      const overLimit = await post("/build", {
+        ...refs,
+        blank_pages: [...blankPages, ...blankPages],
+      });
+      await expect(readJSONError(overLimit)).resolves.toMatchObject({
+        status: 400,
+        body: { code: "page_limit_exceeded" },
+      });
 
       const rejected = await post("/build", { ...refs, image_options: [{}] });
       await expect(readJSONError(rejected)).resolves.toMatchObject({

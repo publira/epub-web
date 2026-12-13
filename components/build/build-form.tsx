@@ -28,10 +28,17 @@ import {
   compareFilesByLastModified,
   compareFilesByName,
   createBuildAsset,
+  createBuildBlank,
+  getBuildBlankPages,
+  isBuildAsset,
   isBuildImageFile,
   validateSelectedBuildFiles,
 } from "#lib/build";
-import type { BuildImageOptions, BuildSplitPolicy } from "#lib/build";
+import type {
+  BuildEntry,
+  BuildImageOptions,
+  BuildSplitPolicy,
+} from "#lib/build";
 import {
   chapterTitlesFit,
   getChapterEntries,
@@ -174,12 +181,16 @@ export const BuildForm = () => {
   const uploads = useDraftUploads("build");
 
   const getBuildClientValidationError = useCallback(
-    async (files: UploadSource[]): Promise<LocalizedText | null> => {
+    async (entries: BuildEntry[]): Promise<LocalizedText | null> => {
+      const files = entries.filter(isBuildAsset).map(({ file }) => file);
       if (files.length === 0) {
         return localized("error.noImagesProvided");
       }
 
       const { maxAssetBytes, maxPages, maxUploadMB } = await config;
+      if (maxPages > 0 && entries.length > maxPages) {
+        return localized("error.pageLimit.known", { max: maxPages });
+      }
       return validateSelectedBuildFiles(files, {
         maxAssetBytes,
         maxPages,
@@ -284,14 +295,15 @@ export const BuildForm = () => {
           return;
         }
         const metadata = getBuildMetadata(value.metadata, value.authors);
+        const assets = value.buildAssets.filter(isBuildAsset);
         const chapters = getChapterEntries(
-          getChapterRows(value.chapters, value.buildAssets)
+          getChapterRows(value.chapters, assets)
         );
         if (chapters.length > maxChapters || !chapterTitlesFit(chapters)) {
           setError(() => localized("build.chapters.invalid"));
           return;
         }
-        const coverIndex = value.buildAssets.findIndex(
+        const coverIndex = assets.findIndex(
           ({ id }) => id === value.coverAssetId
         );
         const cover = value.cover && (!value.coverAssetId || coverIndex !== -1);
@@ -302,8 +314,10 @@ export const BuildForm = () => {
           return;
         }
 
-        const files = value.buildAssets.map(({ file }) => file);
-        const selectionError = await getBuildClientValidationError(files);
+        const files = assets.map(({ file }) => file);
+        const selectionError = await getBuildClientValidationError(
+          value.buildAssets
+        );
         if (selectionError) {
           setClientValidationError(selectionError);
           return;
@@ -311,10 +325,12 @@ export const BuildForm = () => {
 
         clearClientValidationBlock();
 
-        const imageOptions = value.buildAssets.map(({ options }) => options);
+        const imageOptions = assets.map(({ options }) => options);
+        const blankPages = getBuildBlankPages(value.buildAssets);
         await mutation
           .mutateAsync({
             authors,
+            ...(blankPages.length > 0 && { blankPages }),
             ...(chapters.length > 0 && { chapters }),
             cover,
             ...(cover && coverIndex !== -1 && { cover_index: coverIndex }),
@@ -322,7 +338,9 @@ export const BuildForm = () => {
             direction: value.direction,
             files,
             ...(imageOptions.some(
-              ({ split, placement }) =>
+              ({ split, placement, rotation, background }) =>
+                rotation ||
+                background ||
                 (split && split !== "auto") ||
                 (placement && placement !== "auto")
             ) && { imageOptions }),
@@ -353,7 +371,10 @@ export const BuildForm = () => {
     const { directUploads } = await config;
     if (directUploads && !signal.aborted) {
       uploads.sync(
-        draft.read().buildAssets.map(({ file }) => file),
+        draft
+          .read()
+          .buildAssets.filter(isBuildAsset)
+          .map(({ file }) => file),
         uploadFile
       );
     }
@@ -367,7 +388,11 @@ export const BuildForm = () => {
 
   const coverEnabled = useStore(form.store, (s) => s.values.cover);
   const coverAssetId = useStore(form.store, (s) => s.values.coverAssetId);
-  const coverIndex = buildAssets.findIndex(({ id }) => id === coverAssetId);
+  const imageAssets = buildAssets.filter(isBuildAsset);
+  const coverEntryId = coverAssetId || imageAssets[0]?.id;
+  const coverIndex = buildAssets.findIndex(
+    (entry) => isBuildAsset(entry) && entry.id === coverEntryId
+  );
   const buildCover = coverEnabled && (!coverAssetId || coverIndex !== -1);
   const layout = useStore(form.store, (s) => s.values.layout);
   const buildAuthors = useStore(form.store, (s) => s.values.authors);
@@ -385,7 +410,6 @@ export const BuildForm = () => {
 
   const imagePreviews = useBuildImagePreviews(buildAssets);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const activePreview = imagePreviews.find(({ id }) => id === activeId) ?? null;
 
   const handleSubmit = useCallback<React.SubmitEventHandler<HTMLFormElement>>(
     (e) => {
@@ -539,7 +563,11 @@ export const BuildForm = () => {
     draft.write({
       ...values,
       buildAssets: assets,
-      chapters: getChapterRows(values.chapters, assets, true),
+      chapters: getChapterRows(
+        values.chapters,
+        assets.filter(isBuildAsset),
+        true
+      ),
     });
   };
 
@@ -552,12 +580,15 @@ export const BuildForm = () => {
     setError(null);
     setSuccess(null);
     form.setFieldValue("buildAssets", (assets) =>
-      assets.map((asset) => (asset.id === id ? { ...asset, file } : asset))
+      assets.map((asset) =>
+        asset.id === id && isBuildAsset(asset) ? { ...asset, file } : asset
+      )
     );
   };
 
   const handleImageOptions = (id: string, options: BuildImageOptions) => {
     setError(null);
+    setSuccess(null);
     form.setFieldValue("buildAssets", (assets) =>
       assets.map((asset) =>
         asset.id === id
@@ -573,16 +604,42 @@ export const BuildForm = () => {
     draft.write({ ...draft.read(), buildAssets: [], chapters: [] });
   };
 
-  const handleSortByName = () => {
-    form.setFieldValue("buildAssets", (assets) =>
-      assets.toSorted((a, b) => compareFilesByName(a.file, b.file))
-    );
+  const handleInsertBlank = async (afterId: string) => {
+    const { maxPages } = await config;
+    const values = draft.read();
+    const index = values.buildAssets.findIndex(({ id }) => id === afterId);
+    if (isSubmitting || index === -1) {
+      return;
+    }
+    if (maxPages > 0 && values.buildAssets.length >= maxPages) {
+      setError(() => localized("error.pageLimit.known", { max: maxPages }));
+      setSuccess(null);
+      return;
+    }
+    setError(null);
+    setSuccess(null);
+    draft.write({
+      ...values,
+      buildAssets: values.buildAssets.toSpliced(
+        index + 1,
+        0,
+        createBuildBlank()
+      ),
+    });
   };
 
-  const handleSortByDate = () => {
-    form.setFieldValue("buildAssets", (assets) =>
-      assets.toSorted((a, b) => compareFilesByLastModified(a.file, b.file))
-    );
+  const sortImages = (
+    compare: (a: UploadSource, b: UploadSource) => number
+  ) => {
+    form.setFieldValue("buildAssets", (entries) => {
+      const sorted = entries
+        .filter(isBuildAsset)
+        .toSorted((a, b) => compare(a.file, b.file))
+        .values();
+      return entries.map((entry) =>
+        isBuildAsset(entry) ? (sorted.next().value ?? entry) : entry
+      );
+    });
   };
 
   const handleCoverChange: React.ChangeEventHandler<HTMLInputElement> = (
@@ -598,12 +655,12 @@ export const BuildForm = () => {
   };
 
   const revalidateIfBlocked = useEffectEvent(
-    async (nextBuildFiles: UploadSource[], signal: AbortSignal) => {
+    async (entries: BuildEntry[], signal: AbortSignal) => {
       if (!isClientValidationBlocked) {
         return;
       }
 
-      const message = await getBuildClientValidationError(nextBuildFiles);
+      const message = await getBuildClientValidationError(entries);
       if (!signal.aborted) {
         setIsClientValidationBlocked(Boolean(message));
         setError(() => message);
@@ -613,10 +670,7 @@ export const BuildForm = () => {
 
   useEffect(() => {
     const controller = new AbortController();
-    void revalidateIfBlocked(
-      buildAssets.map(({ file }) => file),
-      controller.signal
-    );
+    void revalidateIfBlocked(buildAssets, controller.signal);
     return () => {
       controller.abort();
     };
@@ -919,7 +973,7 @@ export const BuildForm = () => {
           name="buildAssets"
           validators={{
             onSubmit: ({ value }) => {
-              if (value.length === 0) {
+              if (!value.some(isBuildAsset)) {
                 return localized("error.noImagesProvided");
               }
             },
@@ -966,10 +1020,10 @@ export const BuildForm = () => {
         </form.Field>
 
         <p className="m-0 text-muted-foreground">
-          {t("build.selectedCount", { count: buildAssets.length })}
+          {t("build.selectedCount", { count: imageAssets.length })}
         </p>
 
-        {imagePreviews.length > 0 && (
+        {buildAssets.length > 0 && (
           <div className="grid gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -986,7 +1040,7 @@ export const BuildForm = () => {
                   size="sm"
                   variant="outline"
                   disabled={isSubmitting}
-                  onClick={handleSortByName}
+                  onClick={() => sortImages(compareFilesByName)}
                 >
                   {t("build.sortByName")}
                 </Button>
@@ -994,7 +1048,7 @@ export const BuildForm = () => {
                   size="sm"
                   variant="outline"
                   disabled={isSubmitting}
-                  onClick={handleSortByDate}
+                  onClick={() => sortImages(compareFilesByLastModified)}
                 >
                   {t("build.sortByDate")}
                 </Button>
@@ -1011,7 +1065,7 @@ export const BuildForm = () => {
                 sensors={sensors}
                 settings={{
                   cover: buildCover,
-                  coverIndex: coverIndex === -1 ? 0 : coverIndex,
+                  coverIndex,
                   direction: buildDirection,
                   spread: buildSpread,
                   splitPolicy,
@@ -1020,7 +1074,8 @@ export const BuildForm = () => {
                 viewport={viewport}
                 qualityValues={qualityValues}
                 imagePreviews={imagePreviews}
-                activePreview={activePreview}
+                entries={buildAssets}
+                activeId={activeId}
                 isSubmitting={isSubmitting}
                 uploads={uploads.queue}
                 onDragStart={handleDragStart}
@@ -1028,6 +1083,7 @@ export const BuildForm = () => {
                 onRemoveImage={handleRemoveImage}
                 onReplaceImage={handleReplaceImage}
                 onImageOptions={handleImageOptions}
+                onInsertBlank={handleInsertBlank}
               />
             </Suspense>
           </div>
@@ -1047,7 +1103,7 @@ export const BuildForm = () => {
           />
           {t("build.cover")}
         </label>
-        {buildCover && buildAssets.length > 1 && (
+        {buildCover && imageAssets.length > 1 && (
           <form.Field name="coverAssetId">
             {(field) => (
               <label className="grid gap-1.5 font-medium">
@@ -1058,7 +1114,7 @@ export const BuildForm = () => {
                   disabled={isSubmitting}
                 >
                   <option value="">{t("build.metadata.firstImage")}</option>
-                  {buildAssets.map(({ id, file }, index) => (
+                  {imageAssets.map(({ id, file }, index) => (
                     <option key={id} value={id}>
                       {index + 1}. {file.name}
                     </option>
@@ -1072,7 +1128,7 @@ export const BuildForm = () => {
         <form.Field name="chapters">
           {(field) => (
             <BuildChapterControls
-              assets={buildAssets}
+              assets={imageAssets}
               disabled={isSubmitting}
               markers={field.state.value}
               onChange={field.handleChange}

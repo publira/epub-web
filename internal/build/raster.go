@@ -2,6 +2,7 @@ package build
 
 import (
 	"image"
+	"image/color"
 	"io"
 
 	"golang.org/x/image/draw"
@@ -24,18 +25,18 @@ func (w *buildAssetWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func renderBuildRaster(src image.Image, canvas image.Point, fit, white bool) image.Image {
+func renderBuildRaster(src image.Image, canvas image.Point, fit bool, background color.Color) image.Image {
 	bounds := image.Rectangle{Max: canvas}
 	var dst draw.Image
-	switch src.(type) {
-	case *image.Gray16, *image.NRGBA64, *image.RGBA64:
+	switch src.ColorModel() {
+	case color.Gray16Model, color.NRGBA64Model, color.RGBA64Model:
 		dst = image.NewRGBA64(bounds)
 	default:
 		dst = image.NewRGBA(bounds)
 	}
 	op := draw.Src
-	if white {
-		draw.Draw(dst, bounds, image.White, image.Point{}, draw.Src)
+	if background != nil {
+		draw.Draw(dst, bounds, image.NewUniform(background), image.Point{}, draw.Src)
 		op = draw.Over
 	}
 	target := bounds
@@ -71,4 +72,47 @@ func fitBuildRaster(source, canvas image.Point) image.Rectangle {
 	size := image.Pt(int(w), int(h))
 	origin := canvas.Sub(size).Div(2)
 	return image.Rectangle{Min: origin, Max: origin.Add(size)}
+}
+
+// rotatedBuildRaster exposes the rotated coordinates without allocating another
+// full raster. Its subimages share the same source, including for odd splits.
+type rotatedBuildRaster struct {
+	image.Image
+	bounds image.Rectangle
+	angle  int
+}
+
+func rotateBuildRaster(src image.Image, angle int) image.Image {
+	if angle == 0 {
+		return src
+	}
+	size := src.Bounds().Size()
+	if angle%180 == 90 {
+		size.X, size.Y = size.Y, size.X
+	}
+	return rotatedBuildRaster{src, image.Rectangle{Max: size}, angle}
+}
+
+func (r rotatedBuildRaster) Bounds() image.Rectangle {
+	return r.bounds
+}
+
+func (r rotatedBuildRaster) At(x, y int) color.Color {
+	if !image.Pt(x, y).In(r.bounds) {
+		return color.RGBA{}
+	}
+	bounds := r.Image.Bounds()
+	switch r.angle {
+	case 90:
+		return r.Image.At(bounds.Min.X+y, bounds.Max.Y-1-x)
+	case 180:
+		return r.Image.At(bounds.Max.X-1-x, bounds.Max.Y-1-y)
+	default:
+		return r.Image.At(bounds.Max.X-1-y, bounds.Min.Y+x)
+	}
+}
+
+func (r rotatedBuildRaster) SubImage(bounds image.Rectangle) image.Image {
+	r.bounds = r.bounds.Intersect(bounds)
+	return r
 }

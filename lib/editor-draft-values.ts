@@ -3,6 +3,8 @@ import * as z from "zod";
 import { getEmptyBuildValues } from "#components/build/build-draft";
 import type { Drafts } from "#components/editor/editor-state";
 
+import type { BuildAsset, BuildBlank } from "./build";
+import { buildBackgroundPattern, buildRotations, isBuildAsset } from "./build";
 import {
   chapterEntriesSchema,
   getChapterRows,
@@ -56,6 +58,26 @@ const chapterMarkers = z
     return true;
   });
 
+const pageOptions = z.object({
+  background: z.string().regex(buildBackgroundPattern).optional(),
+  placement: z.enum(["auto", "center", "left", "right"]).optional(),
+});
+
+const savedBuildAsset = z.object({
+  file: fileInfo,
+  id: z.string(),
+  importKey: z.string().optional(),
+  options: pageOptions.extend({
+    rotation: z.literal(buildRotations).optional(),
+    split: z.enum(["auto", "keep", "split"]).optional(),
+  }),
+});
+
+const savedBuildBlank = z.strictObject({
+  id: z.string(),
+  options: pageOptions,
+});
+
 const build = z.object({
   authors: z.array(
     z.object({
@@ -65,18 +87,10 @@ const build = z.object({
     })
   ),
   buildAssets: z
-    .array(
-      z.object({
-        file: fileInfo,
-        id: z.string(),
-        importKey: z.string().optional(),
-        options: z.object({
-          placement: z.enum(["auto", "center", "left", "right"]).optional(),
-          split: z.enum(["auto", "keep", "split"]).optional(),
-        }),
-      })
-    )
-    .max(256),
+    .array(z.union([savedBuildAsset, savedBuildBlank]))
+    .refine(
+      (entries) => entries.filter((entry) => "file" in entry).length <= 256
+    ),
   chapters: chapterMarkers.default([]),
   cover: z.boolean(),
   coverAssetId: z.string(),
@@ -281,12 +295,16 @@ export const captureDraft = (drafts: Drafts) => {
   const saveBuildFile = saveFiles(buildQueue);
   const savedBuild = {
     ...values,
-    buildAssets: values.buildAssets.map((asset) => ({
-      ...asset,
-      file: saveBuildFile(asset.file),
-      // Local extraction uses a Blob URL as a transient gallery key.
-      importKey: "project" in asset.file ? asset.importKey : undefined,
-    })),
+    buildAssets: values.buildAssets.map((entry) =>
+      isBuildAsset(entry)
+        ? {
+            ...entry,
+            file: saveBuildFile(entry.file),
+            // Local extraction uses a Blob URL as a transient gallery key.
+            importKey: "project" in entry.file ? entry.importKey : undefined,
+          }
+        : entry
+    ),
     language: languagePicked ? values.language : "",
   };
 
@@ -357,7 +375,12 @@ export const restoreDraft = (
     };
   };
 
-  const buildAssets = editor.build.buildAssets.flatMap((entry) => {
+  const buildAssets = editor.build.buildAssets.flatMap<
+    (BuildAsset & { file: StoredImage }) | BuildBlank
+  >((entry) => {
+    if (!("file" in entry)) {
+      return [entry];
+    }
     const file = readFile(entry.file, () => missingFiles.push(entry.file.name));
     return file ? [{ ...entry, file }] : [];
   });
@@ -421,26 +444,27 @@ export const restoreDraft = (
     editor.extractQueue?.project,
     !!extractFile
   );
+  const recoveredAssets = buildAssets.filter((entry) => "file" in entry);
   const activeBuild = activeProject(
     editor.buildQueue?.project,
-    buildAssets.length > 0
+    recoveredAssets.length > 0
   );
-  const missingBuildAssets = editor.build.buildAssets.flatMap(
-    ({ file: { ref } }) =>
-      ref &&
+  const missingBuildAssets = editor.build.buildAssets.flatMap((entry) => {
+    const ref = "file" in entry ? entry.file.ref : undefined;
+    return ref &&
       ref.kind === "input" &&
       ref.project === activeBuild &&
       !found.has(draftRefKey(ref))
-        ? [ref.asset]
-        : []
-  );
+      ? [ref.asset]
+      : [];
+  });
 
   drafts.set(
     "build.uploads",
     UploadQueue.restore(
       "build",
       activeBuild,
-      buildAssets.map(({ file }) => file),
+      recoveredAssets.map(({ file }) => file),
       retainedProjects(editor.buildQueue).filter((id) => !revoked.has(id)),
       missingBuildAssets
     )
@@ -458,8 +482,10 @@ export const restoreDraft = (
   drafts.set("build.values", {
     ...editor.build,
     buildAssets,
-    chapters: getChapterRows(editor.build.chapters, buildAssets, true),
-    coverAssetId: buildAssets.some(({ id }) => id === editor.build.coverAssetId)
+    chapters: getChapterRows(editor.build.chapters, recoveredAssets, true),
+    coverAssetId: recoveredAssets.some(
+      ({ id }) => id === editor.build.coverAssetId
+    )
       ? editor.build.coverAssetId
       : "",
   });
