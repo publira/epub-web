@@ -4,11 +4,13 @@ package extract
 import (
 	"archive/zip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"io"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 
@@ -18,6 +20,7 @@ import (
 
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/config"
+	"github.com/publira/epub-web/internal/publication"
 	_ "golang.org/x/image/webp"
 	"golang.org/x/sync/errgroup"
 )
@@ -38,7 +41,27 @@ type imageMetrics struct {
 	longEdge int64
 }
 
+type Metadata struct {
+	publication.Metadata
+	Title    string `json:"title,omitempty"`
+	Language string `json:"language,omitempty"`
+	Layout   string `json:"layout"`
+	Omitted  bool   `json:"omitted,omitempty"`
+}
+
+type Viewport struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+type PageSettings struct {
+	Viewport  *Viewport `json:"viewport,omitempty"`
+	Cover     bool      `json:"cover,omitempty"`
+	Placement string    `json:"placement,omitempty"`
+}
+
 type Book struct {
+	Metadata         Metadata
 	Images           []Image
 	ReadingDirection string
 	SpreadStartIndex int
@@ -46,6 +69,7 @@ type Book struct {
 }
 
 type Image struct {
+	PageSettings
 	Href     string
 	MIMEType string
 	Size     int64
@@ -110,16 +134,57 @@ func Open(ctx context.Context, file Input) (*Book, error) {
 	readingDirection := normalizeReadingDirection(doc.Direction)
 
 	images := make([]Image, len(refs))
+	pageCounts := make(map[*epub.Page]int)
+	cover := -1
+	for i, ref := range refs {
+		pageCounts[ref.Page]++
+		if cover < 0 && doc.Metadata.CoverAssetID != "" && ref.Asset.ID == doc.Metadata.CoverAssetID {
+			cover = i
+		}
+	}
 	for i, ref := range refs {
 		images[i] = Image{
 			Href: ref.Href, MIMEType: ref.Asset.MimeType, Size: int64(ref.Asset.Size), open: ref.Asset.Open,
 		}
+		// A source page containing several images has no single output page
+		// to which its placement can apply.
+		if ref.Page != nil && pageCounts[ref.Page] == 1 {
+			if doc.IsPrePaginated() && ref.Page.Width > 0 && ref.Page.Height > 0 &&
+				ref.Page.Width <= math.MaxInt32 && ref.Page.Height <= math.MaxInt32 {
+				images[i].Viewport = &Viewport{ref.Page.Width, ref.Page.Height}
+			}
+			switch spread := ref.Page.Spread; spread {
+			case "left", "right", "center":
+				images[i].Placement = spread
+			}
+			if cover < 0 && ref.Page.Type == epub.PageTypeCover {
+				cover = i
+			}
+		}
+	}
+	if cover >= 0 {
+		images[cover].Cover = true
+	}
+	title := extractDocumentTitle(doc)
+	bibliography, omitted := publication.FromEPUB(doc.Metadata)
+	metadata := Metadata{
+		Metadata: bibliography, Layout: doc.Layout.String(), Omitted: omitted,
+		Title: strings.TrimSpace(doc.Metadata.Title), Language: strings.TrimSpace(doc.Metadata.Language),
+	}
+	if len(metadata.Title) > 4096 {
+		metadata.Title = ""
+		metadata.Omitted = true
+	}
+	if len(metadata.Language) > 255 {
+		metadata.Language = ""
+		metadata.Omitted = true
 	}
 	return &Book{
 		Images:           images,
 		ReadingDirection: readingDirection,
 		SpreadStartIndex: findSpreadStartIndex(refs, readingDirection),
-		Title:            extractDocumentTitle(doc),
+		Title:            title,
+		Metadata:         metadata,
 	}, nil
 }
 
@@ -235,15 +300,55 @@ func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) e
 
 // WriteZIP writes the images in spine order with their EPUB paths.
 func (b *Book) WriteZIP(ctx context.Context, w io.Writer) error {
-	zw := zip.NewWriter(w)
+	return b.writeZIP(ctx, w, false)
+}
 
-	for _, image := range b.Images {
+const manifestPath = "epub-web.json"
+
+type manifestImage struct {
+	PageSettings
+	Path     string `json:"path"`
+	MimeType string `json:"mimeType"`
+}
+
+func (b *Book) WriteMetadataZIP(ctx context.Context, w io.Writer) error {
+	return b.writeZIP(ctx, w, true)
+}
+
+func (b *Book) writeZIP(ctx context.Context, w io.Writer, withMetadata bool) error {
+	zw := zip.NewWriter(w)
+	if withMetadata {
+		manifest, err := zw.Create(manifestPath)
+		if err != nil {
+			return err
+		}
+		images := make([]manifestImage, len(b.Images))
+		for i, image := range b.Images {
+			images[i] = manifestImage{image.PageSettings, image.Href, image.MIMEType}
+		}
+		if err := json.NewEncoder(manifest).Encode(struct {
+			Metadata         Metadata        `json:"metadata"`
+			Images           []manifestImage `json:"images"`
+			ReadingDirection string          `json:"readingDirection"`
+			SpreadStartIndex int             `json:"spreadStartIndex"`
+		}{b.Metadata, images, b.ReadingDirection, b.SpreadStartIndex}); err != nil {
+			return err
+		}
+	}
+
+	for i, image := range b.Images {
 		if err := ctx.Err(); err != nil {
 			slog.Warn("extract: request canceled during zip stream")
 			return err
 		}
 
-		zf, err := zw.Create(image.Href)
+		name := image.Href
+		if withMetadata {
+			// Numbered entries distinguish repeated spine references and keep
+			// EPUB-controlled paths separate from the manifest.
+			name = fmt.Sprintf("images/%d", i)
+		}
+		zf, err := zw.Create(name)
 		if err != nil {
 			slog.Error("extract: failed to create zip entry")
 			return err

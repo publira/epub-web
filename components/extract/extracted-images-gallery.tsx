@@ -1,6 +1,8 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
+import type { ExtractedPage } from "#lib/publication";
+
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import { Button } from "../ui/button";
 import { ScrollRow } from "../ui/scroll-row";
@@ -9,6 +11,7 @@ interface ExtractedPreviewItem {
   key: string;
   mimeType: string;
   name: string;
+  page?: ExtractedPage;
   sizeLabel: string;
   url: string;
 }
@@ -22,6 +25,7 @@ interface ExtractedImagesGalleryProps {
   onDownloadSelected: () => void;
   onTransfer: () => void;
   downloading: boolean;
+  hasMetadata: boolean;
   transferDisabled: boolean;
   transferred: number;
   readingDirection: "ltr" | "rtl";
@@ -30,6 +34,7 @@ interface ExtractedImagesGalleryProps {
 }
 
 const GalleryImage = ({ image }: { image: ExtractedPreviewItem }) => {
+  const t = useTranslations("gallery");
   const [dimensions, setDimensions] = useState("...");
   return (
     <>
@@ -52,6 +57,7 @@ const GalleryImage = ({ image }: { image: ExtractedPreviewItem }) => {
       </p>
       <p className="m-0 mt-1 text-[11px] text-muted-foreground/90">
         {image.sizeLabel} / {dimensions}
+        {image.page?.cover && <> · {t("cover")}</>}
       </p>
     </>
   );
@@ -66,6 +72,7 @@ export const ExtractedImagesGallery = ({
   onDownloadSelected,
   onTransfer,
   downloading,
+  hasMetadata,
   transferDisabled,
   transferred,
   readingDirection,
@@ -99,7 +106,12 @@ export const ExtractedImagesGallery = ({
           {t("common.openInComicViewer")}
         </Button>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={onDownloadAllImages}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={downloading}
+            onClick={onDownloadAllImages}
+          >
             {t("gallery.downloadAll")}
           </Button>
           <Button
@@ -121,7 +133,14 @@ export const ExtractedImagesGallery = ({
         </div>
       </div>
       {transferred > 0 && (
-        <output>{t("gallery.transferred", { count: transferred })}</output>
+        <output>
+          {t(
+            hasMetadata
+              ? "gallery.transferredWithMetadata"
+              : "gallery.transferred",
+            { count: transferred }
+          )}
+        </output>
       )}
       <ScrollRow>
         {items.map((image) => (

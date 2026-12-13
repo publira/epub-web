@@ -37,7 +37,7 @@
     "addAuthor": "Add",
     "authorPlaceholder": "Enter an author name",
     "authors": "Authors",
-    "cover": "Use the first image as the cover",
+    "cover": "Mark an image as the cover",
     "direction": {
       "label": "Binding direction",
       "ltr": "Left binding (LTR)",
@@ -113,6 +113,48 @@
       "invalid": "Check the image preset, output format, maximum long edge, and JPEG quality.",
       "previewHelp": "The preview shows page framing and output dimensions using the source images. JPEG compression is visible in the generated EPUB.",
       "rasterSize": "{width, number} × {height, number} px"
+    },
+    "metadata": {
+      "addEntry": "Add entry for {field}",
+      "apply": "Apply imported metadata and settings",
+      "auto": "Automatic",
+      "both": "Both orientations",
+      "contributors": "Contributors",
+      "coverImage": "Cover image",
+      "creatorSortKey": "Sort name for {name}",
+      "default": "Use EPUB default",
+      "descriptions": "Descriptions",
+      "firstImage": "First image in the selection",
+      "identifier": "Publication identifier",
+      "identifierMode": "Publication identity",
+      "identifierRequired": "Enter an identifier to reuse it.",
+      "importDescription": "Apply the source title, creators, publication details and page settings, or keep the current draft settings. The added images stay in the draft either way.",
+      "importTitle": "Metadata from the extracted EPUB",
+      "invalid": "Publication metadata is invalid or exceeds the size limit. Shorten long entries or remove some values.",
+      "keepDraft": "Keep draft settings",
+      "label": "Optional publication metadata",
+      "landscape": "Landscape",
+      "listEntry": "{field}, entry {index}",
+      "newIdentifier": "Generate a new identifier",
+      "none": "No spreads",
+      "omitted": "Some source metadata exceeded the size limit and was omitted.",
+      "portrait": "Portrait",
+      "publicationDate": "Publication date",
+      "publishers": "Publishers",
+      "rebuildLimits": "Rebuilding creates an EPUB from the selected images. Original text, stylesheets, annotations, navigation and other unsupported structure are discarded.",
+      "remove": "Remove",
+      "removeEntry": "Remove {field}, entry {index}",
+      "renditionOrientation": "Reading orientation",
+      "renditionSpread": "When to display two-page spreads",
+      "reuseIdentifier": "Reuse a publication identifier",
+      "rights": "Rights statements",
+      "subjects": "Subjects",
+      "titleFileAs": "Sort key for the title"
+    },
+    "layout": {
+      "label": "EPUB layout",
+      "fixed": "Fixed layout",
+      "reflowable": "Reflowable"
     }
   },
   "comicViewer": {
@@ -202,7 +244,9 @@
     "select": "Select",
     "selectImage": "Select {name}",
     "transfer": "Add to Build",
-    "transferred": "{count, plural, one {# image added} other {# images added}} to Build."
+    "transferred": "{count, plural, one {# image added} other {# images added}} to Build.",
+    "transferredWithMetadata": "Added {count, plural, one {# image} other {# images}} to Build. Open Build to review the source EPUB settings.",
+    "cover": "Cover"
   },
   "limits": {
     "assetSize": "Up to {size} per image",

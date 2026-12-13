@@ -19,6 +19,7 @@ import (
 
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/config"
+	"github.com/publira/epub-web/internal/publication"
 	_ "golang.org/x/image/webp"
 	"golang.org/x/sync/errgroup"
 )
@@ -49,6 +50,8 @@ type Options struct {
 	Spread          string
 	Language        string
 	Cover           bool
+	CoverIndex      *int
+	Metadata        publication.Metadata
 	ViewportMode    string
 	ViewportWidth   string
 	ViewportHeight  string
@@ -173,6 +176,12 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 		return nil, err
 	}
 
+	if err := req.Metadata.Validate(); err != nil {
+		return nil, err
+	}
+	if req.CoverIndex != nil && (!req.Cover || *req.CoverIndex < 0 || *req.CoverIndex >= len(images)) {
+		return nil, ErrImageOptions
+	}
 	layout, spread, err := normalizeAndValidateBuildOptions(req.Layout, req.Spread)
 	if err != nil {
 		return nil, err
@@ -219,14 +228,15 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 		viewport = automaticBuildViewport(plan)
 	}
 
-	creators := make([]epub.Creator, 0, len(req.Authors))
-	for _, name := range req.Authors {
-		creators = append(creators, epub.Creator{Name: name})
-	}
 	doc := &epub.Document{
-		Metadata:  epub.Metadata{Title: req.Title, Language: req.Language, Creators: creators},
+		Metadata:  req.Metadata.EPUB(req.Title, req.Language, req.Authors),
 		Direction: req.Direction,
 		Layout:    layout,
+	}
+	if !req.Cover {
+		// An empty CoverAssetID makes epub.Encode use the first image.
+		// An explicit ID that matches no generated asset suppresses that fallback.
+		doc.Metadata.CoverAssetID = "no-cover"
 	}
 	for i, input := range images {
 		if err := ctx.Err(); err != nil {
@@ -366,6 +376,10 @@ func ValidateImageOptions(policy string, overrides []ImageOptions, count int) er
 func planBuildPages(sources []buildImageInfo, spread string, req Options) ([]buildImagePlan, int, error) {
 	plan := make([]buildImagePlan, len(sources))
 	bodyCount := 0
+	coverIndex := 0
+	if req.CoverIndex != nil {
+		coverIndex = *req.CoverIndex
+	}
 	for i, source := range sources {
 		size := source.size
 		var override ImageOptions
@@ -373,7 +387,7 @@ func planBuildPages(sources []buildImageInfo, spread string, req Options) ([]bui
 			override = req.ImageOptions[i]
 		}
 		switch {
-		case req.Cover && i == 0:
+		case req.Cover && i == coverIndex:
 			plan[i] = buildImagePlan{cover: true, pages: []buildPage{{size, "center"}}}
 		case shouldSplitBuildImage(size, req.SplitPolicy, override.Split):
 			if size.X < 2 {
@@ -534,11 +548,22 @@ func splitBuildImage(img image.Image, firstSpread string) ([]image.Image, error)
 
 func addBuildPage(doc *epub.Document, reader io.ReaderAt, size int64, spread string, viewport image.Point, cover bool) error {
 	if cover {
+		var err error
 		if viewport == (image.Point{}) {
-			_, _, err := doc.SetCover(reader, size)
-			return err
+			_, _, err = doc.SetCover(reader, size)
+		} else {
+			_, _, err = doc.SetCoverWithViewport(reader, size, viewport.X, viewport.Y)
 		}
-		_, _, err := doc.SetCoverWithViewport(reader, size, viewport.X, viewport.Y)
+		if err == nil && len(doc.Pages) > 1 {
+			// SetCover inserts at the front. The submitted spine order is
+			// authoritative when a later image was marked as the cover.
+			coverPage := doc.Pages[0]
+			copy(doc.Pages, doc.Pages[1:])
+			doc.Pages[len(doc.Pages)-1] = coverPage
+			for i, page := range doc.Pages {
+				page.Order = i
+			}
+		}
 		return err
 	}
 	if viewport == (image.Point{}) {

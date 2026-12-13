@@ -114,6 +114,61 @@ describe("mutations", () => {
     expect(createObjectURL).toHaveBeenCalledOnce();
   }, 1000);
 
+  it("reads metadata and repeated page references from the multipart ZIP", async () => {
+    const metadata = {
+      creators: [{ name: "作家" }, { name: "Renée" }],
+      language: "ja",
+      layout: "pre-paginated",
+      title: "作品",
+    };
+    const zipped = await zipAsync({
+      "epub-web.json": new TextEncoder().encode(
+        JSON.stringify({
+          images: [
+            {
+              cover: true,
+              mimeType: "image/png",
+              path: "item/page",
+              placement: "center",
+            },
+            { mimeType: "image/png", path: "item/page", placement: "left" },
+          ],
+          metadata,
+          readingDirection: "ltr",
+          spreadStartIndex: 1,
+        })
+      ),
+      "images/0": new Uint8Array([1, 2]),
+      "images/1": new Uint8Array([1, 2]),
+    });
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array(zipped), {
+        headers: { "X-EPUB-Extract-Metadata": "zip-v1" },
+      })
+    );
+    const result = await extractMutationFn({
+      file: new File(["epub"], "test.epub"),
+    });
+    const request = fetchMock.mock.lastCall?.[1]?.body;
+    expect(request instanceof FormData && request.get("include_metadata")).toBe(
+      "1"
+    );
+    expect(result).toMatchObject({
+      images: [
+        {
+          blob: expect.any(Blob),
+          name: "page",
+          page: { cover: true, placement: "center" },
+        },
+        { blob: expect.any(Blob), name: "page", page: { placement: "left" } },
+      ],
+      metadata,
+      readingDirection: "ltr",
+      spreadStartIndex: 1,
+      title: "作品",
+    });
+  });
+
   it("extractMutationFn preserves extensionless images using the EPUB MIME metadata", async () => {
     const zipped = await zipAsync({
       "images/1": new Uint8Array([1, 2, 3]),

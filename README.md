@@ -136,7 +136,9 @@ These endpoints accept multipart uploads or JSON references to confirmed tempora
 - `layout`: `pre-paginated` (default) or `reflowable`
 - `spread`: Spread placement (`left` / `right` / `center`)
 - `language`: Language code (for example, `ja`)
-- `cover`: `true` makes the first image the cover
+- `cover`: `true` makes the first image the cover by default. Set `cover_index` to the zero-based index of a different image in the submitted order. The cover stays in its submitted spine position.
+- `authors`: Creator names, in order. Repeat the multipart field or send an array in JSON.
+- `metadata`: Optional publication details. Send a JSON object as a single multipart field or a nested JSON object with direct uploads. Supported keys are `identifier`, `titleFileAs`, `creators` (ordered objects with `name` and optional `fileAs`, replacing `authors` when supplied), `publishers`, `descriptions`, `subjects`, `rights`, `contributors` (ordered arrays of strings), `publicationDate`, `renditionSpread`, and `renditionOrientation`. Optional metadata is limited to 16 KiB of encoded JSON, 16 entries per array, and 4 KiB of UTF-8 per string. Omit `identifier` to generate a new UUID for the publication.
 - `split_policy`: `auto` (default) splits landscape body images. `keep` keeps body images intact by default.
 - `image_options`: Optional array of objects in the same order as `images` for multipart or `assets` for direct uploads. Send it as one JSON-encoded form field or as a JSON array, respectively. Include one object per input and use `{}` to inherit both settings.
   - `split`: `auto` inherits the book policy, `split` makes two pages, and `keep` keeps one page. Explicit splitting requires an image at least two pixels wide.
@@ -167,6 +169,11 @@ EPUBCheck 5.4.0 also passed with zero errors or warnings for raster normalizatio
 #### `POST /api/extract` (extract images)
 
 - `epub`: **[required]** EPUB file to extract images from
+- `include_metadata`: Set to `1` to get a ZIP containing `epub-web.json` and numbered image entries at `images/0`, `images/1`, and so on. The manifest contains `metadata`, `readingDirection`, `spreadStartIndex`, and `images` in spine order. Each image entry contains `path`, `mimeType`, and any applicable `cover`, `placement`, and `viewport` fields. The response includes `X-EPUB-Extract-Metadata: zip-v1`. Without this option, the archive contains the image paths and provides the legacy bounded headers.
+
+Build offers the extracted publication details and compatible page settings after you add selected images. Choose whether to apply them or keep the current draft settings, then edit any fields before generating. A new publication identifier is the default. The source cover can be retained when its image is selected, and imported pages keep explicit placements and intact images. A shared fixed-layout viewport is reused when all selected pages have the same dimensions. The browser's image downloads contain the images only.
+
+Image-based rebuilding discards original text, stylesheets, annotations, navigation, and other unsupported structure. Extraction omits unsupported metadata and values that exceed its limits. The `metadata.omitted` flag signals omitted oversized values.
 
 ### Direct uploads
 
@@ -179,7 +186,7 @@ Upload management and conversion requests use same-origin JSON POSTs authenticat
 - Send `{project, assets: [id]}` to `/api/build` or `/api/extract` once the inputs are confirmed. For builds, list assets in page order and include EPUB metadata such as `title`, `authors`, `direction`, `layout`, `spread`, `language`, `cover`, the viewport fields, and the image quality fields in the same JSON body. Supply manual viewport dimensions as decimal strings. Extraction takes exactly one asset.
 - A JSON build request generates the EPUB synchronously and returns `{filename, size, url}` after the file has been saved in private storage. The `size` field gives the archive length in bytes. Navigate to the short-lived signed URL to download the EPUB with its filename and `application/epub+zip` content type. The URL grants access to anyone who has it until it expires or the file is discarded. A fresh build can reuse the same confirmed inputs while the project session is valid. Multipart builds return the EPUB in the response.
 
-- A JSON extraction returns `{project, archive, filename, url, title, readingDirection, spreadStartIndex, images: [{id, name, size, mimeType}]}` after the ZIP and images have been written to private storage. Images are listed in spine order. The signed `url` downloads the ZIP as `application/zip`. Multipart extraction still returns the ZIP and EPUB metadata headers.
+- A JSON extraction returns `{project, archive, filename, url, title, readingDirection, spreadStartIndex, metadata, images: [{id, name, size, mimeType, cover?, placement?, viewport?}]}` after the ZIP and images have been written to private storage. Images are listed in spine order. The signed `url` downloads the ZIP as `application/zip`. Publication details are returned in the private JSON response and stay out of the stored image ZIP.
 - `GET /api/v1/uploads/download?project=…&asset=…` redirects to a fresh signed URL for one image or the archive under the same session. `POST /api/v1/uploads/download` takes `{project, assets: [id]}` and returns `{filename, url}` for a ZIP of the selected images in request order. The project must still be active to resolve its references. Signed URLs expire at their own deadline. Discard closes access to the stored files before then when cleanup succeeds.
 - To reuse extracted images in a JSON build, list their IDs alongside any confirmed uploads in `assets`, and set `sources` to an object mapping each extracted image ID to its Extract project ID. Use a fresh Build project UUID when there are no new uploads. The source projects and the Build project must belong to the same upload session.
 - Extraction also bounds archives to 2,048 entries, 512 MiB of uncompressed data, 64 MiB per entry, and 1 MiB per package, container, or XHTML entry. Direct extraction returns at most 256 image references. Configured upload, image, page, and timeout limits still apply.

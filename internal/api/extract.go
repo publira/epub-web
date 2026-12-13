@@ -18,6 +18,7 @@ import (
 
 type extractImage struct {
 	upload.File
+	extract.PageSettings
 	MimeType string `json:"mimeType"`
 }
 
@@ -76,7 +77,7 @@ func publishExtraction(w http.ResponseWriter, r *http.Request, project uuid.UUID
 			return err
 		}
 		files[i] = upload.File{ID: id, Name: name, Size: image.Size}
-		images[i] = extractImage{File: files[i], MimeType: mimeType}
+		images[i] = extractImage{File: files[i], PageSettings: image.PageSettings, MimeType: mimeType}
 		total += files[i].Size
 	}
 
@@ -114,13 +115,14 @@ func publishExtraction(w http.ResponseWriter, r *http.Request, project uuid.UUID
 	// The result is already committed when the response begins.
 	_ = writeUploadJSON(w, struct {
 		extractDownload
-		Project          uuid.UUID      `json:"project"`
-		Archive          uuid.UUID      `json:"archive"`
-		Images           []extractImage `json:"images"`
-		ReadingDirection string         `json:"readingDirection"`
-		SpreadStartIndex int            `json:"spreadStartIndex"`
-		Title            string         `json:"title"`
-	}{extractDownload{filename, signed.URL}, project, archive, images, book.ReadingDirection, book.SpreadStartIndex, title})
+		Project          uuid.UUID        `json:"project"`
+		Archive          uuid.UUID        `json:"archive"`
+		Images           []extractImage   `json:"images"`
+		ReadingDirection string           `json:"readingDirection"`
+		SpreadStartIndex int              `json:"spreadStartIndex"`
+		Title            string           `json:"title"`
+		Metadata         extract.Metadata `json:"metadata"`
+	}{extractDownload{filename, signed.URL}, project, archive, images, book.ReadingDirection, book.SpreadStartIndex, title, book.Metadata})
 	return nil
 }
 

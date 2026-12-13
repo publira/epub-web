@@ -10,11 +10,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/publira/epub-web/internal/build"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/extract"
+	"github.com/publira/epub-web/internal/publication"
 )
 
 type requestError struct {
@@ -87,6 +89,33 @@ func parseBuildRequest(r *http.Request) BuildRequest {
 			ImageFormat:      r.FormValue("image_format"),
 		},
 	})
+}
+
+func parseMultipartBuildMetadata(r *http.Request, req *BuildRequest) error {
+	if fields := r.MultipartForm.Value["metadata"]; len(fields) != 0 {
+		if len(fields) != 1 || len(fields[0]) > publication.MaxMetadataBytes {
+			return publication.ErrMetadata
+		}
+		dec := json.NewDecoder(strings.NewReader(fields[0]))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req.Metadata); err != nil {
+			return publication.ErrMetadata
+		}
+		if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+			return publication.ErrMetadata
+		}
+	}
+	if fields := r.MultipartForm.Value["cover_index"]; len(fields) != 0 {
+		if len(fields) != 1 {
+			return build.ErrImageOptions
+		}
+		i, err := strconv.Atoi(fields[0])
+		if err != nil {
+			return build.ErrImageOptions
+		}
+		req.CoverIndex = &i
+	}
+	return req.Metadata.Validate()
 }
 
 func parseMultipartImageOptions(r *http.Request, req *BuildRequest, count int) error {
@@ -211,7 +240,8 @@ func buildEPUBFilename(title string) string {
 	if filename == "" {
 		filename = "Untitled"
 	}
-	return filename + ".epub"
+	// Bound the attachment header independently of the publication title.
+	return strings.ToValidUTF8(filename[:min(len(filename), 512)], "") + ".epub"
 }
 
 func formatContentDisposition(filename string) string {
@@ -253,11 +283,17 @@ func encodeExtractImageMimeTypes(images []extract.Image) string {
 		return ""
 	}
 
-	return url.PathEscape(string(encoded))
+	escaped := url.PathEscape(string(encoded))
+	if len(escaped) > 4096 {
+		return ""
+	}
+	return escaped
 }
 
 func buildRequestError(err error) error {
 	switch {
+	case errors.Is(err, publication.ErrMetadata):
+		return newBadRequestError("invalid_metadata", "Publication metadata is invalid or exceeds its size limit.", err)
 	case errors.Is(err, build.ErrNoImages):
 		return newBadRequestError("no_images_provided", "No images provided.", err)
 	case errors.Is(err, build.ErrLayout):

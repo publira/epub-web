@@ -60,7 +60,13 @@ import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
-import { getEmptyBuildValues } from "./build-draft";
+import { applyBuildImport, getEmptyBuildValues } from "./build-draft";
+import type { BuildImport } from "./build-draft";
+import {
+  BuildImportNotice,
+  BuildMetadataControls,
+  getBuildMetadata,
+} from "./build-metadata-controls";
 import { BuildQualityControls } from "./build-quality-controls";
 import {
   BuildViewportControls,
@@ -122,6 +128,9 @@ const EpubLanguageSelect = ({
       onValueChange={onPick}
       value={value || defaultLanguage}
     >
+      {value && !supportedLanguages.includes(value) && (
+        <option value={value}>{value}</option>
+      )}
       {supportedLanguages.map((code) => (
         <option key={code} value={code}>
           {formatLanguageName(format, code)}
@@ -231,10 +240,19 @@ export const BuildForm = () => {
     false
   );
 
+  const [buildImport, setBuildImport] = useDraftState<BuildImport | null>(
+    "build.import",
+    null
+  );
+  const metadataDetails = useRef<HTMLDetailsElement>(null);
+
   const form = useForm({
     defaultValues: getEmptyBuildValues(),
     onSubmit: async ({ value }) => {
-      const viewport = getBuildViewport(value.viewport);
+      const viewport =
+        value.layout === "reflowable"
+          ? { mode: "original" as const }
+          : getBuildViewport(value.viewport);
       if (isSending || !viewport) {
         return;
       }
@@ -248,6 +266,18 @@ export const BuildForm = () => {
           .map((author) => author.value.trim())
           .filter((name) => name.length > 0);
 
+        if (
+          value.metadata.reuseIdentifier &&
+          !value.metadata.identifier?.trim()
+        ) {
+          setError(() => localized("build.metadata.identifierRequired"));
+          return;
+        }
+        const metadata = getBuildMetadata(value.metadata, value.authors);
+        const coverIndex = value.buildAssets.findIndex(
+          ({ id }) => id === value.coverAssetId
+        );
+        const cover = value.cover && (!value.coverAssetId || coverIndex !== -1);
         const limits = await config;
         const quality = getBuildImageQuality(value.imageQuality, limits);
         if (!quality) {
@@ -268,7 +298,9 @@ export const BuildForm = () => {
         await mutation
           .mutateAsync({
             authors,
-            cover: value.cover,
+            cover,
+            ...(cover && coverIndex !== -1 && { cover_index: coverIndex }),
+            ...(metadata && { metadata }),
             direction: value.direction,
             files,
             ...(imageOptions.some(
@@ -279,14 +311,14 @@ export const BuildForm = () => {
             language:
               value.language ||
               resolveEpubLanguage(locale, limits.supportedLanguages),
-            layout: "pre-paginated",
+            layout: value.layout,
             quality,
             spread: value.spread,
             ...(value.splitPolicy !== "auto" && {
               splitPolicy: value.splitPolicy,
             }),
             title,
-            viewport,
+            ...(value.layout === "pre-paginated" && { viewport }),
           })
           .catch(() => {
             // The mutation exposes the failure as a localized form error.
@@ -315,14 +347,22 @@ export const BuildForm = () => {
     return () => controller.abort();
   }, [buildAssets, config]);
 
-  const buildCover = useStore(form.store, (s) => s.values.cover);
+  const coverEnabled = useStore(form.store, (s) => s.values.cover);
+  const coverAssetId = useStore(form.store, (s) => s.values.coverAssetId);
+  const coverIndex = buildAssets.findIndex(({ id }) => id === coverAssetId);
+  const buildCover = coverEnabled && (!coverAssetId || coverIndex !== -1);
+  const layout = useStore(form.store, (s) => s.values.layout);
+  const buildAuthors = useStore(form.store, (s) => s.values.authors);
   const buildDirection = useStore(form.store, (s) => s.values.direction);
   const buildSpread = useStore(form.store, (s) => s.values.spread);
   const splitPolicy = useStore(form.store, (s) => s.values.splitPolicy);
   const buildTitle = useStore(form.store, (s) => s.values.title);
   const qualityValues = useStore(form.store, (s) => s.values.imageQuality);
   const viewportValues = useStore(form.store, (s) => s.values.viewport);
-  const viewport = getBuildViewport(viewportValues);
+  const viewport =
+    layout === "reflowable"
+      ? { mode: "original" as const }
+      : getBuildViewport(viewportValues);
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
   const imagePreviews = useBuildImagePreviews(buildAssets);
@@ -523,12 +563,17 @@ export const BuildForm = () => {
     );
   };
 
-  const handleCoverChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      form.setFieldValue("cover", e.target.checked);
-    },
-    [form]
-  );
+  const handleCoverChange: React.ChangeEventHandler<HTMLInputElement> = (
+    event
+  ) => {
+    const current = draft.read();
+    draft.write({
+      ...current,
+      cover: event.target.checked,
+      coverAssetId:
+        event.target.checked && coverIndex === -1 ? "" : current.coverAssetId,
+    });
+  };
 
   const revalidateIfBlocked = useEffectEvent(
     async (nextBuildFiles: UploadSource[], signal: AbortSignal) => {
@@ -617,6 +662,23 @@ export const BuildForm = () => {
       />
 
       <form className="grid gap-4" onSubmit={handleSubmit}>
+        {buildImport && (
+          <BuildImportNotice
+            source={buildImport}
+            disabled={isSubmitting}
+            onApply={() => {
+              setIsLanguagePicked(!!buildImport.metadata.language);
+              draft.write(applyBuildImport(draft.read(), buildImport));
+              setBuildImport(null);
+              setError(null);
+              setSuccess(null);
+              if (metadataDetails.current) {
+                metadataDetails.current.open = true;
+              }
+            }}
+            onKeep={() => setBuildImport(null)}
+          />
+        )}
         <form.Field name="title">
           {(field) => (
             <div className="grid gap-1.5">
@@ -645,9 +707,12 @@ export const BuildForm = () => {
               inputIdPrefix={`${fieldId}-author`}
               placeholder={t("build.authorPlaceholder")}
               disabled={isSubmitting}
-              addDisabled={field.state.value.some(
-                (author) => author.value.trim().length === 0
-              )}
+              addDisabled={
+                field.state.value.length >= 16 ||
+                field.state.value.some(
+                  (author) => author.value.trim().length === 0
+                )
+              }
               onAdd={handleAddAuthorField}
               onChange={handleChangeAuthor}
               onRemove={handleRemoveAuthor}
@@ -655,6 +720,35 @@ export const BuildForm = () => {
             />
           )}
         </form.Field>
+
+        <details
+          ref={metadataDetails}
+          className="grid rounded-control border border-border px-3 py-2"
+        >
+          <summary className="cursor-pointer font-medium">
+            {t("build.metadata.label")}
+          </summary>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {t("build.metadata.rebuildLimits")}
+          </p>
+          <form.Field name="metadata">
+            {(field) => (
+              <BuildMetadataControls
+                authors={buildAuthors}
+                disabled={isSubmitting}
+                value={field.state.value}
+                onChange={field.handleChange}
+                onAuthorSortKey={(id, fileAs) =>
+                  form.setFieldValue("authors", (authors) =>
+                    authors.map((author) =>
+                      author.id === id ? { ...author, fileAs } : author
+                    )
+                  )
+                }
+              />
+            )}
+          </form.Field>
+        </details>
 
         <div className="grid gap-3 md:grid-cols-3">
           <form.Field name="direction">
@@ -750,16 +844,40 @@ export const BuildForm = () => {
           )}
         </form.Field>
 
-        <form.Field name="viewport">
+        <form.Field name="layout">
           {(field) => (
-            <BuildViewportControls
-              id={`${fieldId}-viewport`}
-              value={field.state.value}
-              onChange={field.handleChange}
-              disabled={isSubmitting}
-            />
+            <label className="grid gap-1.5 font-medium">
+              {t("build.layout.label")}
+              <SelectInput
+                value={field.state.value}
+                onValueChange={(next) => {
+                  if (next === "pre-paginated" || next === "reflowable") {
+                    field.handleChange(next);
+                  }
+                }}
+                disabled={isSubmitting}
+              >
+                <option value="pre-paginated">{t("build.layout.fixed")}</option>
+                <option value="reflowable">
+                  {t("build.layout.reflowable")}
+                </option>
+              </SelectInput>
+            </label>
           )}
         </form.Field>
+
+        {layout === "pre-paginated" && (
+          <form.Field name="viewport">
+            {(field) => (
+              <BuildViewportControls
+                id={`${fieldId}-viewport`}
+                value={field.state.value}
+                onChange={field.handleChange}
+                disabled={isSubmitting}
+              />
+            )}
+          </form.Field>
+        )}
 
         <form.Field name="imageQuality">
           {(field) => (
@@ -871,6 +989,7 @@ export const BuildForm = () => {
                 sensors={sensors}
                 settings={{
                   cover: buildCover,
+                  coverIndex: coverIndex === -1 ? 0 : coverIndex,
                   direction: buildDirection,
                   spread: buildSpread,
                   splitPolicy,
@@ -892,24 +1011,41 @@ export const BuildForm = () => {
           </div>
         )}
 
-        <form.Field name="cover">
-          {(field) => (
-            <label
-              className="inline-flex items-center gap-2 font-medium select-none"
-              htmlFor={`${fieldId}-cover`}
-            >
-              <input
-                id={`${fieldId}-cover`}
-                type="checkbox"
-                checked={field.state.value}
-                onChange={handleCoverChange}
-                disabled={isSubmitting}
-                className="size-4 rounded-control border-input accent-primary"
-              />
-              {t("build.cover")}
-            </label>
-          )}
-        </form.Field>
+        <label
+          className="inline-flex items-center gap-2 font-medium select-none"
+          htmlFor={`${fieldId}-cover`}
+        >
+          <input
+            id={`${fieldId}-cover`}
+            type="checkbox"
+            checked={buildCover}
+            onChange={handleCoverChange}
+            disabled={isSubmitting}
+            className="size-4 rounded-control border-input accent-primary"
+          />
+          {t("build.cover")}
+        </label>
+        {buildCover && buildAssets.length > 1 && (
+          <form.Field name="coverAssetId">
+            {(field) => (
+              <label className="grid gap-1.5 font-medium">
+                {t("build.metadata.coverImage")}
+                <SelectInput
+                  value={field.state.value}
+                  onValueChange={field.handleChange}
+                  disabled={isSubmitting}
+                >
+                  <option value="">{t("build.metadata.firstImage")}</option>
+                  {buildAssets.map(({ id, file }, index) => (
+                    <option key={id} value={id}>
+                      {index + 1}. {file.name}
+                    </option>
+                  ))}
+                </SelectInput>
+              </label>
+            )}
+          </form.Field>
+        )}
 
         <UploadStatus
           queue={uploads.queue}
@@ -922,6 +1058,7 @@ export const BuildForm = () => {
           onDiscard={() => {
             uploads.read()?.discardAll();
             draft.write(getEmptyBuildValues());
+            setBuildImport(null);
             setIsLanguagePicked(false);
             setError(null);
             setSuccess(null);
