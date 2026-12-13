@@ -3,6 +3,11 @@ import * as z from "zod";
 import { getEmptyBuildValues } from "#components/build/build-draft";
 import type { Drafts } from "#components/editor/editor-state";
 
+import {
+  chapterEntriesSchema,
+  getChapterRows,
+  maxChapterTitleBytes,
+} from "./build-chapters";
 import { imageFormats, imagePresets } from "./build-quality";
 import { draftRefKey, draftRefSchema } from "./editor-draft";
 import type { DraftRef } from "./editor-draft";
@@ -31,6 +36,26 @@ const buildMetadata = extractMetadataSchema
   .omit({ language: true, layout: true, omitted: true, title: true })
   .extend({ reuseIdentifier: z.boolean() });
 
+const chapterMarkers = z
+  .array(
+    z.object({
+      assetId: z.string().optional(),
+      id: z.string().min(1),
+      parentId: z.string().optional(),
+      title: z.string().max(maxChapterTitleBytes),
+    })
+  )
+  .refine((markers) => {
+    const seen = new Set<string>();
+    for (const { id, parentId } of markers) {
+      if (seen.has(id) || (parentId && !seen.has(parentId))) {
+        return false;
+      }
+      seen.add(id);
+    }
+    return true;
+  });
+
 const build = z.object({
   authors: z.array(
     z.object({
@@ -52,6 +77,7 @@ const build = z.object({
       })
     )
     .max(256),
+  chapters: chapterMarkers.default([]),
   cover: z.boolean(),
   coverAssetId: z.string(),
   direction: z.enum(["ltr", "rtl"]),
@@ -85,8 +111,15 @@ export type BuildDraftOutput = z.infer<typeof buildOutputSchema>;
 
 const extractOutput = z.object({
   archive: z.uuid().nullable(),
+  chapters: chapterEntriesSchema.optional(),
   images: z
-    .array(z.object({ page: extractedPageSchema.optional(), source: fileInfo }))
+    .array(
+      z.object({
+        page: extractedPageSchema.optional(),
+        source: fileInfo,
+        sourceIndex: z.int().nonnegative().optional(),
+      })
+    )
     .max(256),
   metadata: extractMetadataSchema.optional(),
   project: z.uuid(),
@@ -100,6 +133,7 @@ const editorSchema = z.object({
   build,
   buildImport: z
     .object({
+      chapters: chapterMarkers.optional(),
       coverAssetId: z.string().optional(),
       direction: z.enum(["ltr", "rtl"]),
       metadata: extractMetadataSchema,
@@ -167,7 +201,7 @@ const saveExtraction = (
       }
       const source = describeFile(image.source);
       addRef(source.ref);
-      return [{ page: image.page, source }];
+      return [{ page: image.page, source, sourceIndex: image.sourceIndex }];
     }),
   };
 };
@@ -349,22 +383,25 @@ export const restoreDraft = (
     if (archive && !recoveredArchive) {
       missingOutputs += 1;
     }
-    const recoveredImages = images.flatMap(({ page, source }) => {
-      const file = readFile(source, () => {
-        missingOutputs += 1;
-      });
-      return file
-        ? [
-            {
-              mimeType: file.type,
-              name: file.name,
-              page,
-              source: file,
-              url: file.url,
-            },
-          ]
-        : [];
-    });
+    const recoveredImages = images.flatMap(
+      ({ page, source, sourceIndex }, index) => {
+        const file = readFile(source, () => {
+          missingOutputs += 1;
+        });
+        return file
+          ? [
+              {
+                mimeType: file.type,
+                name: file.name,
+                page,
+                source: file,
+                sourceIndex: sourceIndex ?? index,
+                url: file.url,
+              },
+            ]
+          : [];
+      }
+    );
     if (recoveredArchive || recoveredImages.length > 0) {
       extractResult = {
         ...details,
@@ -421,6 +458,7 @@ export const restoreDraft = (
   drafts.set("build.values", {
     ...editor.build,
     buildAssets,
+    chapters: getChapterRows(editor.build.chapters, buildAssets, true),
     coverAssetId: buildAssets.some(({ id }) => id === editor.build.coverAssetId)
       ? editor.build.coverAssetId
       : "",

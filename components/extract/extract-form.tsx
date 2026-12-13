@@ -367,7 +367,7 @@ export const ExtractForm = () => {
   const extractedPreviewItems = (extractResult?.images ?? []).map(
     (image, index) => ({
       ...image,
-      sourceIndex: index,
+      sourceIndex: image.sourceIndex ?? index,
       key: "source" in image ? image.source.id : image.url + index,
       sizeLabel: formatSizeLabel(
         format,
@@ -492,7 +492,9 @@ export const ExtractForm = () => {
             imported[index].id,
           ])
         ),
-        extractedPreviewItems[0].key
+        "project" in extractResult
+          ? extractResult.project
+          : extractedPreviewItems[0].key
       );
       const coverIndex = selectedImages.findIndex(({ page }) => page?.cover);
       const firstViewport = selectedImages[0]?.page?.viewport;

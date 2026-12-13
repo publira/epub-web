@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getEmptyBuildValues } from "#components/build/build-draft";
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
-import { captureDraft } from "#lib/editor-draft-values";
+import { captureDraft, restoreDraft } from "#lib/editor-draft-values";
 import type { AppConfig } from "#lib/hooks";
 import { AppConfigContext } from "#lib/hooks";
 import { UploadQueue } from "#lib/uploads";
@@ -91,6 +91,10 @@ describe(DraftRecovery, () => {
         { file: page, id: "first", options: { split: "keep" } },
         { file: new File(["image"], "pending.png"), id: "second", options: {} },
       ],
+      chapters: [
+        { assetId: "second", id: "unavailable", title: "Missing" },
+        { assetId: "first", id: "intro", title: "序章" },
+      ],
       spread: "center",
       title: "Recovered book",
     });
@@ -116,8 +120,49 @@ describe(DraftRecovery, () => {
       assets: [asset],
       project,
     });
-    expect(restored.snapshot().files[0].file).toMatchObject({
-      url: expect.stringContaining("/api/v1/uploads/download?"),
+    expect({
+      file: restored.snapshot().files[0].file,
+      values: drafts.get("build.values"),
+    }).toMatchObject({
+      file: { url: expect.stringContaining("/api/v1/uploads/download?") },
+      values: { chapters: [{ assetId: "first", id: "intro", title: "序章" }] },
+    });
+  });
+
+  it("keeps chapter targets in the original extraction order when an image expires", () => {
+    const drafts = createDrafts();
+    const kept = "22547b36-00c8-4dfe-9475-3825721e294f";
+    const chapters = [
+      { depth: 0, imageIndex: 0, title: "Opening" },
+      { depth: 0, imageIndex: 1, title: "終章" },
+    ];
+    drafts.set("extract.result", {
+      archive: null,
+      chapters,
+      images: [asset, kept].map((id) => ({
+        source: {
+          id,
+          lastModified: 1,
+          name: "page.png",
+          project,
+          size: 1,
+          type: "image/png",
+        },
+      })),
+      project,
+      readingDirection: "ltr",
+      spreadStartIndex: 0,
+      title: "Recovered book",
+      zipFilename: "book.zip",
+    });
+    const available = [{ asset: kept, kind: "output" as const, project }];
+    const first = createDrafts();
+    restoreDraft(first, captureDraft(drafts)?.editor, available, []);
+    const second = createDrafts();
+    restoreDraft(second, captureDraft(first)?.editor, available, []);
+    expect(second.get("extract.result")).toMatchObject({
+      chapters,
+      images: [{ source: { id: kept }, sourceIndex: 1 }],
     });
   });
 

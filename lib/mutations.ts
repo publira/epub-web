@@ -24,6 +24,8 @@ export type ExtractedImage = {
   mimeType: string;
   url: string;
   page?: ExtractedPage;
+  /** Original extraction index when draft recovery removes an image. */
+  sourceIndex?: number;
 } & ({ blob: Blob } | { source: StoredImage });
 
 const imageMimeTypes: Record<string, string> = {
