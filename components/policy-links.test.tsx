@@ -55,4 +55,19 @@ describe("policy links", () => {
     ).toBeTruthy();
     expect(showModal).toHaveBeenCalledTimes(2);
   });
+
+  it("explains storage and asynchronous deletion in Japanese", () => {
+    render(
+      <TestIntlProvider locale="ja">
+        <PolicyLinks />
+      </TestIntlProvider>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "プライバシーポリシー" })
+    );
+    expect(screen.getByText(/フォームの送信時/u)).toBeTruthy();
+    expect(screen.getByText(/匿名のセッションCookie/u)).toBeTruthy();
+    expect(screen.getByText(/非同期に削除/u)).toBeTruthy();
+  });
 });

@@ -186,7 +186,8 @@ func (c Conversion) writeArchive(ctx context.Context, options storage.WriteOptio
 		if err := produce(output); err != nil {
 			return err
 		}
-		return c.updateProject(ctx, func(state *ledger, _ *project) error {
+		return c.updateProject(ctx, func(state *ledger, p *project) error {
+			p.trackOutput(c.lease)
 			return reserveOutput(state, output.size)
 		})
 	})
@@ -194,6 +195,12 @@ func (c Conversion) writeArchive(ctx context.Context, options storage.WriteOptio
 		return storage.SignedRequest{}, ErrQuota
 	}
 	if err != nil {
+		return storage.SignedRequest{}, err
+	}
+	if err := c.updateProject(ctx, func(_ *ledger, p *project) error {
+		delete(p.PendingOutputs, c.lease)
+		return nil
+	}); err != nil {
 		return storage.SignedRequest{}, err
 	}
 	return c.service.store.PresignGet(ctx, key)
@@ -228,13 +235,24 @@ func (c Conversion) updateProject(ctx context.Context, change func(*ledger, *pro
 	})
 }
 
-// ReserveImages accounts for every write attempt before any image is published.
-func (c Conversion) ReserveImages(ctx context.Context, count int, size int64) error {
-	return c.updateProject(ctx, func(state *ledger, _ *project) error {
-		if count > 2*maxTotalAssets-state.OutputImages {
+func (p *project) trackOutput(id uuid.UUID) {
+	if p.PendingOutputs == nil {
+		p.PendingOutputs = make(map[uuid.UUID]bool)
+	}
+	p.PendingOutputs[id] = false
+}
+
+// ReserveImages accounts for every write attempt and records its key before
+// any image is published.
+func (c Conversion) ReserveImages(ctx context.Context, files []File, size int64) error {
+	return c.updateProject(ctx, func(state *ledger, p *project) error {
+		if len(files) > 2*maxTotalAssets-state.OutputImages {
 			return ErrQuota
 		}
-		state.OutputImages += count
+		state.OutputImages += len(files)
+		for _, file := range files {
+			p.trackOutput(file.ID)
+		}
 		return reserveOutput(state, size)
 	})
 }
@@ -256,6 +274,7 @@ func (c Conversion) PublishExtraction(ctx context.Context, files []File) (uuid.U
 		p.Extracted = make(map[uuid.UUID]File, len(files))
 		for _, f := range files {
 			p.Extracted[f.ID] = f
+			delete(p.PendingOutputs, f.ID)
 		}
 		p.Archive = c.lease
 		return nil

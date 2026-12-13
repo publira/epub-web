@@ -240,6 +240,20 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       await expect(status(post("/build", refs))).resolves.toBe(404);
     });
 
+    it("prevents a previously signed PUT from creating an input after discard", async () => {
+      const image = png(40, 50);
+      const {
+        grants: [grant],
+        refs,
+      } = await sign("build", [fileFor("not-uploaded.png", image)]);
+
+      await expect(status(post("/v1/uploads/discard", refs))).resolves.toBe(
+        204
+      );
+      await expect(status(put(grant, image))).resolves.toBe(412);
+      await expect(status(post("/v1/uploads/renew", refs))).resolves.toBe(404);
+    });
+
     it("builds an EPUB and extracts its images using confirmed objects", async () => {
       const image = png(40, 50);
       const {
@@ -340,12 +354,25 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       await requireSuccess(
         post("/v1/uploads/discard", { assets: [], project: extracted.project })
       );
-      await expect(
-        Promise.all([
+      const buildDiscard = await status(
+        post("/v1/uploads/discard", {
+          assets: [],
+          project: refs.project,
+        })
+      );
+      expect({
+        buildDiscard,
+        statuses: await Promise.all([
           status(post("/build", reuse)),
           status(extractDownload(extracted.project, pageImage.id)),
-        ])
-      ).resolves.toStrictEqual([404, 404]);
+          status(fetch(extracted.url)),
+          status(fetch(location)),
+          status(fetch(url)),
+        ]),
+      }).toStrictEqual({
+        buildDiscard: 204,
+        statuses: [404, 404, 404, 404, 404],
+      });
     });
 
     it("builds a private EPUB larger than 32 MiB from a small request in the requested order", async () => {

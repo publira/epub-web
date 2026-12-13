@@ -178,20 +178,24 @@
   "privacy": {
     "close": "Close the Privacy Policy",
     "section1": {
-      "body": "We temporarily store files you upload for conversion and EPUBs generated for download. Uploads may start when you select files, before you start the conversion. Temporary files are deleted after their retention period.",
-      "title": "1. Basic policy"
+      "body": "When temporary storage is enabled, choosing or dropping a file starts its upload before you select Build or Extract. Otherwise, files are sent to the conversion server when you submit the form, and the app uses no object storage for the conversion.",
+      "title": "1. When files are sent"
     },
     "section2": {
-      "body": "The information collected may include uploaded files, processing results, and technical information such as access times, IP addresses, and User-Agent strings. It is used to provide the service, respond to failures, prevent abuse, and improve quality.",
-      "title": "2. Information collected and its purpose"
+      "body": "We use your files to build EPUBs, extract images and make the results available for download or reuse in Build. When enabled, the operator’s private object storage provider holds source files, generated EPUBs and ZIPs, extracted images, and the project metadata needed to process them, including filenames and file sizes. The application server may use temporary files while processing a request.",
+      "title": "2. What we process and where"
     },
     "section3": {
-      "body": "This service may use cookies or similar technologies to understand usage and to keep improving. You can disable them in your browser settings, but some features may not work correctly.",
-      "title": "3. Use of cookies and similar technologies"
+      "body": "With temporary storage enabled, an anonymous session cookie links your browser to its projects and lets you manage them without an account. Project identifiers, expiry times, byte counts and request counts help enforce limits. Application logs record operational details such as route, status and timing. Hosting and storage providers may process connection details such as IP addresses to deliver and protect the service.",
+      "title": "3. Anonymous sessions and operational data"
     },
     "section4": {
+      "body": "Temporary projects and links expire automatically. Use Discard project and delete files to request immediate deletion. Once the service records your request, it blocks further access through the app and clears the stored files. Transfers already in progress may finish, and downloaded copies are yours to manage. If cleanup fails, you can retry. The storage provider’s lifecycle rules remove remaining data asynchronously, so physical deletion may happen after access expires.",
+      "title": "4. Expiry and deletion"
+    },
+    "section5": {
       "body": "The operator may revise this policy in response to changes in law or in the service. Significant changes will be announced on this page.",
-      "title": "4. Revisions"
+      "title": "5. Revisions"
     },
     "title": "Privacy Policy"
   },
@@ -222,6 +226,9 @@
   },
   "upload": {
     "busy": "A conversion is already running. Try again in a moment.",
+    "deleting": "Deleting temporary files…",
+    "deletionFailed": "Could not confirm deletion of all temporary files. Retry now, or let the storage provider’s lifecycle rules remove them.",
+    "discardProject": "Discard project and delete files",
     "expired": "Your upload session expired. Reload the page and select your files again.",
     "fileLabel": "Upload progress for {name}",
     "incomplete": "Some files could not be uploaded. Retry the failed uploads.",
@@ -232,9 +239,11 @@
     "quota": "The temporary upload allowance has been reached.",
     "rate": "Too many upload requests. Try again later.",
     "retry": "Retry failed uploads",
+    "retryDeletion": "Retry deletion",
     "retryFile": "Retry upload for {name}",
     "retryOne": "Retry upload",
-    "unavailable": "Temporary uploads are unavailable. Try again later.",
-    "cancel": "Cancel upload"
+    "selectionStartsUpload": "Choosing or dropping files starts uploading them to temporary storage before you submit.",
+    "submitStartsUpload": "Files are sent when you submit. This deployment does not use temporary object storage.",
+    "unavailable": "Temporary uploads are unavailable. Try again later."
   }
 }

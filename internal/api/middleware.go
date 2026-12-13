@@ -26,15 +26,12 @@ func withLog(next http.Handler) http.Handler {
 		start := time.Now()
 		rw := &responseStatusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rw, r)
-		// Next.js forwards the request from its own server, so the peer is
-		// local and the client, as Next.js saw it, is in X-Forwarded-For.
+		// Log the route path without its query string or request headers.
 		slog.Info("request",
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", rw.status,
 			"duration", time.Since(start),
-			"remote", r.RemoteAddr,
-			"forwarded_for", r.Header.Get("X-Forwarded-For"),
 		)
 	})
 }
@@ -60,7 +57,7 @@ func withLimit(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if err := r.ParseMultipartForm(10 << 20); err != nil {
-			slog.Warn("request too large", "remote", r.RemoteAddr, "error", err)
+			slog.Warn("request too large")
 			writeJSONError(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request too large.")
 			return
 		}

@@ -53,14 +53,14 @@ import {
   useFormDraft,
   whileRunning,
 } from "../editor/editor-state";
-import { UploadStatus } from "../editor/upload-status";
+import { UploadPicker } from "../editor/upload-picker";
+import { DiscardUploads, UploadStatus } from "../editor/upload-status";
 import { LimitNotes } from "../limit-notes";
 import { AddableSortableTextFields } from "../ui/addable-sortable-text-fields";
 import type { SortableTextFieldItem } from "../ui/addable-sortable-text-fields";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
-import { FilePicker } from "../ui/file-picker";
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
 import { getEmptyBuildValues } from "./build-draft";
@@ -144,6 +144,7 @@ const EpubLanguageSelect = ({
 
 export const BuildForm = () => {
   const fieldId = useId();
+  const fileInput = useRef<HTMLInputElement>(null);
   const intl = useAppIntl();
   const { t } = intl;
   const locale = useLocale();
@@ -305,7 +306,8 @@ export const BuildForm = () => {
       } else {
         triggerDownload(result.blob, result.filename);
       }
-      uploads.read()?.reset();
+      uploads.read()?.reset(false);
+      draft.write(getEmptyBuildValues());
       setSuccess(() => localized("build.success"));
       setShouldResetForm(true);
     },
@@ -621,10 +623,11 @@ export const BuildForm = () => {
     ]
   );
 
-  const { isDragOver: isFormDragOver, dragProps } = useDrop(
-    handleCardDropFiles,
-    isSubmitting
-  );
+  const { isDragOver: isFormDragOver, dragProps } = useDrop((files) => {
+    if (fileInput.current?.disabled === false) {
+      return handleCardDropFiles(files);
+    }
+  }, isSubmitting);
 
   const handleRemoveImage = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -947,7 +950,8 @@ export const BuildForm = () => {
                 </span>
                 <span className="sr-only">{t("common.required")}</span>
               </label>
-              <FilePicker
+              <UploadPicker
+                ref={fileInput}
                 id={`${fieldId}-images`}
                 accept="image/*"
                 multiple
@@ -1057,6 +1061,21 @@ export const BuildForm = () => {
           queue={uploads.queue}
           disabled={isSubmitting}
           showError={false}
+        />
+        <DiscardUploads
+          queue={uploads.queue}
+          disabled={isSubmitting}
+          onDiscard={() => {
+            uploads.read()?.discardAll();
+            draft.write(getEmptyBuildValues());
+            setIsLanguagePicked(false);
+            setError(null);
+            setSuccess(null);
+            clearClientValidationBlock();
+            if (fileInput.current) {
+              fileInput.current.value = "";
+            }
+          }}
         />
         <Button
           size="lg"

@@ -269,7 +269,7 @@ func handleObjectExtract(w http.ResponseWriter, r *http.Request) {
 
 func publishExtraction(w http.ResponseWriter, r *http.Request, project uuid.UUID, conversion upload.Conversion, input objectInput) error {
 	ctx := r.Context()
-	extracted, err := extractSpineImageRefs(ctx, input.reader, input.info.Name)
+	extracted, err := extractSpineImageRefs(ctx, input.reader)
 	if err != nil {
 		return err
 	}
@@ -300,7 +300,7 @@ func publishExtraction(w http.ResponseWriter, r *http.Request, project uuid.UUID
 		total += files[i].Size
 	}
 
-	if err := conversion.ReserveImages(ctx, len(files), total); err != nil {
+	if err := conversion.ReserveImages(ctx, files, total); err != nil {
 		return err
 	}
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -323,7 +323,7 @@ func publishExtraction(w http.ResponseWriter, r *http.Request, project uuid.UUID
 	}
 	filename := extractZIPFilename(input.info.Name)
 	signed, err := conversion.WriteZIP(ctx, formatContentDisposition(filename), func(out io.Writer) error {
-		return writeExtractArchive(ctx, out, input.info.Name, extracted.refs)
+		return writeExtractArchive(ctx, out, extracted.refs)
 	})
 	if err != nil {
 		return err

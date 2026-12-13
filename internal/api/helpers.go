@@ -134,7 +134,7 @@ func writeJSONError(w http.ResponseWriter, status int, code string, message stri
 		Code:    code,
 		Message: message,
 	}); err != nil {
-		slog.Error("failed to encode error response", "error", err)
+		slog.Error("failed to encode error response")
 	}
 }
 
@@ -225,10 +225,10 @@ type epubInput interface {
 	io.Seeker
 }
 
-func extractSpineImageRefs(ctx context.Context, file epubInput, filename string) (*extractedSpineImages, error) {
+func extractSpineImageRefs(ctx context.Context, file epubInput) (*extractedSpineImages, error) {
 	size, err := getFileSize(file)
 	if err != nil {
-		slog.Error("extract: failed to get file size", "error", err)
+		slog.Error("extract: failed to get file size")
 		return nil, &requestError{
 			status:  http.StatusInternalServerError,
 			code:    "read_epub_size_failed",
@@ -242,13 +242,13 @@ func extractSpineImageRefs(ctx context.Context, file epubInput, filename string)
 		if ctx.Err() != nil {
 			return nil, newRequestTimeoutError(ctx.Err())
 		}
-		slog.Warn("extract: failed to decode epub", "filename", filename, "error", err)
+		slog.Warn("extract: failed to decode epub")
 		return nil, newBadRequestError("invalid_epub", "Failed to decode EPUB.", err)
 	}
 
 	maxPages := config.MaxPages()
 	if maxPages > 0 && len(doc.Pages) > maxPages {
-		slog.Warn("extract: too many pages", "filename", filename, "pages", len(doc.Pages), "maxPages", maxPages)
+		slog.Warn("extract: too many pages", "pages", len(doc.Pages), "maxPages", maxPages)
 		return nil, newBadRequestError("page_limit_exceeded", "Page limit exceeded.", fmt.Errorf("page count %d exceeded max pages %d", len(doc.Pages), maxPages))
 	}
 
@@ -260,7 +260,7 @@ func extractSpineImageRefs(ctx context.Context, file epubInput, filename string)
 		if errors.Is(err, errExtractBounds) {
 			return nil, newBadRequestError("invalid_epub", "Failed to decode EPUB.", err)
 		}
-		slog.Error("extract: failed to extract images", "filename", filename, "error", err)
+		slog.Error("extract: failed to extract images")
 		return nil, &requestError{
 			status:  http.StatusInternalServerError,
 			code:    "extract_images_failed",
@@ -269,7 +269,7 @@ func extractSpineImageRefs(ctx context.Context, file epubInput, filename string)
 		}
 	}
 
-	if err := validateExtractRefs(ctx, filename, refs); err != nil {
+	if err := validateExtractRefs(ctx, refs); err != nil {
 		return nil, err
 	}
 
@@ -356,7 +356,7 @@ func encodeExtractImageMimeTypes(refs []epub.SpineImageReference) string {
 	return url.PathEscape(string(encoded))
 }
 
-func validateExtractRefs(ctx context.Context, filename string, refs []epub.SpineImageReference) error {
+func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) error {
 	maxAssetSize := config.MaxAssetBytes()
 	maxImagePixels := config.MaxImagePixels()
 	maxImageLongEdge := config.MaxImageLongEdge()
@@ -373,7 +373,7 @@ func validateExtractRefs(ctx context.Context, filename string, refs []epub.Spine
 
 			assetSize := int64(ref.Asset.Size)
 			if maxAssetSize > 0 && assetSize > maxAssetSize {
-				slog.Warn("extract: asset size limit exceeded", "filename", filename, "href", ref.Href, "assetSize", assetSize, "maxAssetSize", maxAssetSize)
+				slog.Warn("extract: asset size limit exceeded", "assetSize", assetSize, "maxAssetSize", maxAssetSize)
 				return newBadRequestError("asset_size_limit_exceeded", "Asset size limit exceeded.", fmt.Errorf("asset %s exceeded size limit", ref.Href))
 			}
 
@@ -385,7 +385,7 @@ func validateExtractRefs(ctx context.Context, filename string, refs []epub.Spine
 				} else {
 					decodedMetrics, pixelErr := getAssetImageMetrics(ref.Asset)
 					if pixelErr != nil {
-						slog.Warn("extract: failed to decode image dimensions", "filename", filename, "href", ref.Href, "error", pixelErr)
+						slog.Warn("extract: failed to decode image dimensions")
 						return newBadRequestError("invalid_image", "Failed to parse image dimensions.", pixelErr)
 					}
 
@@ -394,12 +394,12 @@ func validateExtractRefs(ctx context.Context, filename string, refs []epub.Spine
 				}
 
 				if maxImagePixels > 0 && metrics.pixels > maxImagePixels {
-					slog.Warn("extract: image pixels limit exceeded", "filename", filename, "href", ref.Href, "pixels", metrics.pixels, "maxPixels", maxImagePixels)
+					slog.Warn("extract: image pixels limit exceeded", "pixels", metrics.pixels, "maxPixels", maxImagePixels)
 					return newBadRequestError("image_pixels_limit_exceeded", "Image pixel limit exceeded.", fmt.Errorf("asset %s exceeded image pixel limit", ref.Href))
 				}
 
 				if maxImageLongEdge > 0 && metrics.longEdge > maxImageLongEdge {
-					slog.Warn("extract: image long edge limit exceeded", "filename", filename, "href", ref.Href, "longEdge", metrics.longEdge, "maxLongEdge", maxImageLongEdge)
+					slog.Warn("extract: image long edge limit exceeded", "longEdge", metrics.longEdge, "maxLongEdge", maxImageLongEdge)
 					return newBadRequestError("image_long_edge_limit_exceeded", "Image long edge limit exceeded.", fmt.Errorf("asset %s exceeded image long edge limit", ref.Href))
 				}
 			}
@@ -416,7 +416,7 @@ func validateExtractRefs(ctx context.Context, filename string, refs []epub.Spine
 		if _, ok := asRequestError(err); ok {
 			return err
 		}
-		slog.Error("extract: checks failed", "filename", filename, "error", err)
+		slog.Error("extract: checks failed")
 		return &requestError{
 			status:  http.StatusInternalServerError,
 			code:    "extract_images_failed",
@@ -428,45 +428,45 @@ func validateExtractRefs(ctx context.Context, filename string, refs []epub.Spine
 	return nil
 }
 
-func writeExtractArchive(ctx context.Context, w io.Writer, filename string, refs []epub.SpineImageReference) error {
+func writeExtractArchive(ctx context.Context, w io.Writer, refs []epub.SpineImageReference) error {
 	zw := zip.NewWriter(w)
 
 	for _, ref := range refs {
 		if err := ctx.Err(); err != nil {
-			slog.Warn("extract: request canceled during zip stream", "filename", filename, "error", err)
+			slog.Warn("extract: request canceled during zip stream")
 			return err
 		}
 
 		zf, err := zw.Create(ref.Href)
 		if err != nil {
-			slog.Error("extract: failed to create zip entry", "filename", filename, "href", ref.Href, "error", err)
+			slog.Error("extract: failed to create zip entry")
 			return err
 		}
 
 		rc, err := ref.Asset.Open()
 		if err != nil {
-			slog.Error("extract: failed to open asset", "filename", filename, "href", ref.Href, "error", err)
+			slog.Error("extract: failed to open asset")
 			return err
 		}
 
 		if err := copyExtractImage(ctx, zf, rc, int64(ref.Asset.Size)); err != nil {
 			_ = rc.Close()
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				slog.Warn("extract: request canceled while streaming zip", "filename", filename, "href", ref.Href, "error", ctxErr)
+				slog.Warn("extract: request canceled while streaming zip")
 				return ctxErr
 			}
-			slog.Error("extract: failed to write zip entry", "filename", filename, "href", ref.Href, "error", err)
+			slog.Error("extract: failed to write zip entry")
 			return err
 		}
 
 		if err := rc.Close(); err != nil {
-			slog.Error("extract: failed to close asset", "filename", filename, "href", ref.Href, "error", err)
+			slog.Error("extract: failed to close asset")
 			return err
 		}
 	}
 
 	if err := zw.Close(); err != nil {
-		slog.Error("extract: failed to finalize zip", "filename", filename, "error", err)
+		slog.Error("extract: failed to finalize zip")
 		return err
 	}
 

@@ -94,6 +94,11 @@ const renderBuildForm = async (
   };
 };
 
+const getImagePicker = () =>
+  document.querySelector<HTMLInputElement>(
+    "input[type=file][accept^=image]"
+  ) as HTMLInputElement;
+
 const getEpubLanguage = () => getLanguageSelect().value;
 
 describe("build form EPUB language", () => {
@@ -162,57 +167,37 @@ describe("build form EPUB language", () => {
     ).toBeTruthy();
   });
 
-  it("keeps every batch of images added before the limits arrive", async () => {
+  it("shows the storage-disabled notice before enabling the picker", async () => {
+    const limits = Promise.withResolvers<AppConfig>();
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
-    const limits = Promise.withResolvers<AppConfig>();
+    const fetcher = vi.spyOn(globalThis, "fetch");
     render(buildFormTree("en", limits.promise, createDrafts()));
 
-    const input = document.querySelector<HTMLInputElement>(
-      "input[type=file][accept^=image]"
-    );
-    fireEvent.change(input as HTMLInputElement, {
-      target: { files: [new File(["1"], "1.png", { type: "image/png" })] },
-    });
-    fireEvent.change(input as HTMLInputElement, {
-      target: { files: [new File(["2"], "2.png", { type: "image/png" })] },
-    });
+    const file = new File(["1"], "1.png", { type: "image/png" });
+    expect(getImagePicker().disabled).toBeTruthy();
+    fireEvent.change(getImagePicker(), { target: { files: [file] } });
     await act(async () => {
       limits.resolve(config);
       await limits.promise;
     });
+    expect(screen.getByText("Selected: 0 files")).toBeTruthy();
+    const notice = screen.getByText(/^Files are sent when you submit/u);
+    expect({
+      describedBy: getImagePicker().getAttribute("aria-describedby"),
+      disabled: getImagePicker().disabled,
+    }).toStrictEqual({ describedBy: notice.id, disabled: false });
 
-    expect(screen.getByText("Selected: 2 files")).toBeTruthy();
-  });
-
-  it("keeps images added before the limits arrive across a language switch", async () => {
-    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
-    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
-    // Each language's page reads the limits anew, and the first page's may
-    // arrive after the switch.
-    const limits = Promise.withResolvers<AppConfig>();
-    const nextLimits = Promise.resolve(config);
-    const drafts = createDrafts();
-    const { rerender } = render(buildFormTree("en", limits.promise, drafts));
-
-    fireEvent.change(
-      document.querySelector(
-        "input[type=file][accept^=image]"
-      ) as HTMLInputElement,
-      {
-        target: { files: [new File(["1"], "1.png", { type: "image/png" })] },
-      }
+    await act(() =>
+      fireEvent.change(getImagePicker(), { target: { files: [file] } })
     );
-    await act(async () => {
-      rerender(buildFormTree("ja", nextLimits, drafts));
-      await nextLimits;
-    });
-    await act(async () => {
-      limits.resolve(config);
-      await limits.promise;
-    });
-
-    expect(screen.getByText(/^選択中/u).textContent).toBe("選択中: 1 ファイル");
+    expect(screen.getByText("Selected: 1 file")).toBeTruthy();
+    expect({
+      requests: fetcher.mock.calls,
+      discard: screen.queryByRole("button", {
+        name: "Discard project and delete files",
+      }),
+    }).toStrictEqual({ requests: [], discard: null });
   });
 
   it("stays busy across a language switch while its request runs", async () => {
@@ -310,6 +295,10 @@ describe("build form EPUB language", () => {
       await limits;
     });
     const picker = document.querySelector("input[type=file][accept^=image]");
+    const notice = screen.getByText(
+      /^Choosing or dropping files starts uploading/u
+    );
+    expect(picker?.getAttribute("aria-describedby")).toBe(notice.id);
     fireEvent.change(picker as HTMLInputElement, {
       target: {
         files: [
@@ -322,9 +311,7 @@ describe("build form EPUB language", () => {
     await screen.findByRole("progressbar", {
       name: "Upload progress for a.png",
     });
-    expect(
-      screen.getByRole("progressbar", { name: "Upload progress" })
-    ).toBeDefined();
+    screen.getByRole("progressbar", { name: "Upload progress" });
     fireEvent.change(screen.getByRole("textbox", { name: /^Title/u }), {
       target: { value: "My book" },
     });
@@ -340,7 +327,7 @@ describe("build form EPUB language", () => {
       await finish.promise;
     });
     await waitFor(() => {
-      expect(fetcher).toHaveBeenCalledTimes(4);
+      expect(download).toHaveBeenCalledOnce();
     });
     const requests = fetcher.mock.calls.map(([input, init]) => [
       input,
@@ -350,7 +337,6 @@ describe("build form EPUB language", () => {
       "/api/v1/uploads",
       "/api/v1/uploads/confirm",
       "/api/build",
-      "/api/v1/uploads/discard",
     ]);
     expect(requests[2][1]).toStrictEqual({
       assets: signed.toReversed(),
@@ -364,7 +350,20 @@ describe("build form EPUB language", () => {
       title: "My book",
       viewport: "auto",
     });
-    expect(download).toHaveBeenCalledOnce();
+    const discard = screen.getByRole("button", {
+      name: "Discard project and delete files",
+    });
+    await act(() => fireEvent.click(discard));
+    expect({
+      path: fetcher.mock.lastCall?.[0],
+      body: JSON.parse(String(fetcher.mock.lastCall?.[1]?.body)) as unknown,
+    }).toStrictEqual({
+      path: "/api/v1/uploads/discard",
+      body: {
+        assets: [],
+        project: (requests[2][1] as { project: string }).project,
+      },
+    });
   });
 
   it("recalculates viewport dimensions as the cover and image order change", async () => {

@@ -136,7 +136,7 @@ func buildDocument(ctx context.Context, req BuildRequest, images []buildImage, s
 			if errors.Is(err, storage.ErrObjectTooLarge) || errors.As(err, &pathErr) {
 				return nil, err
 			}
-			slog.Warn("build: failed to add image", "filename", input.name, "error", err)
+			slog.Warn("build: failed to add image")
 			return nil, newBadRequestError("invalid_image", "Failed to add image.", err)
 		}
 	}
@@ -190,7 +190,7 @@ func validateBuildImages(ctx context.Context, images []buildImage) ([]image.Poin
 				return newRequestTimeoutError(err)
 			}
 			if maxAssetSize > 0 && input.size > maxAssetSize {
-				slog.Warn("build: asset size limit exceeded", "filename", input.name, "assetSize", input.size, "maxAssetSize", maxAssetSize)
+				slog.Warn("build: asset size limit exceeded", "assetSize", input.size, "maxAssetSize", maxAssetSize)
 				return newBadRequestError("asset_size_limit_exceeded", "Asset size limit exceeded.", fmt.Errorf("asset %s exceeded size limit", input.name))
 			}
 			reader := io.NewSectionReader(buildReader{ctx, input.reader}, 0, input.size)
@@ -202,16 +202,16 @@ func validateBuildImages(ctx context.Context, images []buildImage) ([]image.Poin
 				err = fmt.Errorf("unsupported image dimensions: %d × %d", cfg.Width, cfg.Height)
 			}
 			if err != nil {
-				slog.Warn("build: failed to decode image dimensions", "filename", input.name, "error", err)
+				slog.Warn("build: failed to decode image dimensions")
 				return newBadRequestError("invalid_image", "Failed to parse image dimensions.", err)
 			}
 			metrics := toImageMetrics(cfg)
 			if maxPixels > 0 && metrics.pixels > maxPixels {
-				slog.Warn("build: image pixels limit exceeded", "filename", input.name, "pixels", metrics.pixels, "maxPixels", maxPixels)
+				slog.Warn("build: image pixels limit exceeded", "pixels", metrics.pixels, "maxPixels", maxPixels)
 				return newBadRequestError("image_pixels_limit_exceeded", "Image pixel limit exceeded.", fmt.Errorf("asset %s exceeded image pixel limit", input.name))
 			}
 			if maxLongEdge > 0 && metrics.longEdge > maxLongEdge {
-				slog.Warn("build: image long edge limit exceeded", "filename", input.name, "longEdge", metrics.longEdge, "maxLongEdge", maxLongEdge)
+				slog.Warn("build: image long edge limit exceeded", "longEdge", metrics.longEdge, "maxLongEdge", maxLongEdge)
 				return newBadRequestError("image_long_edge_limit_exceeded", "Image long edge limit exceeded.", fmt.Errorf("asset %s exceeded image long edge limit", input.name))
 			}
 			dimensions[i] = image.Pt(cfg.Width, cfg.Height)

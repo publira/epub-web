@@ -46,6 +46,8 @@ type objectStore interface {
 	OpenMatching(context.Context, storage.Key, string) (io.ReadCloser, error)
 	Write(context.Context, storage.Key, storage.WriteOptions, func(io.Writer) error) error
 	PresignGet(context.Context, storage.Key) (storage.SignedRequest, error)
+	Seal(context.Context, storage.Key) error
+	DeleteOutputs(context.Context, uuid.UUID, map[uuid.UUID]bool) error
 }
 
 type Service struct {
@@ -59,24 +61,29 @@ func New(store *storage.Store, session Session) Service {
 }
 
 type ledger struct {
-	Projects     map[uuid.UUID]*project
-	Assets       int
-	Bytes        int64
-	OutputBytes  int64
-	OutputImages int
-	Minute       int64
-	Requests     int
-	Total        int
+	Projects       map[uuid.UUID]*project
+	Assets         int
+	Bytes          int64
+	OutputBytes    int64
+	OutputImages   int
+	Minute         int64
+	Requests       int
+	Total          int
+	DeletionMinute int64
+	Deletions      int
+	TotalDeletions int
 }
 
 type project struct {
-	Mode      Mode
-	Discarded bool
-	Assets    map[uuid.UUID]asset
-	Lease     uuid.UUID
-	LeaseEnd  time.Time
-	Extracted map[uuid.UUID]File
-	Archive   uuid.UUID
+	Mode           Mode
+	Discarded      bool
+	Assets         map[uuid.UUID]asset
+	Lease          uuid.UUID
+	LeaseEnd       time.Time
+	Extracted      map[uuid.UUID]File
+	Archive        uuid.UUID
+	PendingOutputs map[uuid.UUID]bool `json:",omitempty"`
+	Cleaned        bool               `json:",omitempty"`
 }
 
 type asset struct {
@@ -85,6 +92,7 @@ type asset struct {
 	Attempts  int
 	Discarded bool
 	ETag      string
+	Sealed    bool `json:",omitempty"`
 }
 
 func (s Service) ledgerKey() (storage.Key, error) {
@@ -172,11 +180,26 @@ func minTime(a, b time.Time) time.Time {
 // access charges management and conversion requests before making additional
 // storage calls. The edge can shed unauthenticated traffic before it reaches S3.
 func (s Service) access(ctx context.Context, create bool) error {
+	return s.chargeAccess(ctx, create, false)
+}
+
+func (s Service) chargeAccess(ctx context.Context, create, cleanup bool) error {
 	charge := func(state *ledger, missing bool) error {
 		if missing {
 			return ErrMissing
 		}
 		minute := s.now().Unix() / 60
+		if cleanup {
+			if state.DeletionMinute < minute {
+				state.DeletionMinute, state.Deletions = minute, 0
+			}
+			if state.Deletions >= 60 || state.TotalDeletions >= maxRequests {
+				return ErrRate
+			}
+			state.Deletions++
+			state.TotalDeletions++
+			return nil
+		}
 		if state.Minute < minute {
 			state.Minute, state.Requests = minute, 0
 		}
@@ -203,14 +226,17 @@ func (s Service) access(ctx context.Context, create bool) error {
 }
 
 func (s Service) inputKey(projectID, assetID uuid.UUID) (storage.Key, error) {
-	projectKey := uuid.NewSHA1(s.session.ID, projectID[:])
+	projectKey := s.projectKey(projectID)
 	assetKey := uuid.NewSHA1(projectKey, assetID[:])
 	return s.store.Key(storage.Input, projectKey, assetKey, s.session.Expires)
 }
 
 func (s Service) outputKey(projectID, objectID uuid.UUID) (storage.Key, error) {
-	projectKey := uuid.NewSHA1(s.session.ID, projectID[:])
-	return s.store.Key(storage.Output, projectKey, objectID, s.session.Expires)
+	return s.store.Key(storage.Output, s.projectKey(projectID), objectID, s.session.Expires)
+}
+
+func (s Service) projectKey(id uuid.UUID) uuid.UUID {
+	return uuid.NewSHA1(s.session.ID, id[:])
 }
 
 func (s Service) project(state *ledger, id uuid.UUID, mode Mode, create bool) (*project, error) {

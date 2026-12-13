@@ -73,6 +73,58 @@ export const UploadStatus = ({
   );
 };
 
+interface DiscardUploadsProps {
+  queue: UploadQueue | null;
+  disabled: boolean;
+  onDiscard: () => void;
+}
+
+export const DiscardUploads = ({
+  queue,
+  disabled,
+  onDiscard,
+}: DiscardUploadsProps) => {
+  const { t } = useAppIntl();
+  const { canDiscard, deleting, deletionFailed } = useUploadProgress(queue);
+  if (!(canDiscard || deleting || deletionFailed)) {
+    return null;
+  }
+
+  return (
+    <div className="grid gap-2 text-sm">
+      {canDiscard && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={disabled}
+          onClick={onDiscard}
+        >
+          {t("upload.discardProject")}
+        </Button>
+      )}
+      {deleting && (
+        <output className="text-muted-foreground">
+          {t("upload.deleting")}
+        </output>
+      )}
+      {deletionFailed && (
+        <div className="flex flex-wrap items-center gap-2">
+          <output className="text-destructive">
+            {t("upload.deletionFailed")}
+          </output>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => queue?.retryDeletion()}
+          >
+            {t("upload.retryDeletion")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface FileUploadStatusProps {
   progress: UploadFileProgress;
   disabled: boolean;

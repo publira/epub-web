@@ -21,9 +21,11 @@ type manifestValue struct {
 
 type testStore struct {
 	*storage.Store
-	mu        sync.Mutex
-	manifests map[storage.Key]manifestValue
-	objects   map[storage.Key][]byte
+	mu          sync.Mutex
+	manifests   map[storage.Key]manifestValue
+	objects     map[storage.Key][]byte
+	sealError   error
+	deleteError error
 }
 
 func newTestStore(t *testing.T) *testStore {
@@ -80,6 +82,20 @@ func (s *testStore) OpenMatching(_ context.Context, key storage.Key, etag string
 		return nil, storage.ErrNotFound
 	}
 	return io.NopCloser(bytes.NewReader(s.objects[key])), nil
+}
+
+func (s *testStore) Seal(_ context.Context, key storage.Key) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sealError != nil {
+		return s.sealError
+	}
+	s.objects[key] = []byte{}
+	return nil
+}
+
+func (s *testStore) DeleteOutputs(_ context.Context, _ uuid.UUID, _ map[uuid.UUID]bool) error {
+	return s.deleteError
 }
 
 func testSession(store *testStore) Service {

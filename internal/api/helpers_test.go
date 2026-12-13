@@ -475,7 +475,7 @@ func TestValidateExtractRefs_RejectsImagePixelsLimit(t *testing.T) {
 	}
 	refs := []epub.SpineImageReference{{Href: "item/image/p-001.png", Asset: asset}}
 
-	err := validateExtractRefs(context.Background(), "test.epub", refs)
+	err := validateExtractRefs(context.Background(), refs)
 	if err == nil {
 		t.Fatal("expected error for image pixel limit")
 	}
@@ -521,7 +521,7 @@ func TestValidateExtractRefs_RejectsImageLongEdgeLimit(t *testing.T) {
 	}
 	refs := []epub.SpineImageReference{{Href: "item/image/p-001.png", Asset: asset}}
 
-	err := validateExtractRefs(context.Background(), "test.epub", refs)
+	err := validateExtractRefs(context.Background(), refs)
 	if err == nil {
 		t.Fatal("expected error for image long edge limit")
 	}

@@ -117,10 +117,11 @@ export const useDrop = (
 
   const onDrop = useCallback<React.DragEventHandler<HTMLDivElement>>(
     (event) => {
+      const handled = event.defaultPrevented;
       event.preventDefault();
       dragDepthRef.current = 0;
       setIsDragOver(false);
-      if (disabled) {
+      if (disabled || handled) {
         return;
       }
 
