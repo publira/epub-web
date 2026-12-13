@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/build"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/upload"
 )
@@ -68,16 +68,14 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 	withObjectInputs(w, r, func(s upload.Service) (upload.Conversion, error) {
 		return s.BeginBuild(r.Context(), request.Project, request.Assets, request.Sources)
 	}, func(conversion upload.Conversion, files []objectInput) {
-		images := make([]buildImage, len(files))
+		images := make([]build.Image, len(files))
 		for i, f := range files {
-			images[i] = buildImage{name: f.info.Name, size: f.info.Size, reader: f.reader}
+			images[i] = build.Image{Name: f.info.Name, Size: f.info.Size, Reader: f.reader}
 		}
-		writeBuild(w, r, req, images, upload.MaxBuildOutputBytes, func(doc *epub.Document) error {
+		writeBuild(w, r, req, images, upload.MaxBuildOutputBytes, func(book *build.Book) error {
 			ctx := r.Context()
 			filename := buildEPUBFilename(req.Title)
-			signed, err := conversion.WriteBuild(ctx, formatContentDisposition(filename), func(out io.Writer) error {
-				return epub.Encode(out, doc)
-			})
+			signed, err := conversion.WriteBuild(ctx, formatContentDisposition(filename), book.WriteEPUB)
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			}

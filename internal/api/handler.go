@@ -9,8 +9,8 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/publira/epub"
-	"github.com/publira/epub-web/internal/storage"
+	"github.com/publira/epub-web/internal/build"
+	"github.com/publira/epub-web/internal/extract"
 	"github.com/publira/epub-web/internal/upload"
 )
 
@@ -51,12 +51,12 @@ func handleExtract(w http.ResponseWriter, r *http.Request) {
 	writeExtract(w, r, file, header.Filename, header.Size)
 }
 
-func writeExtract(w http.ResponseWriter, r *http.Request, file epubInput, name string, size int64) {
+func writeExtract(w http.ResponseWriter, r *http.Request, file extract.Input, name string, size int64) {
 	slog.Info("extract: start", "size", size)
 
-	extracted, err := extractSpineImageRefs(r.Context(), file)
+	book, err := extract.Open(r.Context(), file)
 	if err != nil {
-		if writeHandledRequestError(w, err) {
+		if writeHandledRequestError(w, extractRequestError(err)) {
 			return
 		}
 		slog.Error("extract: unexpected failure")
@@ -69,22 +69,22 @@ func writeExtract(w http.ResponseWriter, r *http.Request, file epubInput, name s
 		return
 	}
 
-	slog.Info("extract: checks done", "images", len(extracted.refs))
+	slog.Info("extract: checks done", "images", len(book.Images))
 
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", buildExtractContentDisposition(name))
-	w.Header().Set("X-EPUB-Reading-Direction", extracted.readingDirection)
-	w.Header().Set("X-EPUB-Spread-Start", strconv.Itoa(extracted.spreadStartIndex))
-	w.Header().Set("X-EPUB-Title", url.PathEscape(extracted.title))
-	if imageMimeTypes := encodeExtractImageMimeTypes(extracted.refs); imageMimeTypes != "" {
+	w.Header().Set("X-EPUB-Reading-Direction", book.ReadingDirection)
+	w.Header().Set("X-EPUB-Spread-Start", strconv.Itoa(book.SpreadStartIndex))
+	w.Header().Set("X-EPUB-Title", url.PathEscape(book.Title))
+	if imageMimeTypes := encodeExtractImageMimeTypes(book.Images); imageMimeTypes != "" {
 		w.Header().Set("X-EPUB-Image-MIME-Types", imageMimeTypes)
 	}
 
-	if err := writeExtractArchive(r.Context(), w, extracted.refs); err != nil {
+	if err := book.WriteZIP(r.Context(), w); err != nil {
 		return
 	}
 
-	slog.Info("extract: done", "images", len(extracted.refs))
+	slog.Info("extract: done", "images", len(book.Images))
 }
 
 func handleBuild(w http.ResponseWriter, r *http.Request) {
@@ -109,38 +109,37 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closeImages()
 
-	writeBuild(w, r, req, images, scratchLimit, func(doc *epub.Document) error {
+	writeBuild(w, r, req, images, scratchLimit, func(book *build.Book) error {
 		w.Header().Set("Content-Type", "application/epub+zip")
 		w.Header().Set("Content-Disposition", formatContentDisposition(buildEPUBFilename(req.Title)))
-		return epub.Encode(w, doc)
+		return book.WriteEPUB(w)
 	})
 }
 
-func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images []buildImage, scratchLimit int64, publish func(*epub.Document) error) {
+func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images []build.Image, scratchLimit int64, publish func(*build.Book) error) {
 	slog.Info("build: start", "images", len(images))
 
-	scratch := &buildScratch{ctx: r.Context(), limit: scratchLimit}
-	defer scratch.close()
-	doc, err := buildDocument(r.Context(), req, images, scratch)
+	book, err := build.Prepare(r.Context(), build.Options(req), images, scratchLimit)
 	if err != nil {
-		if errors.Is(err, storage.ErrObjectTooLarge) {
+		if errors.Is(err, build.ErrScratchLimit) {
 			writeUploadError(w, upload.ErrQuota)
 			return
 		}
-		if writeHandledRequestError(w, err) {
+		if writeHandledRequestError(w, buildRequestError(err)) {
 			return
 		}
 		slog.Error("build: unexpected failure")
 		writeJSONError(w, http.StatusInternalServerError, "invalid_image", "Failed to add image.")
 		return
 	}
+	defer book.Close()
 
 	if err := r.Context().Err(); err != nil {
 		writeJSONError(w, http.StatusGatewayTimeout, "request_timeout", "Request timed out.")
 		return
 	}
 
-	if err := publish(doc); err != nil {
+	if err := publish(book); err != nil {
 		slog.Error("build: output failed")
 		return
 	}
@@ -148,11 +147,11 @@ func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images
 	slog.Info("build: done")
 }
 
-func openMultipartBuildImages(files []*multipart.FileHeader) ([]buildImage, func(), error) {
-	if err := validateBuildPageCount(len(files)); err != nil {
-		return nil, nil, err
+func openMultipartBuildImages(files []*multipart.FileHeader) ([]build.Image, func(), error) {
+	if err := build.ValidatePageCount(len(files)); err != nil {
+		return nil, nil, buildRequestError(err)
 	}
-	images := make([]buildImage, 0, len(files))
+	images := make([]build.Image, 0, len(files))
 	opened := make([]multipart.File, 0, len(files))
 	closeImages := func() {
 		for _, f := range opened {
@@ -166,7 +165,7 @@ func openMultipartBuildImages(files []*multipart.FileHeader) ([]buildImage, func
 			return nil, nil, newBadRequestError("open_image_failed", "Failed to open image.", err)
 		}
 		opened = append(opened, f)
-		images = append(images, buildImage{name: header.Filename, size: header.Size, reader: f})
+		images = append(images, build.Image{Name: header.Filename, Size: header.Size, Reader: f})
 	}
 	return images, closeImages, nil
 }

@@ -1,15 +1,14 @@
-package api
+package build
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/gif"
 	"image/jpeg"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path"
 	"testing"
@@ -68,22 +67,23 @@ func TestBuildRasterSpine(t *testing.T) {
 	if err := encodeImage(&spreadPNG, spread, "png"); err != nil {
 		t.Fatal(err)
 	}
-	inputs := []buildImage{
-		rasterTestInput("cover.jpg", cover.Bytes()),
-		rasterTestInput("square.png", testPNGWithSize(t, 4, 4)),
-		rasterTestInput("body.jpg", matching.Bytes()),
-		rasterTestInput("spread.png", spreadPNG.Bytes()),
-		rasterTestInput("last.jpg", matching.Bytes()),
+	inputs := []Image{
+		testImage("cover.jpg", cover.Bytes()),
+		testImage("square.png", testPNGWithSize(t, 4, 4)),
+		testImage("body.jpg", matching.Bytes()),
+		testImage("spread.png", spreadPNG.Bytes()),
+		testImage("last.jpg", matching.Bytes()),
 	}
 	for _, direction := range []string{"ltr", "rtl"} {
 		t.Run(direction, func(t *testing.T) {
-			req := BuildRequest{Title: "Raster", Language: "en", Cover: true, Direction: direction, NormalizeRaster: true}
-			doc, err := buildTestDocument(t, req, inputs)
+			req := Options{Title: "Raster", Language: "en", Cover: true, Direction: direction, NormalizeRaster: true}
+			prepared, err := Prepare(t.Context(), req, inputs, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer prepared.Close()
 			var book bytes.Buffer
-			if err := epub.Encode(&book, doc); err != nil {
+			if err := prepared.WriteEPUB(&book); err != nil {
 				t.Fatal(err)
 			}
 			decoded, err := epub.Decode(bytes.NewReader(book.Bytes()), int64(book.Len()))
@@ -144,7 +144,7 @@ func TestBuildRasterSpine(t *testing.T) {
 	}
 
 	t.Run("matching cover shares the original asset", func(t *testing.T) {
-		doc, err := buildTestDocument(t, BuildRequest{Cover: true, NormalizeRaster: true}, inputs[:1])
+		doc, err := buildTestDocument(t, Options{Cover: true, NormalizeRaster: true}, inputs[:1])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -168,9 +168,9 @@ func TestBuildRasterGIFFrame(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := buildTestDocument(t, BuildRequest{
+	doc, err := buildTestDocument(t, Options{
 		NormalizeRaster: true, ViewportMode: "manual", ViewportWidth: "4", ViewportHeight: "4", Direction: "ltr",
-	}, []buildImage{rasterTestInput("offset.gif", input.Bytes())})
+	}, []Image{testImage("offset.gif", input.Bytes())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,28 +190,29 @@ func TestBuildRasterGIFFrame(t *testing.T) {
 }
 
 func TestBuildRasterLimits(t *testing.T) {
-	input := rasterTestInput("tiny.png", testPNGWithSize(t, 8, 8))
+	input := testImage("tiny.png", testPNGWithSize(t, 8, 8))
 	for _, tc := range []struct {
-		name, variable, value, width, height, code string
+		name, variable, value, width, height string
+		want                                 error
 	}{
-		{"canvas pixels", "EPUB_WEB_MAX_IMAGE_PIXELS", "128", "20", "20", "image_pixels_limit_exceeded"},
-		{"canvas edge", "EPUB_WEB_MAX_IMAGE_LONG_EDGE", "10", "12", "8", "image_long_edge_limit_exceeded"},
-		{"absolute pixel cap", "EPUB_WEB_MAX_IMAGE_PIXELS", "0", "2147483647", "2147483647", "image_pixels_limit_exceeded"},
-		{"input pixels", "EPUB_WEB_MAX_IMAGE_PIXELS", "48", "6", "6", "image_pixels_limit_exceeded"},
-		{"asset bytes", "EPUB_WEB_MAX_ASSET_BYTES", fmt.Sprint(input.size + 10), "150", "200", "asset_size_limit_exceeded"},
+		{"canvas pixels", "EPUB_WEB_MAX_IMAGE_PIXELS", "128", "20", "20", ErrImagePixels},
+		{"canvas edge", "EPUB_WEB_MAX_IMAGE_LONG_EDGE", "10", "12", "8", ErrImageLongEdge},
+		{"absolute pixel cap", "EPUB_WEB_MAX_IMAGE_PIXELS", "0", "2147483647", "2147483647", ErrImagePixels},
+		{"input pixels", "EPUB_WEB_MAX_IMAGE_PIXELS", "48", "6", "6", ErrImagePixels},
+		{"asset bytes", "EPUB_WEB_MAX_ASSET_BYTES", fmt.Sprint(input.Size + 10), "150", "200", ErrAssetSize},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(tc.variable, tc.value)
 			dir := t.TempDir()
 			t.Setenv("TMPDIR", dir)
-			req := BuildRequest{NormalizeRaster: true, ViewportMode: "manual", ViewportWidth: tc.width, ViewportHeight: tc.height}
-			rec := httptest.NewRecorder()
-			writeBuild(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/build", nil), req, []buildImage{input}, 0, func(*epub.Document) error {
-				t.Fatal("published despite exceeding a limit")
-				return nil
-			})
-			if rec.Code != http.StatusBadRequest || !bytes.Contains(rec.Body.Bytes(), []byte(tc.code)) {
-				t.Fatalf("response = %d %s, want %s", rec.Code, rec.Body.String(), tc.code)
+			req := Options{NormalizeRaster: true, ViewportMode: "manual", ViewportWidth: tc.width, ViewportHeight: tc.height}
+			book, err := Prepare(t.Context(), req, []Image{input}, 0)
+			if book != nil {
+				book.Close()
+				t.Fatal("prepared a book despite exceeding a limit")
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 			entries, err := os.ReadDir(dir)
 			if err != nil || len(entries) != 0 {
@@ -222,15 +223,11 @@ func TestBuildRasterLimits(t *testing.T) {
 
 	t.Run("page limit after splitting", func(t *testing.T) {
 		t.Setenv("EPUB_WEB_MAX_PAGES", "1")
-		_, err := buildTestDocument(t, BuildRequest{NormalizeRaster: true}, []buildImage{
-			rasterTestInput("spread.png", testPNGWithSize(t, 10, 5)),
+		_, err := buildTestDocument(t, Options{NormalizeRaster: true}, []Image{
+			testImage("spread.png", testPNGWithSize(t, 10, 5)),
 		})
-		if reqErr, ok := asRequestError(err); !ok || reqErr.code != "page_limit_exceeded" {
-			t.Fatalf("expected page_limit_exceeded, got %v", err)
+		if !errors.Is(err, ErrPageLimit) {
+			t.Fatalf("expected ErrPageLimit, got %v", err)
 		}
 	})
-}
-
-func rasterTestInput(name string, data []byte) buildImage {
-	return buildImage{name: name, size: int64(len(data)), reader: bytes.NewReader(data)}
 }

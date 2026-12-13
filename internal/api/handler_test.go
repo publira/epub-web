@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -238,19 +239,19 @@ func TestHandleBuild_PreservesPageOrder(t *testing.T) {
 	if len(refs) != 2 {
 		t.Fatalf("expected %d extracted refs, got %d", 2, len(refs))
 	}
-	firstMetrics, err := getAssetImageMetrics(refs[0].Asset)
-	if err != nil {
-		t.Fatalf("failed to decode first image dimensions: %v", err)
-	}
-	secondMetrics, err := getAssetImageMetrics(refs[1].Asset)
-	if err != nil {
-		t.Fatalf("failed to decode second image dimensions: %v", err)
-	}
-	if firstMetrics.pixels != 200 {
-		t.Fatalf("expected first image pixels %d, got %d", 200, firstMetrics.pixels)
-	}
-	if secondMetrics.pixels != 1200 {
-		t.Fatalf("expected second image pixels %d, got %d", 1200, secondMetrics.pixels)
+	for i, want := range [][]byte{firstImage, secondImage} {
+		rc, err := refs[i].Asset.Open()
+		if err != nil {
+			t.Fatalf("failed to open image %d: %v", i, err)
+		}
+		data, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatalf("failed to read image %d: %v", i, err)
+		}
+		if !bytes.Equal(data, want) {
+			t.Fatalf("image %d does not match its multipart input", i)
+		}
 	}
 }
 
