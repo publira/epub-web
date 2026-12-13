@@ -1,4 +1,6 @@
 import type { BuildAsset, BuildSplitPolicy } from "#lib/build";
+import { getChapterRows } from "#lib/build-chapters";
+import type { ChapterMarker } from "#lib/build-chapters";
 import type { ImageQualityValues } from "#lib/build-quality";
 import type { BuildMetadata, ExtractMetadata } from "#lib/publication";
 
@@ -30,6 +32,7 @@ export interface MetadataValues extends Omit<BuildMetadata, "creators"> {
 }
 
 export interface BuildImport {
+  chapters?: ChapterMarker[];
   coverAssetId?: string;
   direction: "ltr" | "rtl";
   metadata: ExtractMetadata;
@@ -42,6 +45,7 @@ export interface BuildImport {
 export const getEmptyBuildValues = () => ({
   authors: defaultAuthorFields,
   buildAssets: [] as BuildAsset[],
+  chapters: [] as ChapterMarker[],
   cover: true,
   coverAssetId: "",
   direction: "rtl",
@@ -70,6 +74,8 @@ export const applyBuildImport = (
   } = metadata;
   const cover =
     !!coverAssetId && draft.buildAssets.some(({ id }) => id === coverAssetId);
+  const existing = new Set(draft.chapters.map(({ id }) => id));
+  const imported = getChapterRows(source.chapters ?? [], draft.buildAssets);
 
   return {
     ...draft,
@@ -80,6 +86,10 @@ export const applyBuildImport = (
           value: name,
         }))
       : defaultAuthorFields,
+    chapters: [
+      ...draft.chapters,
+      ...imported.filter(({ id }) => !existing.has(id)),
+    ],
     cover,
     coverAssetId: cover ? coverAssetId : "",
     direction,

@@ -11,6 +11,7 @@ import (
 
 	"github.com/publira/epub-web/internal/build"
 	"github.com/publira/epub-web/internal/config"
+	"github.com/publira/epub-web/internal/publication"
 	"github.com/publira/epub-web/internal/upload"
 )
 
@@ -62,14 +63,19 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		uploadRefs
 		Sources      map[uuid.UUID]uuid.UUID `json:"sources"`
 		ImageOptions json.RawMessage         `json:"image_options"`
+		Chapters     json.RawMessage         `json:"chapters"`
 		BuildRequest
 	}
-	if err := readLimitedUploadJSON(w, r, &request, 80<<10); err != nil {
+	if err := readLimitedUploadJSON(w, r, &request, (80<<10)+publication.MaxChapterJSON); err != nil {
 		writeUploadError(w, err)
 		return
 	}
 	req := normalizeBuildRequest(request.BuildRequest)
 	if err := req.Metadata.Validate(); err != nil {
+		writeHandledRequestError(w, buildRequestError(err))
+		return
+	}
+	if err := parseBuildChapters(request.Chapters, &req, len(request.Assets)); err != nil {
 		writeHandledRequestError(w, buildRequestError(err))
 		return
 	}

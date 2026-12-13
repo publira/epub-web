@@ -65,6 +65,7 @@ const getDownload = async (response: Response) => {
 
 interface Extraction {
   archive: string;
+  chapters?: { imageIndex: number; title: string }[];
   filename: string;
   images: { id: string; name: string; mimeType: string; size: number }[];
   metadata: ExtractMetadata;
@@ -434,9 +435,11 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       await requireSuccess(put(grant, image));
       const confirmed = await requireSuccess(post("/v1/uploads/confirm", refs));
       const confirmedAssets: unknown = await confirmed.json();
+      const chapters = [{ imageIndex: 0, title: "第一章 / Chapter One" }];
       const built = await requireSuccess(
         post("/build", {
           ...refs,
+          chapters,
           metadata: {
             creators: [{ name: "著者", fileAs: "ちょしゃ" }, { name: "Renée" }],
             descriptions: ["紹介\n二行目"],
@@ -476,6 +479,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       }).toMatchObject({
         decoded: [digest(image)],
         extracted: {
+          chapters,
           filename: "本.zip",
           title: "直接アップロード",
           metadata: {
@@ -517,6 +521,7 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       } = extracted.metadata;
       const reuse = {
         assets: [pageImage.id],
+        chapters: extracted.chapters,
         language,
         layout,
         metadata,
@@ -540,10 +545,12 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       expect({
         access,
         digest: digest(rebuiltFiles["item/image/p-001.png"]),
+        nav: text(rebuiltFiles["item/nav.xhtml"]),
         opf: text(rebuiltFiles["item/standard.opf"]),
       }).toStrictEqual({
         access: [307, 404, 401, 404],
         digest: digest(image),
+        nav: expect.stringContaining(chapters[0].title),
         opf: expect.stringContaining("urn:isbn:9781234567890"),
       });
 

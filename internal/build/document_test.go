@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"image"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/publication"
 )
 
 func TestBuildDocument_SetsLanguage(t *testing.T) {
@@ -361,5 +365,65 @@ func assertPageSpreads(t *testing.T, doc *epub.Document, expected []string) {
 		if doc.Pages[i].Spread != expected[i] {
 			t.Fatalf("expected page[%d] spread %q, got %q", i, expected[i], doc.Pages[i].Spread)
 		}
+	}
+}
+
+func TestBuildChapterNavigation(t *testing.T) {
+	for direction, firstSide := range map[string]string{"ltr": "left", "rtl": "right"} {
+		t.Run(direction, func(t *testing.T) {
+			inputs := testImages(testPNGWithSize(t, 40, 60), testPNGWithSize(t, 81, 60), testPNGWithSize(t, 45, 65), testPNGWithSize(t, 50, 75))
+			book, err := Prepare(t.Context(), Options{
+				Title:      "Chapter navigation",
+				Language:   "ja",
+				Direction:  direction,
+				Cover:      true,
+				CoverIndex: new(2),
+				Chapters: []publication.Chapter{
+					{Title: "目次"},
+					{Depth: 1, Title: "章 & فصل", ImageIndex: new(0)},
+					{Depth: 1, Title: "章 & فصل", ImageIndex: new(1)},
+					{Depth: 2, Title: "Spread start", ImageIndex: new(1)},
+					{Title: "Cover", ImageIndex: new(2)},
+					{Title: "End", ImageIndex: new(3)},
+				},
+			}, inputs, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer book.Close()
+
+			var output bytes.Buffer
+			if err := book.WriteEPUB(&output); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := epub.Decode(bytes.NewReader(output.Bytes()), int64(output.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(doc.Pages) != 5 || len(doc.TOC) != 3 || len(doc.TOC[0].Children) != 2 {
+				t.Fatalf("unexpected spine or TOC: %d pages, %+v", len(doc.Pages), doc.TOC)
+			}
+			first, spread := doc.TOC[0].Children[0], doc.TOC[0].Children[1]
+			if doc.TOC[0].Page != nil || first.Title != "章 & فصل" || first.Page != doc.Pages[0] ||
+				spread.Title != first.Title || spread.Page != doc.Pages[1] || spread.Page.Spread != firstSide ||
+				len(spread.Children) != 1 || spread.Children[0].Page != spread.Page ||
+				doc.TOC[1].Page != doc.Pages[3] || doc.TOC[2].Page != doc.Pages[4] {
+				t.Fatalf("chapter links do not match the spine: %+v", doc.TOC)
+			}
+
+			t.Run("EPUBCheck", func(t *testing.T) {
+				checker, err := exec.LookPath("epubcheck")
+				if err != nil {
+					t.Skip("epubcheck is not on PATH")
+				}
+				filename := filepath.Join(t.TempDir(), "chapters.epub")
+				if err := os.WriteFile(filename, output.Bytes(), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if out, err := exec.CommandContext(t.Context(), checker, "--failonwarnings", filename).CombinedOutput(); err != nil {
+					t.Fatalf("EPUBCheck: %v\n%s", err, out)
+				}
+			})
+		})
 	}
 }

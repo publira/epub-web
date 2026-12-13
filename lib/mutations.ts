@@ -1,6 +1,8 @@
 import * as z from "zod";
 
 import type { BuildImageOptions, BuildSplitPolicy } from "./build";
+import { chapterEntriesSchema } from "./build-chapters";
+import type { ChapterEntry } from "./build-chapters";
 import type { BuildImageQuality } from "./build-quality";
 import type { BuildViewport } from "./build-viewport";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
@@ -22,6 +24,8 @@ export type ExtractedImage = {
   mimeType: string;
   url: string;
   page?: ExtractedPage;
+  /** Original extraction index when draft recovery removes an image. */
+  sourceIndex?: number;
 } & ({ blob: Blob } | { source: StoredImage });
 
 const imageMimeTypes: Record<string, string> = {
@@ -114,6 +118,7 @@ interface BuildMutationParams {
   language: string;
   cover: boolean;
   cover_index?: number;
+  chapters?: ChapterEntry[];
   metadata?: BuildMetadata;
   files: UploadSource[];
   splitPolicy?: BuildSplitPolicy;
@@ -161,6 +166,7 @@ const apiErrorMessageResolvers: Record<
   invalid_epub: (intl) => intl.t("error.invalidEpub"),
   invalid_image: (intl) => intl.t("error.invalidImage"),
   invalid_metadata: (intl) => intl.t("build.metadata.invalid"),
+  invalid_chapters: (intl) => intl.t("build.chapters.invalid"),
   invalid_layout: (intl) => intl.t("error.invalidLayout"),
   invalid_raster_mode: (intl) => intl.t("build.viewport.invalidRasterMode"),
   invalid_image_quality: (intl) => intl.t("build.imageQuality.invalid"),
@@ -300,6 +306,9 @@ const buildFormData = (params: BuildMutationParams) => {
   if (params.metadata !== undefined) {
     data.set("metadata", JSON.stringify(params.metadata));
   }
+  if (params.chapters) {
+    data.set("chapters", JSON.stringify(params.chapters));
+  }
   for (const [name, value] of Object.entries({
     ...buildViewportFields(params.viewport),
     ...buildQualityFields(params.quality),
@@ -385,6 +394,7 @@ export const buildMutationFn = async (
 export type ReadingDirection = "ltr" | "rtl";
 
 export type ExtractResult = {
+  chapters?: ChapterEntry[];
   images: ExtractedImage[];
   metadata?: ExtractMetadata;
   readingDirection: ReadingDirection;
@@ -400,6 +410,7 @@ const mimeTypeSchema = z
 
 const extractManifestPath = "epub-web.json";
 const extractManifestSchema = z.object({
+  chapters: chapterEntriesSchema.optional(),
   images: z
     .array(
       extractedPageSchema.extend({
@@ -415,6 +426,7 @@ const extractManifestSchema = z.object({
 
 const directExtractSchema = archiveDownloadSchema.extend({
   archive: z.uuid(),
+  chapters: chapterEntriesSchema.optional(),
   images: z
     .array(
       extractedPageSchema.extend({
@@ -522,6 +534,7 @@ export const extractMutationFn = async (
       );
       return {
         archive: result.archive,
+        chapters: result.chapters,
         images,
         metadata: result.metadata,
         project: result.project,
@@ -649,6 +662,7 @@ const parseExtractManifest = (
       throw new ApiError("no_images_found", "");
     }
     return {
+      chapters: manifest.chapters,
       images,
       metadata: manifest.metadata,
       readingDirection: manifest.readingDirection,

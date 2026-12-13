@@ -62,6 +62,7 @@ type PageSettings struct {
 
 type Book struct {
 	Metadata         Metadata
+	Chapters         []publication.Chapter
 	Images           []Image
 	ReadingDirection string
 	SpreadStartIndex int
@@ -174,6 +175,7 @@ func Open(ctx context.Context, file Input) (*Book, error) {
 		SpreadStartIndex: findSpreadStartIndex(refs, readingDirection),
 		Title:            title,
 		Metadata:         metadata,
+		Chapters:         extractChapters(doc, refs),
 	}, nil
 }
 
@@ -316,11 +318,12 @@ func (b *Book) writeZIP(ctx context.Context, w io.Writer, withMetadata bool) err
 			images[i] = manifestImage{image.PageSettings, image.Href, image.MIMEType}
 		}
 		if err := json.NewEncoder(manifest).Encode(struct {
-			Metadata         Metadata        `json:"metadata"`
-			Images           []manifestImage `json:"images"`
-			ReadingDirection string          `json:"readingDirection"`
-			SpreadStartIndex int             `json:"spreadStartIndex"`
-		}{b.Metadata, images, b.ReadingDirection, b.SpreadStartIndex}); err != nil {
+			Metadata         Metadata              `json:"metadata"`
+			Chapters         []publication.Chapter `json:"chapters,omitempty"`
+			Images           []manifestImage       `json:"images"`
+			ReadingDirection string                `json:"readingDirection"`
+			SpreadStartIndex int                   `json:"spreadStartIndex"`
+		}{b.Metadata, b.Chapters, images, b.ReadingDirection, b.SpreadStartIndex}); err != nil {
 			return err
 		}
 	}

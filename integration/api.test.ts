@@ -9,6 +9,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { BuildImageOptions } from "#lib/build";
 import {
+  getChapterEntries,
+  getChapterRows,
+  importChapterMarkers,
+} from "#lib/build-chapters";
+import type { ChapterEntry } from "#lib/build-chapters";
+import {
   getAutomaticViewport,
   getBuildPagePreviews,
 } from "#lib/build-viewport";
@@ -183,6 +189,14 @@ describe("the API", () => {
       JSON.stringify([{ placement: "right" }, {}, { placement: "left" }])
     );
     build.set("metadata", JSON.stringify(metadata));
+    build.set(
+      "chapters",
+      JSON.stringify([
+        { imageIndex: 0, title: "第一章" },
+        { depth: 1, imageIndex: 1, title: "Interlude" },
+        { depth: 1, imageIndex: 2, title: "الختام" },
+      ])
+    );
 
     const extract = async (source: FormData) => {
       const built = await post(server, "/api/build", source);
@@ -199,6 +213,7 @@ describe("the API", () => {
       const manifest = JSON.parse(
         new TextDecoder().decode(files["epub-web.json"])
       ) as {
+        chapters: ChapterEntry[];
         images: { cover?: boolean; mimeType: string; placement: string }[];
         metadata: typeof metadata & { language: string; title: string };
         readingDirection: string;
@@ -208,6 +223,11 @@ describe("the API", () => {
 
     const { files, manifest } = await extract(build);
     expect(manifest).toMatchObject({
+      chapters: [
+        { imageIndex: 0, title: "第一章" },
+        { depth: 1, imageIndex: 1, title: "Interlude" },
+        { depth: 1, imageIndex: 2, title: "الختام" },
+      ],
       images: [
         { placement: "right" },
         { cover: true, placement: "center" },
@@ -235,6 +255,16 @@ describe("the API", () => {
       )
     );
     const selected = [2, 0];
+    const assets = selected.map((index) => ({ id: String(index) }));
+    const markers = importChapterMarkers(
+      manifest.chapters,
+      new Map(selected.map((index) => [index, String(index)])),
+      "source"
+    );
+    rebuilt.set(
+      "chapters",
+      JSON.stringify(getChapterEntries(getChapterRows(markers, assets)))
+    );
     rebuilt.set(
       "image_options",
       JSON.stringify(
@@ -255,6 +285,10 @@ describe("the API", () => {
       );
     }
     const result = await extract(rebuilt);
+    expect(result.manifest.chapters).toStrictEqual([
+      { imageIndex: 0, title: "الختام" },
+      { imageIndex: 1, title: "第一章" },
+    ]);
     expect(result.manifest.metadata).toStrictEqual(manifest.metadata);
     expect(
       result.manifest.images.map(({ cover, placement }) => [cover, placement])
@@ -262,6 +296,17 @@ describe("the API", () => {
       [undefined, "left"],
       [undefined, "right"],
     ]);
+  });
+
+  it("rejects chapter links outside the submitted image order", async () => {
+    const form = buildForm(2);
+    form.set(
+      "chapters",
+      JSON.stringify([{ imageIndex: 2, title: "Missing image" }])
+    );
+    await expect(
+      readJSONError(await post(server, "/api/build", form))
+    ).resolves.toStrictEqual(jsonError(400, "invalid_chapters"));
   });
 
   it("validates optional publication metadata and generates a new identifier when omitted", async () => {
