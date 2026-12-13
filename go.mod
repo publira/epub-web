@@ -76,7 +76,7 @@ require (
 	cloud.google.com/go/storage v1.71.1
 	github.com/aws/smithy-go v1.30.0
 	github.com/google/uuid v1.6.0
-	google.golang.org/api v0.317.0
+	google.golang.org/api v0.318.0
 	nextjs.org/go v0.0.0
 )
 
