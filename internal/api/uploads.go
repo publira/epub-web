@@ -41,10 +41,14 @@ func isJSON(r *http.Request) bool {
 }
 
 func readUploadJSON(w http.ResponseWriter, r *http.Request, dest any) error {
+	return readLimitedUploadJSON(w, r, dest, uploadJSONLimit)
+}
+
+func readLimitedUploadJSON(w http.ResponseWriter, r *http.Request, dest any, limit int64) error {
 	if !isJSON(r) {
 		return upload.ErrInvalid
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, uploadJSONLimit))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dest); err != nil {
 		return upload.ErrInvalid

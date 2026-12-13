@@ -37,7 +37,7 @@
     "addAuthor": "追加",
     "authorPlaceholder": "著者名を入力",
     "authors": "著者",
-    "cover": "1枚目を表紙にする",
+    "cover": "画像を表紙に設定する",
     "direction": {
       "label": "綴じ方向",
       "ltr": "左綴じ (LTR)",
@@ -113,6 +113,48 @@
       "invalid": "画像のプリセット、出力形式、長辺の上限、JPEGの画質を確認してください。",
       "previewHelp": "プレビューでは元画像を使ってページ内の配置と出力サイズを表示します。JPEG圧縮後の画質は生成したEPUBで確認できます。",
       "rasterSize": "{width, number} × {height, number} px"
+    },
+    "metadata": {
+      "addEntry": "{field}の項目を追加",
+      "apply": "取り込んだメタデータと設定を適用",
+      "auto": "自動",
+      "both": "縦向きと横向き",
+      "contributors": "寄与者",
+      "coverImage": "表紙画像",
+      "creatorSortKey": "{name}の並べ替え用の名前",
+      "default": "EPUB の既定値を使用",
+      "descriptions": "説明",
+      "firstImage": "選択した画像の先頭",
+      "identifier": "出版物の識別子",
+      "identifierMode": "出版物の識別方法",
+      "identifierRequired": "再利用する識別子を入力してください。",
+      "importDescription": "元の EPUB のタイトル、著者、書誌情報、ページ設定を適用するか、現在の下書き設定を保持できます。追加した画像はどちらの場合も下書きに残ります。",
+      "importTitle": "抽出した EPUB のメタデータ",
+      "invalid": "出版物のメタデータが無効か、サイズ制限を超えています。長い項目を短くするか、一部の値を削除してください。",
+      "keepDraft": "下書き設定を保持",
+      "label": "出版物の任意のメタデータ",
+      "landscape": "横向き",
+      "listEntry": "{field}の項目 {index}",
+      "newIdentifier": "新しい識別子を生成",
+      "none": "見開きなし",
+      "omitted": "サイズ制限を超えたメタデータの一部は取り込まれませんでした。",
+      "portrait": "縦向き",
+      "publicationDate": "出版日",
+      "publishers": "出版社",
+      "rebuildLimits": "選択した画像から EPUB を再構築します。元のテキスト、スタイルシート、注釈、ナビゲーションなど、対応していない構造は引き継がれません。",
+      "remove": "削除",
+      "removeEntry": "{field}の項目 {index} を削除",
+      "renditionOrientation": "閲覧時の画面の向き",
+      "renditionSpread": "見開きを表示する画面の向き",
+      "reuseIdentifier": "出版物の識別子を再利用",
+      "rights": "権利情報",
+      "subjects": "主題",
+      "titleFileAs": "並べ替え用のタイトルの読み"
+    },
+    "layout": {
+      "label": "EPUB のレイアウト",
+      "fixed": "固定レイアウト",
+      "reflowable": "リフロー型"
     }
   },
   "comicViewer": {
@@ -202,7 +244,9 @@
     "select": "選択",
     "selectImage": "{name} を選択",
     "transfer": "作成に追加",
-    "transferred": "{count} 枚の画像を作成モードに追加しました。"
+    "transferred": "{count} 枚の画像を作成モードに追加しました。",
+    "transferredWithMetadata": "{count} 枚の画像を作成に追加しました。作成画面で元の EPUB の設定を確認できます。",
+    "cover": "表紙"
   },
   "limits": {
     "assetSize": "画像1枚あたり最大 {size}",

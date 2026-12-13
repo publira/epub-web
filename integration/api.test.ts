@@ -129,6 +129,141 @@ describe("the API", () => {
     expect(Object.keys(unzipSync(archive))).toHaveLength(3);
   });
 
+  it("round-trips multilingual metadata and the selected pages in a rebuild", async () => {
+    const metadata = {
+      contributors: ["翻訳者"],
+      creators: [{ fileAs: "さとう", name: "佐藤" }, { name: "Béatrice" }],
+      descriptions: ["第一行\n第二行", "Résumé"],
+      identifier: "urn:isbn:9780000000000",
+      publicationDate: "2026-12",
+      publishers: ["出版社", "Éditions"],
+      renditionOrientation: "portrait",
+      renditionSpread: "both",
+      rights: ["© 2026"],
+      subjects: ["漫画"],
+      titleFileAs: "てすとぼん",
+    };
+    const build = buildForm(3);
+    build.set("language", "zh-Hant");
+    build.set("direction", "ltr");
+    build.set("cover", "true");
+    build.set("cover_index", "1");
+    build.set(
+      "image_options",
+      JSON.stringify([{ placement: "right" }, {}, { placement: "left" }])
+    );
+    build.set("metadata", JSON.stringify(metadata));
+
+    const extract = async (source: FormData) => {
+      const built = await post(server, "/api/build", source);
+      expect(built.status).toBe(200);
+      const input = new FormData();
+      input.set("epub", await built.blob(), "book.epub");
+      input.set("include_metadata", "1");
+      const response = await post(server, "/api/extract", input);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("X-EPUB-Extract-Metadata")).toBe("zip-v1");
+      expect(response.headers.get("X-EPUB-Title")).toBeNull();
+      const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+      const manifest = JSON.parse(
+        new TextDecoder().decode(files["epub-web.json"])
+      ) as {
+        images: { cover?: boolean; mimeType: string; placement: string }[];
+        metadata: typeof metadata & { language: string; title: string };
+        readingDirection: string;
+      };
+      return { files, manifest };
+    };
+
+    const { files, manifest } = await extract(build);
+    expect(manifest).toMatchObject({
+      images: [
+        { placement: "right" },
+        { cover: true, placement: "center" },
+        { placement: "left" },
+      ],
+      metadata: {
+        ...metadata,
+        language: "zh-Hant",
+        layout: "pre-paginated",
+        title: "テスト本",
+      },
+      readingDirection: "ltr",
+    });
+    const { language, title, ...reused } = manifest.metadata;
+    const rebuilt = buildForm(0);
+    rebuilt.set("title", title);
+    rebuilt.set("language", language);
+    rebuilt.set("direction", manifest.readingDirection);
+    rebuilt.set(
+      "metadata",
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries(reused).filter(([key]) => key !== "layout")
+        )
+      )
+    );
+    const selected = [2, 0];
+    rebuilt.set(
+      "image_options",
+      JSON.stringify(
+        selected.map((index) => ({
+          placement: manifest.images[index].placement,
+          split: "keep",
+        }))
+      )
+    );
+    for (const index of selected) {
+      const image = manifest.images[index];
+      rebuilt.append(
+        "images",
+        new Blob([new Uint8Array(files[`images/${index}`])], {
+          type: image.mimeType,
+        }),
+        `page-${index}.png`
+      );
+    }
+    const result = await extract(rebuilt);
+    expect(result.manifest.metadata).toStrictEqual(manifest.metadata);
+    expect(
+      result.manifest.images.map(({ cover, placement }) => [cover, placement])
+    ).toStrictEqual([
+      [undefined, "left"],
+      [undefined, "right"],
+    ]);
+  });
+
+  it("validates optional publication metadata and generates a new identifier when omitted", async () => {
+    const build = buildForm(1);
+    build.set(
+      "metadata",
+      JSON.stringify({ descriptions: ["長".repeat(4096)] })
+    );
+    await expect(
+      readJSONError(await post(server, "/api/build", build))
+    ).resolves.toStrictEqual(jsonError(400, "invalid_metadata"));
+
+    build.set("metadata", "{}");
+    const readIdentifier = async () => {
+      const res = await post(server, "/api/build", build);
+      expect(res.status).toBe(200);
+      const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+      const opf = new TextDecoder().decode(files["item/standard.opf"]);
+      expect(opf).not.toContain("dc:description");
+      return opf.match(
+        /<dc:identifier[^>]*>(?<id>urn:uuid:[^<]+)<\/dc:identifier>/u
+      )?.groups?.id;
+    };
+    const [first, second] = await Promise.all([
+      readIdentifier(),
+      readIdentifier(),
+    ]);
+    expect(first).toStrictEqual(expect.any(String));
+    expect(second).toStrictEqual(expect.any(String));
+    expect(first).not.toBe(second);
+  });
+
   it("uses one fixed-layout viewport and extracts unchanged unsplit images", async () => {
     const cover = png(120, 60);
     const body = png(60, 80);

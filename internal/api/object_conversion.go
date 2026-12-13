@@ -62,11 +62,15 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		ImageOptions json.RawMessage         `json:"image_options"`
 		BuildRequest
 	}
-	if err := readUploadJSON(w, r, &request); err != nil {
+	if err := readLimitedUploadJSON(w, r, &request, 80<<10); err != nil {
 		writeUploadError(w, err)
 		return
 	}
 	req := normalizeBuildRequest(request.BuildRequest)
+	if err := req.Metadata.Validate(); err != nil {
+		writeHandledRequestError(w, buildRequestError(err))
+		return
+	}
 	if err := parseBuildImageOptions(request.ImageOptions, &req, len(request.Assets)); err != nil {
 		writeHandledRequestError(w, buildRequestError(err))
 		return

@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/publira/epub-web/internal/build"
 	"github.com/publira/epub-web/internal/extract"
+	"github.com/publira/epub-web/internal/publication"
 	"github.com/publira/epub-web/internal/upload"
 )
 
@@ -33,6 +35,8 @@ type BuildRequest struct {
 	Spread          string
 	Language        string
 	Cover           bool
+	CoverIndex      *int                 `json:"cover_index"`
+	Metadata        publication.Metadata `json:"metadata"`
 	ViewportMode    string               `json:"viewport"`
 	ViewportWidth   string               `json:"viewport_width"`
 	ViewportHeight  string               `json:"viewport_height"`
@@ -74,11 +78,19 @@ func writeExtract(w http.ResponseWriter, r *http.Request, file extract.Input, na
 
 	slog.Info("extract: checks done", "images", len(book.Images))
 
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", buildExtractContentDisposition(name))
+	if r.FormValue("include_metadata") == "1" {
+		w.Header().Set("X-EPUB-Extract-Metadata", "zip-v1")
+		_ = book.WriteMetadataZIP(r.Context(), w)
+		return
+	}
 	w.Header().Set("X-EPUB-Reading-Direction", book.ReadingDirection)
 	w.Header().Set("X-EPUB-Spread-Start", strconv.Itoa(book.SpreadStartIndex))
-	w.Header().Set("X-EPUB-Title", url.PathEscape(book.Title))
+	// Keep legacy headers small even for long titles and manifest paths.
+	title := strings.ToValidUTF8(book.Title[:min(len(book.Title), 512)], "")
+	w.Header().Set("X-EPUB-Title", url.PathEscape(title))
 	if imageMimeTypes := encodeExtractImageMimeTypes(book.Images); imageMimeTypes != "" {
 		w.Header().Set("X-EPUB-Image-MIME-Types", imageMimeTypes)
 	}
@@ -92,6 +104,10 @@ func writeExtract(w http.ResponseWriter, r *http.Request, file extract.Input, na
 
 func handleBuild(w http.ResponseWriter, r *http.Request) {
 	req := parseBuildRequest(r)
+	if err := parseMultipartBuildMetadata(r, &req); err != nil {
+		writeHandledRequestError(w, buildRequestError(err))
+		return
+	}
 	files := r.MultipartForm.File["images"]
 	if err := parseMultipartImageOptions(r, &req, len(files)); err != nil {
 		writeHandledRequestError(w, buildRequestError(err))

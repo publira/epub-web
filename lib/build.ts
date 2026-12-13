@@ -25,6 +25,7 @@ export interface BuildImageOptions {
 
 export interface BuildAsset {
   id: string;
+  importKey?: string;
   file: UploadSource;
   options: BuildImageOptions;
 }

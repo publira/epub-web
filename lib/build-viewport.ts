@@ -45,6 +45,7 @@ export interface BuildPagePreview extends Dimensions {
 
 export interface BuildPageSettings {
   cover: boolean;
+  coverIndex?: number;
   direction: string;
   spread: string;
   splitPolicy: BuildSplitPolicy;
@@ -62,11 +63,11 @@ const getAutomaticPlacement = (
 
 export const getBuildPagePreviews = (
   images: { dimensions: Dimensions | null; options: BuildImageOptions }[],
-  { cover, direction, spread, splitPolicy }: BuildPageSettings
+  { cover, coverIndex = 0, direction, spread, splitPolicy }: BuildPageSettings
 ): (BuildPagePreview[] | null)[] => {
   let bodyCount = 0;
   return images.map(({ dimensions, options }, index) => {
-    const isCover = cover && index === 0;
+    const isCover = cover && index === coverIndex;
     if (!dimensions) {
       bodyCount += isCover ? 0 : 1;
       return null;
@@ -110,9 +111,12 @@ export const getBuildPagePreviews = (
 
 export const getAutomaticViewport = (
   images: BuildPagePreview[][],
-  cover: boolean
+  cover: boolean,
+  coverIndex = 0
 ): Dimensions | null => {
-  const body = images.slice(cover ? 1 : 0).flat();
+  const body = images
+    .filter((_, index) => !cover || index !== coverIndex)
+    .flat();
   const key = ({ width, height }: Dimensions) => `${width}:${height}`;
   const counts = new Map<string, number>();
   for (const page of body) {

@@ -173,10 +173,17 @@ describe("extract form", () => {
                 filename: "book.zip",
                 images: ids.map((id, i) => ({
                   id,
+                  cover: i === 0,
+                  placement: i === 0 ? "center" : "left",
                   mimeType: "image/png",
                   name: `page-${i + 1}.png`,
                   size: 42,
                 })),
+                metadata: {
+                  language: "ja",
+                  layout: "pre-paginated",
+                  title: "作品",
+                },
                 project,
                 readingDirection: "ltr",
                 spreadStartIndex: 1,
@@ -248,12 +255,27 @@ describe("extract form", () => {
     });
     expect({
       draft: drafts.get("build.values"),
+      metadataImport: drafts.get("build.import"),
       paths: network.mock.calls.map(([path]) => path),
       selection: JSON.parse(
         String(network.mock.lastCall?.[1]?.body)
       ) as unknown,
     }).toMatchObject({
-      draft: { buildAssets: ids.map((id) => ({ file: source(id) })) },
+      draft: {
+        buildAssets: ids.map((id, index) => ({
+          file: source(id),
+          options: {
+            placement: index === 0 ? "center" : "left",
+            split: "keep",
+          },
+        })),
+        title: "",
+      },
+      metadataImport: {
+        coverAssetId: expect.any(String),
+        direction: "ltr",
+        metadata: { language: "ja", title: "作品" },
+      },
       paths: [
         "/api/v1/uploads",
         "/api/v1/uploads/confirm",

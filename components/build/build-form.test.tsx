@@ -20,6 +20,8 @@ import { getPreviewImageDimensions } from "#lib/image";
 
 import { createDrafts, EditorStateProvider } from "../editor/editor-state";
 import type { Drafts } from "../editor/editor-state";
+import type { BuildImport } from "./build-draft";
+import { getEmptyBuildValues } from "./build-draft";
 import { BuildForm } from "./build-form";
 
 vi.mock(import("next/navigation"), async (importOriginal) => ({
@@ -452,6 +454,119 @@ describe("build form EPUB language", () => {
       invalid: quality.getAttribute("aria-invalid"),
       disabled: (quality as HTMLInputElement).disabled,
     }).toStrictEqual({ invalid: "false", disabled: true });
+  });
+
+  it("keeps draft metadata until the import is applied and allows explicit identifier reuse", async () => {
+    const drafts = createDrafts();
+    const limits = Promise.resolve(config);
+    const cover = new File(["cover"], "cover.png", { type: "image/png" });
+    const body = new File(["body"], "body.png", { type: "image/png" });
+    const source: BuildImport = {
+      coverAssetId: "cover",
+      direction: "ltr",
+      metadata: {
+        creators: [{ fileAs: "ちょしゃ", name: "著者" }, { name: "Béatrice" }],
+        descriptions: ["本文の説明"],
+        identifier: "urn:isbn:9781234567890",
+        language: "zh-Hant",
+        layout: "pre-paginated",
+        title: "書名",
+      },
+      viewport: {
+        height: "140",
+        mode: "manual",
+        normalizeRaster: false,
+        width: "100",
+      },
+    };
+    drafts.set("build.values", {
+      ...getEmptyBuildValues(),
+      buildAssets: [
+        {
+          file: body,
+          id: "body",
+          options: { placement: "left", split: "keep" },
+        },
+        { file: cover, id: "cover", options: { split: "keep" } },
+      ],
+      title: "My draft",
+    });
+    drafts.set("build.import", source);
+    await act(async () => {
+      render(buildFormTree("en", limits, drafts));
+      await limits;
+    });
+    const title = screen.getByRole("textbox", {
+      name: "Title",
+    }) as HTMLInputElement;
+    const before = title.value;
+    fireEvent.click(
+      screen.getByRole("button", { name: "Keep draft settings" })
+    );
+    expect([before, title.value]).toStrictEqual(["My draft", "My draft"]);
+
+    await act(() => drafts.set("build.import", source));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Apply imported metadata and settings",
+      })
+    );
+    const coverImage = screen.getByRole("combobox", {
+      name: "Cover image",
+    }) as HTMLSelectElement;
+    expect({
+      cover: coverImage.value,
+      identifier: screen.queryByRole("textbox", {
+        name: "Publication identifier",
+      }),
+      language: getLanguageSelect().value,
+      title: title.value,
+    }).toStrictEqual({
+      cover: "cover",
+      identifier: null,
+      language: "zh-Hant",
+      title: "書名",
+    });
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Publication identity" }),
+      {
+        target: { value: "reuse" },
+      }
+    );
+    const identifier = screen.getByRole("textbox", {
+      name: "Publication identifier",
+    });
+    expect((identifier as HTMLInputElement).value).toBe(
+      "urn:isbn:9781234567890"
+    );
+    fireEvent.change(identifier, {
+      target: { value: "urn:isbn:9780000000000" },
+    });
+
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(new Blob(["epub"])));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    fireEvent.click(
+      screen.getByRole("button", { name: "Generate and download EPUB" })
+    );
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    const data = fetcher.mock.lastCall?.[1]?.body as FormData;
+    expect({
+      coverIndex: data.get("cover_index"),
+      language: data.get("language"),
+      metadata: JSON.parse(String(data.get("metadata"))) as unknown,
+      pages: JSON.parse(String(data.get("image_options"))) as unknown,
+    }).toStrictEqual({
+      coverIndex: "1",
+      language: "zh-Hant",
+      metadata: {
+        creators: [{ fileAs: "ちょしゃ", name: "著者" }, { name: "Béatrice" }],
+        descriptions: ["本文の説明"],
+        identifier: "urn:isbn:9780000000000",
+      },
+      pages: [{ placement: "left", split: "keep" }, { split: "keep" }],
+    });
   });
 
   it("recalculates viewport dimensions as the cover and image order change", async () => {

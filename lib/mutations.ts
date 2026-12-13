@@ -5,6 +5,12 @@ import type { BuildImageQuality } from "./build-quality";
 import type { BuildViewport } from "./build-viewport";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
 import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
+import { extractMetadataSchema, extractedPageSchema } from "./publication";
+import type {
+  BuildMetadata,
+  ExtractMetadata,
+  ExtractedPage,
+} from "./publication";
 import type { StoredImage, UploadRefs, UploadSource } from "./uploads";
 import { parseFilename } from "./utils";
 import { unzipAsync } from "./zip";
@@ -13,6 +19,7 @@ export type ExtractedImage = {
   name: string;
   mimeType: string;
   url: string;
+  page?: ExtractedPage;
 } & ({ blob: Blob } | { source: StoredImage });
 
 const imageMimeTypes: Record<string, string> = {
@@ -103,6 +110,8 @@ interface BuildMutationParams {
   spread: string;
   language: string;
   cover: boolean;
+  cover_index?: number;
+  metadata?: BuildMetadata;
   files: UploadSource[];
   splitPolicy?: BuildSplitPolicy;
   imageOptions?: BuildImageOptions[];
@@ -147,6 +156,7 @@ const apiErrorMessageResolvers: Record<
       : intl.t("error.imagePixelsLimit.unknown"),
   invalid_epub: (intl) => intl.t("error.invalidEpub"),
   invalid_image: (intl) => intl.t("error.invalidImage"),
+  invalid_metadata: (intl) => intl.t("build.metadata.invalid"),
   invalid_layout: (intl) => intl.t("error.invalidLayout"),
   invalid_raster_mode: (intl) => intl.t("build.viewport.invalidRasterMode"),
   invalid_image_quality: (intl) => intl.t("build.imageQuality.invalid"),
@@ -280,6 +290,12 @@ const buildFormData = (params: BuildMutationParams) => {
   if (params.cover) {
     data.set("cover", "true");
   }
+  if (params.cover_index !== undefined) {
+    data.set("cover_index", String(params.cover_index));
+  }
+  if (params.metadata !== undefined) {
+    data.set("metadata", JSON.stringify(params.metadata));
+  }
   for (const [name, value] of Object.entries({
     ...buildViewportFields(params.viewport),
     ...buildQualityFields(params.quality),
@@ -366,28 +382,47 @@ export type ReadingDirection = "ltr" | "rtl";
 
 export type ExtractResult = {
   images: ExtractedImage[];
+  metadata?: ExtractMetadata;
   readingDirection: ReadingDirection;
   spreadStartIndex: number;
   title: string;
   zipFilename: string;
-} & ({ zipBlob: Blob } | { project: string; archive: string });
+} & ({ zipBlob?: Blob } | { project: string; archive: string });
+
+const mimeTypeSchema = z
+  .string()
+  .regex(/^image\//iu)
+  .max(127);
+
+const extractManifestPath = "epub-web.json";
+const extractManifestSchema = z.object({
+  images: z
+    .array(
+      extractedPageSchema.extend({
+        mimeType: mimeTypeSchema,
+        path: z.string().min(1).max(1024),
+      })
+    )
+    .max(2048),
+  metadata: extractMetadataSchema,
+  readingDirection: z.enum(["ltr", "rtl"]),
+  spreadStartIndex: z.int().nonnegative(),
+});
 
 const directExtractSchema = archiveDownloadSchema.extend({
   archive: z.uuid(),
   images: z
     .array(
-      z.object({
+      extractedPageSchema.extend({
         id: z.uuid(),
-        mimeType: z
-          .string()
-          .regex(/^image\//iu)
-          .max(127),
+        mimeType: mimeTypeSchema,
         name: z.string().min(1).max(255),
         size: z.int().positive(),
       })
     )
     .min(1)
     .max(256),
+  metadata: extractMetadataSchema.optional(),
   project: z.uuid(),
   readingDirection: z.enum(["ltr", "rtl"]),
   spreadStartIndex: z.int().nonnegative(),
@@ -414,6 +449,7 @@ export const downloadExtractedSelection = async (refs: UploadRefs) => {
 const extractFormData = (file: File) => {
   const data = new FormData();
   data.set("epub", file);
+  data.set("include_metadata", "1");
   return data;
 };
 
@@ -433,26 +469,30 @@ export const extractMutationFn = async (
     try {
       const result = directExtractSchema.parse(await res.json());
       const lastModified = Date.now();
-      const images = result.images.map(({ id, mimeType, name, size }) => {
-        const url = extractedAssetURL(result.project, id);
-        return {
-          mimeType,
-          name,
-          source: {
-            id,
-            lastModified,
+      const images = result.images.map(
+        ({ id, mimeType, name, size, ...page }) => {
+          const url = extractedAssetURL(result.project, id);
+          return {
+            mimeType,
             name,
-            project: result.project,
-            size,
-            type: mimeType,
+            page: result.metadata && page,
+            source: {
+              id,
+              lastModified,
+              name,
+              project: result.project,
+              size,
+              type: mimeType,
+              url,
+            },
             url,
-          },
-          url,
-        };
-      });
+          };
+        }
+      );
       return {
         archive: result.archive,
         images,
+        metadata: result.metadata,
         project: result.project,
         readingDirection: result.readingDirection,
         spreadStartIndex: Math.min(result.spreadStartIndex, images.length),
@@ -499,6 +539,10 @@ export const extractMutationFn = async (
     throw new ApiError("unzip_failed", "Failed to unpack the ZIP file.");
   }
 
+  if (res.headers.get("X-EPUB-Extract-Metadata") === "zip-v1") {
+    return parseExtractManifest(unzippedFiles, title, zipFilename);
+  }
+
   const images: ExtractedImage[] = [];
   for (const [path, content] of Object.entries(unzippedFiles)) {
     const mimeType = getExtractedImageMimeType(path, extractedImageMimeTypes);
@@ -531,4 +575,60 @@ export const extractMutationFn = async (
     zipBlob,
     zipFilename,
   };
+};
+
+const parseExtractManifest = (
+  files: Record<string, Uint8Array>,
+  fallbackTitle: string,
+  zipFilename: string
+): ExtractResult => {
+  const images: ExtractedImage[] = [];
+  try {
+    const entry = files[extractManifestPath];
+    if (!entry || entry.byteLength > 16 * 1024 * 1024) {
+      throw new ApiError("unzip_failed", "");
+    }
+    const manifest = extractManifestSchema.parse(
+      JSON.parse(new TextDecoder().decode(entry))
+    );
+    for (const [
+      index,
+      { path, mimeType, ...page },
+    ] of manifest.images.entries()) {
+      const content = files[`images/${index}`];
+      if (!content) {
+        throw new ApiError("unzip_failed", "");
+      }
+      const blob = new File(
+        [new Uint8Array(content)],
+        path.split("/").pop() || path,
+        {
+          type: mimeType,
+        }
+      );
+      images.push({
+        blob,
+        mimeType,
+        name: blob.name,
+        page,
+        url: URL.createObjectURL(blob),
+      });
+    }
+    if (images.length === 0) {
+      throw new ApiError("no_images_found", "");
+    }
+    return {
+      images,
+      metadata: manifest.metadata,
+      readingDirection: manifest.readingDirection,
+      spreadStartIndex: Math.min(manifest.spreadStartIndex, images.length),
+      title: manifest.metadata.title ?? fallbackTitle,
+      zipFilename,
+    };
+  } catch (error) {
+    for (const image of images) {
+      URL.revokeObjectURL(image.url);
+    }
+    throw error instanceof ApiError ? error : new ApiError("unzip_failed", "");
+  }
 };

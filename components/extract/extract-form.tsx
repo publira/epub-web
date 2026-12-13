@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
 import { useEffect, useEffectEvent, useId, useRef } from "react";
 
+import type { BuildImport } from "#components/build/build-draft";
 import { getEmptyBuildValues } from "#components/build/build-draft";
 import { UploadPicker } from "#components/editor/upload-picker";
 import { DiscardUploads, UploadStatus } from "#components/editor/upload-status";
@@ -13,7 +14,7 @@ import { formatSizeLabel } from "#lib/format";
 import { useAppConfigPromise, useAppIntl, useDrop } from "#lib/hooks";
 import { localized } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
-import type { ExtractResult } from "#lib/mutations";
+import type { ExtractedImage, ExtractResult } from "#lib/mutations";
 import {
   ApiError,
   downloadExtractedSelection,
@@ -38,6 +39,34 @@ import { DropOverlay } from "../ui/drop-overlay";
 import { ExtractedImagesGallery } from "./extracted-images-gallery";
 
 const uploadFile = (file: File) => Promise.resolve(file);
+
+const downloadLocalImages = async (
+  images: ExtractedImage[],
+  filename: string
+) => {
+  const entries = await Promise.all(
+    images.flatMap((image, index) =>
+      "blob" in image
+        ? [
+            image.blob
+              .bytes()
+              .then(
+                (bytes) =>
+                  [
+                    `${String(index + 1).padStart(3, "0")}-${image.name}`,
+                    bytes,
+                  ] as const
+              ),
+          ]
+        : []
+    )
+  );
+  const archive = await zipAsync(Object.fromEntries(entries));
+  triggerDownload(
+    new Blob([new Uint8Array(archive)], { type: "application/zip" }),
+    filename
+  );
+};
 
 export const ExtractForm = () => {
   const fieldId = useId();
@@ -80,9 +109,13 @@ export const ExtractForm = () => {
     "extract.downloading",
     false
   );
-  const [, setBuildValues] = useDraftState(
+  const [buildValues, setBuildValues] = useDraftState(
     "build.values",
     getEmptyBuildValues()
+  );
+  const [, setBuildImport] = useDraftState<BuildImport | null>(
+    "build.import",
+    null
   );
   const [building] = useDraftState("build.isSending", false);
 
@@ -307,15 +340,26 @@ export const ExtractForm = () => {
     }
   };
 
-  const handleDownloadAllImages = () => {
-    if (extractResult) {
-      if ("zipBlob" in extractResult) {
-        triggerDownload(extractResult.zipBlob, extractResult.zipFilename);
-      } else {
+  const handleDownloadAllImages = async () => {
+    if (extractResult && !downloading) {
+      if ("project" in extractResult) {
         triggerURLDownload(
           extractedAssetURL(extractResult.project, extractResult.archive),
           extractResult.zipFilename
         );
+      } else if (extractResult.zipBlob) {
+        triggerDownload(extractResult.zipBlob, extractResult.zipFilename);
+      } else {
+        await whileRunning(setDownloading, async () => {
+          try {
+            await downloadLocalImages(
+              extractResult.images,
+              extractResult.zipFilename
+            );
+          } catch (caughtError) {
+            await reportError(caughtError);
+          }
+        });
       }
     }
   };
@@ -334,28 +378,7 @@ export const ExtractForm = () => {
           });
           triggerURLDownload(url, filename);
         } else {
-          const entries = await Promise.all(
-            selectedImages.flatMap((image, index) =>
-              "blob" in image
-                ? [
-                    image.blob
-                      .bytes()
-                      .then(
-                        (bytes) =>
-                          [
-                            `${String(index + 1).padStart(3, "0")}-${image.name}`,
-                            bytes,
-                          ] as const
-                      ),
-                  ]
-                : []
-            )
-          );
-          const archive = await zipAsync(Object.fromEntries(entries));
-          triggerDownload(
-            new Blob([new Uint8Array(archive)], { type: "application/zip" }),
-            "selected-images.zip"
-          );
+          await downloadLocalImages(selectedImages, "selected-images.zip");
         }
       } catch (caughtError) {
         await reportError(caughtError);
@@ -364,23 +387,62 @@ export const ExtractForm = () => {
   };
 
   const handleTransfer = () => {
-    const files = selectedImages.map((image) =>
-      "source" in image
-        ? image.source
-        : new File([image.blob], image.name, { type: image.mimeType })
-    );
+    if (!extractResult || selectedImages.length === 0) {
+      return;
+    }
+    const imported = selectedImages.map((image) => {
+      const existing = buildValues.buildAssets.find(
+        ({ importKey, file }) =>
+          importKey === image.key ||
+          ("source" in image && file === image.source)
+      );
+      if (existing) {
+        return existing;
+      }
+      const file =
+        "source" in image
+          ? image.source
+          : new File([image.blob], image.name, { type: image.mimeType });
+      const asset = createBuildAsset(file);
+      return {
+        ...asset,
+        importKey: image.key,
+        options: image.page
+          ? { placement: image.page.placement, split: "keep" as const }
+          : asset.options,
+      };
+    });
     setBuildValues((previous) => ({
       ...previous,
       buildAssets: [
         ...previous.buildAssets,
-        ...files
-          .filter(
-            (file) => !previous.buildAssets.some((asset) => asset.file === file)
-          )
-          .map(createBuildAsset),
+        ...imported.filter((asset) => !previous.buildAssets.includes(asset)),
       ],
     }));
-    setTransferred(files.length);
+    if (extractResult.metadata) {
+      const coverIndex = selectedImages.findIndex(({ page }) => page?.cover);
+      const firstViewport = selectedImages[0]?.page?.viewport;
+      const uniform =
+        firstViewport &&
+        selectedImages.every(
+          ({ page }) =>
+            page?.viewport?.width === firstViewport.width &&
+            page.viewport.height === firstViewport.height
+        );
+      setBuildImport({
+        coverAssetId: imported[coverIndex]?.id,
+        direction: extractResult.readingDirection,
+        metadata: extractResult.metadata,
+        project: "project" in extractResult ? extractResult.project : undefined,
+        viewport: {
+          height: uniform ? String(firstViewport.height) : "",
+          mode: uniform ? "manual" : "original",
+          normalizeRaster: false,
+          width: uniform ? String(firstViewport.width) : "",
+        },
+      });
+    }
+    setTransferred(imported.length);
   };
 
   return (
@@ -452,6 +514,7 @@ export const ExtractForm = () => {
                 ({ file }) => !("project" in file)
               ),
             }));
+            setBuildImport((previous) => (previous?.project ? null : previous));
           }}
         />
         <Button
@@ -484,6 +547,7 @@ export const ExtractForm = () => {
           onDownloadSelected={handleDownloadSelected}
           onTransfer={handleTransfer}
           downloading={downloading}
+          hasMetadata={!!extractResult.metadata}
           transferDisabled={building || transferred > 0}
           transferred={transferred}
         />

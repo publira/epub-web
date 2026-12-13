@@ -3,6 +3,8 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { ExtractMetadata } from "#lib/publication";
+
 import { png, readJSONError, sameOrigin } from "./fixtures";
 import { startServer } from "./server";
 import type { RunningServer } from "./server";
@@ -58,6 +60,7 @@ interface Extraction {
   archive: string;
   filename: string;
   images: { id: string; name: string; mimeType: string; size: number }[];
+  metadata: ExtractMetadata;
   project: string;
   readingDirection: "ltr" | "rtl";
   spreadStartIndex: number;
@@ -263,6 +266,12 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       const built = await requireSuccess(
         post("/build", {
           ...refs,
+          metadata: {
+            creators: [{ name: "著者", fileAs: "ちょしゃ" }, { name: "Renée" }],
+            descriptions: ["紹介\n二行目"],
+            identifier: "urn:isbn:9781234567890",
+            publishers: ["Éditions"],
+          },
           title: "直接アップロード",
           viewport: "manual",
           viewport_width: "123",
@@ -298,6 +307,12 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         extracted: {
           filename: "本.zip",
           title: "直接アップロード",
+          metadata: {
+            creators: [{ name: "著者", fileAs: "ちょしゃ" }, { name: "Renée" }],
+            descriptions: ["紹介\n二行目"],
+            identifier: "urn:isbn:9781234567890",
+            publishers: ["Éditions"],
+          },
           spreadStartIndex: 1,
           images: [{ mimeType: "image/png", size: image.length }],
         },
@@ -322,8 +337,19 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         redirect: 307,
       });
 
+      const {
+        title,
+        language,
+        layout,
+        omitted: _omitted,
+        ...metadata
+      } = extracted.metadata;
       const reuse = {
         assets: [pageImage.id],
+        language,
+        layout,
+        metadata,
+        title,
         project: randomUUID(),
         sources: { [pageImage.id]: extracted.project },
       };
@@ -343,9 +369,11 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       expect({
         access,
         digest: digest(rebuiltFiles["item/image/p-001.png"]),
+        opf: text(rebuiltFiles["item/standard.opf"]),
       }).toStrictEqual({
         access: [307, 404, 401, 404],
         digest: digest(image),
+        opf: expect.stringContaining("urn:isbn:9781234567890"),
       });
 
       await requireSuccess(

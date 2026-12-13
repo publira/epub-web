@@ -161,7 +161,7 @@ export const SortableImagePreviewList = ({
   if (viewport?.mode === "manual") {
     uniform = viewport.dimensions;
   } else if (viewport?.mode === "auto" && allPlanned) {
-    uniform = getAutomaticViewport(pages, settings.cover);
+    uniform = getAutomaticViewport(pages, settings.cover, settings.coverIndex);
     if (uniform) {
       status = t("build.viewport.dimensions", {
         width: uniform.width,
@@ -248,7 +248,10 @@ export const SortableImagePreviewList = ({
                   preview={preview}
                   layout={layouts[preview.index]}
                   disabled={isSubmitting}
-                  isCover={settings.cover && preview.index === 0}
+                  isCover={
+                    settings.cover &&
+                    preview.index === (settings.coverIndex ?? 0)
+                  }
                   canSplit={images[preview.index]?.original.width !== 1}
                   onRemove={onRemoveImage}
                   onReplace={onReplaceImage}
