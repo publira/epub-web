@@ -38,7 +38,9 @@ const Editor = () => {
     <>
       <span>{values.title || "Empty title"}</span>
       <button
-        onClick={() => setValues({ ...values, title: "Changed" })}
+        onClick={() =>
+          setValues({ ...values, title: values.title ? "Latest" : "Changed" })
+        }
         type="button"
       >
         Edit title
@@ -164,6 +166,57 @@ describe(DraftRecovery, () => {
     expect(screen.getByText("Changed")).toBeTruthy();
     window.dispatchEvent(new Event("pagehide"));
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("hands off the latest changes on page hide while autosave is still pending", async () => {
+    const saving = Promise.withResolvers<Response>();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ ...savedStatus(), saved: false }))
+      .mockReturnValueOnce(saving.promise)
+      .mockResolvedValueOnce(Response.json(savedStatus()));
+    vi.stubGlobal("fetch", fetcher);
+    showEditor();
+    const edit = screen.getByRole("button", { name: "Edit title" });
+    await vi.waitFor(() => {
+      expect(edit.closest("[inert]")).toBeNull();
+    });
+
+    fireEvent.click(edit);
+    await vi.waitFor(() => {
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+    fireEvent.click(edit);
+    window.dispatchEvent(new Event("pagehide"));
+
+    const [, [, initial], [, final]] = fetcher.mock.calls;
+    interface WireBody {
+      writeId: string;
+      document: { editor: { build: { title: string } } };
+    }
+    const initialBody = JSON.parse(String(initial?.body)) as WireBody;
+    const finalBody: unknown = JSON.parse(String(final?.body));
+    expect({
+      first: initial?.keepalive,
+      last: final?.keepalive,
+      latest: finalBody,
+    }).toMatchObject({
+      first: false,
+      last: true,
+      latest: {
+        document: { editor: { build: { title: "Latest" } } },
+        supersedes: initialBody.writeId,
+      },
+    });
+
+    saving.resolve(
+      Response.json(
+        { code: "draft_conflict", message: "Earlier save arrived late" },
+        { status: 409 }
+      )
+    );
+    await screen.findByText(/Draft saved until/u);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows an expired session instead of reopening a draft", async () => {

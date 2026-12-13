@@ -57,7 +57,7 @@ export class EditorDraftRecovery {
   private readonly queues = new Map<UploadQueue, () => void>();
   private view = initialRecovery;
   private started = false;
-  private writing = false;
+  private inFlight?: { id: string; keepalive: boolean };
   private timer?: ReturnType<typeof setTimeout>;
   private expiry?: ReturnType<typeof setTimeout>;
   private attempted = "";
@@ -157,7 +157,7 @@ export class EditorDraftRecovery {
   }
 
   private scheduleSave = () => {
-    if (!this.writing && this.view.phase === "active") {
+    if (!this.inFlight && this.view.phase === "active") {
       this.timer ??= setTimeout(() => {
         this.timer = undefined;
         void this.flush(false);
@@ -167,35 +167,40 @@ export class EditorDraftRecovery {
 
   private async flush(leaving: boolean, retry = false) {
     const { status, phase } = this.view;
-    if (!status || phase !== "active" || this.writing) {
+    const previous = this.inFlight;
+    if (
+      !status ||
+      phase !== "active" ||
+      (previous && (!leaving || previous.keepalive))
+    ) {
       return;
     }
     clearTimeout(this.timer);
     this.timer = undefined;
     const document = captureDraft(this.drafts);
     const snapshot = JSON.stringify(document);
-    if (snapshot === this.attempted && !retry) {
-      return;
-    }
-    const body = encodeEditorDraft(status, document);
-    const bytes = new TextEncoder().encode(body).byteLength;
-    if (leaving && bytes > 60 * 1024) {
+    if (snapshot === this.attempted && !retry && !previous) {
       return;
     }
     this.attempted = snapshot;
-    if (bytes > 192 * 1024) {
+    const current = { id: crypto.randomUUID(), keepalive: leaving };
+    const body = encodeEditorDraft(status, document, current.id, previous?.id);
+    if (!body) {
       this.publish({ ...this.view, error: "quota" });
       return;
     }
-    this.writing = true;
+
+    // A normal request may be canceled when the page navigates away. Hand
+    // off the newest snapshot even while that earlier request is pending.
+    this.inFlight = current;
     try {
       const saved = await saveEditorDraft(body, leaving);
-      if (this.view.phase === "active") {
+      if (this.inFlight === current && this.view.phase === "active") {
         this.publish({ ...this.view, error: undefined, status: saved });
       }
     } catch (error) {
       const next = failurePhase(error);
-      if (this.view.phase === "active") {
+      if (this.inFlight === current && this.view.phase === "active") {
         this.publish({
           ...this.view,
           error:
@@ -206,15 +211,15 @@ export class EditorDraftRecovery {
         });
       }
     } finally {
-      this.writing = false;
-      if (!leaving) {
+      if (this.inFlight === current) {
+        this.inFlight = undefined;
         this.scheduleSave();
       }
     }
   }
 
   onPageHide = () => {
-    void this.flush(true);
+    void this.flush(true, this.view.error === "saveError");
   };
 
   retrySave = () => {

@@ -50,7 +50,7 @@ func TestDraftRestoresCompletedPUTAndChecksObjectPresence(t *testing.T) {
 			{Project: projectID, Asset: expired, Kind: "input"},
 		},
 	}
-	saved, err := service.SaveDraft(ctx, initial.DraftVersion, document)
+	saved, err := service.SaveDraft(ctx, DraftSave{DraftVersion: initial.DraftVersion, Document: document})
 	if err != nil || !saved.Saved {
 		t.Fatalf("save: %+v, %v", saved, err)
 	}
@@ -95,7 +95,7 @@ func TestDraftConcurrentSavesAndDiscardDoNotReviveStaleVersions(t *testing.T) {
 	results := make(chan result, 2)
 	for range 2 {
 		go func() {
-			status, err := service.SaveDraft(ctx, initial.DraftVersion, document)
+			status, err := service.SaveDraft(ctx, DraftSave{DraftVersion: initial.DraftVersion, Document: document})
 			results <- result{status: status, err: err}
 		}()
 	}
@@ -121,7 +121,7 @@ func TestDraftConcurrentSavesAndDiscardDoNotReviveStaleVersions(t *testing.T) {
 	if _, err := service.Renew(ctx, projectID, []uuid.UUID{assetID}); !errors.Is(err, ErrMissing) {
 		t.Fatalf("discard should revoke access before cleanup: %v", err)
 	}
-	if _, err := service.SaveDraft(ctx, first.status.DraftVersion, document); !errors.Is(err, ErrDraftConflict) {
+	if _, err := service.SaveDraft(ctx, DraftSave{DraftVersion: first.status.DraftVersion, Document: document}); !errors.Is(err, ErrDraftConflict) {
 		t.Fatalf("stale save resurrected a discarded draft: %v", err)
 	}
 	store.sealError = nil
@@ -138,18 +138,61 @@ func TestDraftInvalidOrOversizedSaveKeepsLastRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved, err := service.SaveDraft(ctx, initial.DraftVersion, &DraftDocument{Version: 1, Editor: []byte(`{}`)})
+	saved, err := service.SaveDraft(ctx, DraftSave{DraftVersion: initial.DraftVersion, Document: &DraftDocument{Version: 1, Editor: []byte(`{}`)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.SaveDraft(ctx, saved.DraftVersion, &DraftDocument{Version: 2, Editor: []byte(`{}`)}); !errors.Is(err, ErrInvalid) {
+	if _, err := service.SaveDraft(ctx, DraftSave{DraftVersion: saved.DraftVersion, Document: &DraftDocument{Version: 2, Editor: []byte(`{}`)}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unsupported version should fail: %v", err)
 	}
 	oversized := &DraftDocument{Version: 1, Editor: []byte(`{"title":"` + strings.Repeat("a", MaxDraftBytes) + `"}`)}
-	if _, err := service.SaveDraft(ctx, saved.DraftVersion, oversized); !errors.Is(err, ErrQuota) {
+	if _, err := service.SaveDraft(ctx, DraftSave{DraftVersion: saved.DraftVersion, Document: oversized}); !errors.Is(err, ErrQuota) {
 		t.Fatalf("oversized document should fail: %v", err)
 	}
 	if _, err := service.RestoreDraft(ctx, saved.DraftVersion); err != nil {
 		t.Fatalf("failed saves affected last good draft: %v", err)
+	}
+}
+
+func TestClosingDraftSaveSupersedesOnlyItsOwnEarlierWrite(t *testing.T) {
+	for _, finalFirst := range []bool{true, false} {
+		service := testSession(newTestStore(t))
+		ctx := t.Context()
+		initial, err := service.ReadDraft(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		earlier := DraftSave{
+			DraftVersion: initial.DraftVersion, WriteID: uuid.New(),
+			Document: &DraftDocument{Version: 1, Editor: []byte(`{"title":"Earlier"}`)},
+		}
+		final := DraftSave{
+			DraftVersion: initial.DraftVersion, WriteID: uuid.New(), Supersedes: earlier.WriteID,
+			Document: &DraftDocument{Version: 1, Editor: []byte(`{"title":"Latest"}`)},
+		}
+		if !finalFirst {
+			if _, err := service.SaveDraft(ctx, earlier); err != nil {
+				t.Fatal(err)
+			}
+		}
+		saved, err := service.SaveDraft(ctx, final)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if finalFirst {
+			if _, err := service.SaveDraft(ctx, earlier); !errors.Is(err, ErrDraftConflict) {
+				t.Fatalf("late save should conflict: %v", err)
+			}
+		}
+		restored, err := service.RestoreDraft(ctx, saved.DraftVersion)
+		if err != nil || string(restored.Document.Editor) != string(final.Document.Editor) {
+			t.Fatalf("latest values were not restored: %+v, %v", restored, err)
+		}
+		if _, err := service.DiscardDraft(ctx, saved.DraftVersion); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.SaveDraft(ctx, final); !errors.Is(err, ErrDraftConflict) {
+			t.Fatalf("closing a stale tab revived a discarded draft: %v", err)
+		}
 	}
 }

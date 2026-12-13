@@ -1,6 +1,7 @@
 package api
 
 import (
+	"compress/gzip"
 	"net/http"
 
 	"github.com/publira/epub-web/internal/upload"
@@ -34,14 +35,21 @@ func readDraft(w http.ResponseWriter, r *http.Request, service upload.Service) e
 }
 
 func saveDraft(w http.ResponseWriter, r *http.Request, service upload.Service) error {
-	var request struct {
-		upload.DraftVersion
-		Document *upload.DraftDocument `json:"document"`
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		compressed := http.MaxBytesReader(w, r.Body, upload.MaxDraftBytes)
+		defer func() { _ = compressed.Close() }()
+		reader, err := gzip.NewReader(compressed)
+		if err != nil {
+			return upload.ErrInvalid
+		}
+		defer func() { _ = reader.Close() }()
+		r.Body = reader
 	}
+	var request upload.DraftSave
 	if err := readLimitedUploadJSON(w, r, &request, upload.MaxDraftBytes); err != nil {
 		return err
 	}
-	result, err := service.SaveDraft(r.Context(), request.DraftVersion, request.Document)
+	result, err := service.SaveDraft(r.Context(), request)
 	if err != nil {
 		return err
 	}

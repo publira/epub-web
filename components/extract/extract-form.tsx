@@ -44,6 +44,9 @@ import { InspectionReport } from "./inspection-report";
 
 const uploadFile = (file: File) => Promise.resolve(file);
 
+const downloadAllHandler = (result: ExtractResult, download: () => void) =>
+  "project" in result && !result.archive ? undefined : download;
+
 const downloadLocalImages = async (
   images: ExtractedImage[],
   filename: string
@@ -603,11 +606,10 @@ export const ExtractForm = () => {
       {extractResult && (
         <ExtractedImagesGallery
           items={extractedPreviewItems}
-          onDownloadAllImages={
-            "project" in extractResult && !extractResult.archive
-              ? undefined
-              : handleDownloadAllImages
-          }
+          onDownloadAllImages={downloadAllHandler(
+            extractResult,
+            handleDownloadAllImages
+          )}
           onDownloadImage={handleDownloadImage}
           readingDirection={extractResult.readingDirection}
           spreadStartIndex={extractResult.spreadStartIndex}

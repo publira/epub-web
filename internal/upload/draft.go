@@ -32,14 +32,23 @@ type DraftDocument struct {
 }
 
 type draftRecord struct {
-	Revision uuid.UUID
-	Document *DraftDocument
-	Cleanup  []uuid.UUID
+	Revision     uuid.UUID
+	Document     *DraftDocument
+	Cleanup      []uuid.UUID
+	WriteID      uuid.UUID `json:",omitzero"`
+	BaseRevision uuid.UUID `json:",omitzero"`
 }
 
 type DraftVersion struct {
 	Scope    uuid.UUID `json:"scope"`
 	Revision uuid.UUID `json:"revision"`
+}
+
+type DraftSave struct {
+	DraftVersion
+	Document   *DraftDocument `json:"document"`
+	WriteID    uuid.UUID      `json:"writeId"`
+	Supersedes uuid.UUID      `json:"supersedes"`
 }
 
 type DraftStatus struct {
@@ -88,12 +97,12 @@ func (s Service) checkDraftVersion(state *ledger, version DraftVersion) error {
 	return nil
 }
 
-func (s Service) SaveDraft(ctx context.Context, version DraftVersion, document *DraftDocument) (DraftStatus, error) {
-	if version.Scope != s.draftScope() {
+func (s Service) SaveDraft(ctx context.Context, save DraftSave) (DraftStatus, error) {
+	if save.Scope != s.draftScope() {
 		return DraftStatus{}, ErrSession
 	}
-	if document != nil {
-		if err := document.validate(); err != nil {
+	if save.Document != nil {
+		if err := save.Document.validate(); err != nil {
 			return DraftStatus{}, err
 		}
 	}
@@ -104,18 +113,27 @@ func (s Service) SaveDraft(ctx context.Context, version DraftVersion, document *
 	if err != nil {
 		return DraftStatus{}, err
 	}
-	record := draftRecord{Revision: revision, Document: document}
+	record := draftRecord{
+		Revision: revision, Document: save.Document, WriteID: save.WriteID, BaseRevision: save.Revision,
+	}
 	err = s.edit(ctx, func(state *ledger, _ bool) error {
-		if err := s.checkDraftVersion(state, version); err != nil {
-			return err
-		}
-		if len(state.Draft.Cleanup) != 0 {
+		current := state.Draft
+		if len(current.Cleanup) != 0 || !save.canWrite(current) {
 			return ErrDraftConflict
 		}
 		state.Draft = record
 		return nil
 	})
 	return s.draftStatus(record), err
+}
+
+func (save DraftSave) canWrite(current draftRecord) bool {
+	// A closing page may send its latest snapshot before the earlier save
+	// responds. Both use the same base, and only that earlier write may be
+	// superseded. A different update or discard remains a conflict.
+	return current.Revision == save.Revision ||
+		(save.Supersedes != uuid.Nil && save.Supersedes == current.WriteID &&
+			current.BaseRevision == save.Revision)
 }
 
 func (d DraftDocument) validate() error {

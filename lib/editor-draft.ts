@@ -1,8 +1,17 @@
+import { gzipSync } from "fflate";
 import * as z from "zod";
 
 import { ApiError, toApiError } from "./mutations";
 
 const path = "/api/v1/uploads/draft";
+const maxDocumentBytes = 192 * 1024;
+// Leave headroom under Fetch's 64 KiB limit on outstanding keepalive bodies.
+const maxKeepaliveBytes = 60 * 1024;
+
+interface DraftRequestBody {
+  body: BodyInit;
+  compressed?: boolean;
+}
 
 export const draftRefSchema = z.object({
   asset: z.uuid(),
@@ -39,12 +48,19 @@ const restoredDraftSchema = z.object({
   document: z.object({ editor: z.unknown(), version: z.literal(1) }),
 });
 
-const request = async (method: string, body: string, keepalive = false) => {
+const request = async (
+  method: string,
+  { body, compressed }: DraftRequestBody,
+  keepalive = false
+) => {
   let response: Response;
   try {
     response = await fetch(path, {
       body,
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(compressed && { "Content-Encoding": "gzip" }),
+      },
       keepalive,
       method,
     });
@@ -60,22 +76,44 @@ const request = async (method: string, body: string, keepalive = false) => {
 const version = ({ revision, scope }: DraftVersion) => ({ revision, scope });
 
 export const readEditorDraft = async () =>
-  draftStatusSchema.parse(await request("POST", "{}"));
+  draftStatusSchema.parse(await request("POST", { body: "{}" }));
 
 export const resumeEditorDraft = async (status: DraftVersion) =>
   restoredDraftSchema.parse(
-    await request("POST", JSON.stringify({ resume: version(status) }))
+    await request("POST", { body: JSON.stringify({ resume: version(status) }) })
   );
 
 export const encodeEditorDraft = (
   status: DraftVersion,
-  document: DraftDocument | null
-) => JSON.stringify({ ...version(status), document });
+  document: DraftDocument | null,
+  writeId: string,
+  supersedes?: string
+): DraftRequestBody | null => {
+  const body = JSON.stringify({
+    ...version(status),
+    document,
+    writeId,
+    supersedes,
+  });
+  const bytes = new TextEncoder().encode(body);
+  if (bytes.byteLength > maxDocumentBytes) {
+    return null;
+  }
+  if (bytes.byteLength <= maxKeepaliveBytes) {
+    return { body };
+  }
+  const compressed = gzipSync(bytes);
+  return compressed.byteLength <= maxKeepaliveBytes
+    ? { body: compressed, compressed: true }
+    : null;
+};
 
-export const saveEditorDraft = async (body: string, keepalive: boolean) =>
-  draftStatusSchema.parse(await request("PUT", body, keepalive));
+export const saveEditorDraft = async (
+  body: DraftRequestBody,
+  keepalive: boolean
+) => draftStatusSchema.parse(await request("PUT", body, keepalive));
 
 export const discardEditorDraft = async (status: DraftVersion) =>
   draftStatusSchema.parse(
-    await request("DELETE", JSON.stringify(version(status)))
+    await request("DELETE", { body: JSON.stringify(version(status)) })
   );

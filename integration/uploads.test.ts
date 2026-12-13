@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 
 import { unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -262,9 +263,30 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       );
       const output = { asset: built.asset, kind: "output", project };
       const updated = await requireSuccess(
-        request("PUT", {
-          ...savedVersion,
-          document: { ...document, refs: [input, output] },
+        fetch(`${server.url}/api${path}`, {
+          body: new Uint8Array(
+            gzipSync(
+              JSON.stringify({
+                ...savedVersion,
+                document: {
+                  ...document,
+                  editor: {
+                    ...document.editor,
+                    description: "draft ".repeat(12_000),
+                  },
+                  refs: [input, output],
+                },
+              })
+            )
+          ),
+          headers: {
+            ...sameOrigin,
+            "Content-Encoding": "gzip",
+            "Content-Type": "application/json",
+            Cookie: session,
+            Origin: server.url,
+          },
+          method: "PUT",
         })
       );
       const current = version((await updated.json()) as typeof scope);
