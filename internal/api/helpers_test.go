@@ -255,11 +255,11 @@ func TestBuildDocument_NormalizesSpreadAndAssignsPages(t *testing.T) {
 	assertPageSpreads(t, doc, []string{"center", "left", "right"})
 }
 
-func TestValidateBuildImages_RejectsAssetSizeLimit(t *testing.T) {
+func TestBuildDocument_RejectsAssetSizeLimit(t *testing.T) {
 	t.Setenv("EPUB_WEB_MAX_ASSET_BYTES", "10")
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNG(t)})
 
-	_, err := validateBuildImages(context.Background(), openTestBuildImages(t, fileHeaders))
+	_, err := buildTestDocument(t, BuildRequest{}, openTestBuildImages(t, fileHeaders))
 	if err == nil {
 		t.Fatal("expected error for asset size limit")
 	}
@@ -489,12 +489,12 @@ func TestValidateExtractRefs_RejectsImagePixelsLimit(t *testing.T) {
 	}
 }
 
-func TestValidateBuildImages_RejectsImageLongEdgeLimit(t *testing.T) {
+func TestBuildDocument_RejectsImageLongEdgeLimit(t *testing.T) {
 	t.Setenv("EPUB_WEB_MAX_IMAGE_LONG_EDGE", "100")
 
 	fileHeaders := createImageFileHeaders(t, [][]byte{testPNGWithSize(t, 101, 10)})
 
-	_, err := validateBuildImages(context.Background(), openTestBuildImages(t, fileHeaders))
+	_, err := buildTestDocument(t, BuildRequest{}, openTestBuildImages(t, fileHeaders))
 	if err == nil {
 		t.Fatal("expected error for image long edge limit")
 	}

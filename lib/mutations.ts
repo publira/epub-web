@@ -139,6 +139,7 @@ const apiErrorMessageResolvers: Record<
   invalid_epub: (intl) => intl.t("error.invalidEpub"),
   invalid_image: (intl) => intl.t("error.invalidImage"),
   invalid_layout: (intl) => intl.t("error.invalidLayout"),
+  invalid_raster_mode: (intl) => intl.t("build.viewport.invalidRasterMode"),
   invalid_spread: (intl) => intl.t("error.invalidSpread"),
   invalid_viewport_dimensions: (intl) =>
     intl.t("build.viewport.invalidDimensions"),
@@ -231,19 +232,18 @@ const sendConversion = async (path: string, body: FormData | object) => {
   }
 };
 
-const buildViewportFields = (
-  viewport: BuildViewport | undefined
-): Record<string, string> => {
+const buildViewportFields = (viewport: BuildViewport | undefined) => {
   if (!viewport) {
     return {};
   }
-  return viewport.mode === "manual"
-    ? {
-        viewport: viewport.mode,
-        viewport_width: String(viewport.dimensions.width),
-        viewport_height: String(viewport.dimensions.height),
-      }
-    : { viewport: viewport.mode };
+  return {
+    ...(viewport.normalizeRaster && { normalize_raster: true }),
+    viewport: viewport.mode,
+    ...(viewport.mode === "manual" && {
+      viewport_width: String(viewport.dimensions.width),
+      viewport_height: String(viewport.dimensions.height),
+    }),
+  };
 };
 
 const buildFormData = (params: BuildMutationParams) => {
@@ -261,7 +261,7 @@ const buildFormData = (params: BuildMutationParams) => {
   for (const [name, value] of Object.entries(
     buildViewportFields(params.viewport)
   )) {
-    data.set(name, value);
+    data.set(name, String(value));
   }
   for (const author of params.authors) {
     data.append("authors", author);

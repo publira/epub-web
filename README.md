@@ -139,14 +139,23 @@ These endpoints accept multipart uploads or JSON references to confirmed tempora
 - `cover`: `true` makes the first image the cover
 - `viewport`: `auto` (default), `manual`, or `original` for fixed-layout output
 - `viewport_width` and `viewport_height`: Both required for `manual`. Each is a decimal integer from 1 to 2,147,483,647 pixels.
+- `normalize_raster`: Set to `true` to resize the page images themselves. Requires fixed layout with `auto` or `manual` sizing. Defaults to `false`. For direct uploads, send a JSON boolean.
 
 Automatic sizing uses the most frequent exact width and height among body pages after landscape spreads are split. Ties go to the first page of the tied size in reading order. An explicitly designated cover stays whole and supplies the dimensions when it is the only page. Automatic and manual sizing center each image in the common viewport and preserve its aspect ratio and uploaded bytes. Landscape splitting still encodes the two halves, and the browser's existing resizing for the configured image limit happens before upload. The page limit counts the cover and both halves of every split spread.
 
-Clients that rely on the former per-page sizing can send `viewport=original`. For reflowable output, the API ignores all three viewport fields and retains the existing image layout.
+The optional **Resize page images for reader compatibility** control uses the same canvas as the viewport. It splits landscape spreads first, fits each page's raster inside the canvas with bilinear interpolation, and centers it. Padding and transparent pixels blend onto opaque white. A rewritten image is encoded as lossless PNG. If the source already matches the canvas, an unsplit image is copied byte for byte and a split half is encoded without resampling or flattening its transparency. A rewritten GIF uses its first frame on the GIF logical screen. Rewriting operates on the encoded raster and drops orientation metadata.
+
+The cover stays whole. Its spine page uses the same canvas as the body, and the original cover image is retained for thumbnails. Both upload transports leave the source images intact. Extract returns the spine images as displayed and cannot recover the pixels discarded by resizing. Raster normalization can change image quality and increase the file size.
+
+The configured image pixel, long edge, asset byte, and page limits also apply to the raster output. Raster processing caps sources and canvases at 16,777,216 pixels, caps temporary encoded images at 512 MiB per build, and shares four conversion slots with storage-backed conversions. Each build transforms one input at a time.
+
+Clients can send `viewport=original` to keep per-page sizing. For reflowable output, the API ignores the three viewport fields. Requesting raster normalization with original sizing or reflowable output returns `invalid_raster_mode`.
 
 ##### Fixed-layout verification
 
-EPUBCheck 5.4.0 passed with zero errors or warnings for automatic RTL and LTR books with a differently sized cover, body pages of mixed sizes, and an odd-width spread. Manual sizing, original sizing, and a cover-only book also passed. Thorium Reader 3.5.1 on Linux displayed the automatic RTL book with centered padding on the landscape cover and a square outlier and full-page rendering for the matching portrait body. Apple Books and Kobo were unavailable for testing.
+EPUBCheck 5.4.0 passed with zero errors or warnings for automatic RTL and LTR books with a differently sized cover, body pages of mixed sizes, and an odd-width spread. Manual sizing, original sizing, and a cover-only book also passed.
+
+EPUBCheck 5.4.0 also passed with zero errors or warnings for raster normalization with automatic RTL and LTR sizing, manual sizing, and a cover-only book. In Thorium Reader 3.5.1 on Linux, the viewport-only and raster-normalized RTL editions displayed the landscape cover and translucent square centered, the matching portrait filling its page, and the split spread in the same reading order. The raster edition embedded opaque white padding. Apple Books, Kobo, and readers that derive layout from embedded raster sizes were not tested.
 
 #### `POST /api/extract` (extract images)
 
@@ -160,7 +169,7 @@ Upload management and conversion requests use same-origin JSON POSTs authenticat
 - `POST /api/v1/uploads/confirm` accepts `{project, assets: [id]}` and returns the subset verified in storage.
 - `POST /api/v1/uploads/renew` accepts the same references and returns a fresh grant for each pending file. A confirmed file's entry omits the URL.
 - `POST /api/v1/uploads/discard` revokes those references and attempts cleanup. An empty `assets` list discards the project and its outputs. A `204` confirms cleanup. On a temporary error, retry the same request.
-- Send `{project, assets: [id]}` to `/api/build` or `/api/extract` once the inputs are confirmed. For builds, list assets in page order and include EPUB metadata such as `title`, `authors`, `direction`, `layout`, `spread`, `language`, `cover`, and the viewport fields in the same JSON body. Supply manual viewport dimensions as decimal strings. Extraction takes exactly one asset.
+- Send `{project, assets: [id]}` to `/api/build` or `/api/extract` once the inputs are confirmed. For builds, list assets in page order and include EPUB metadata such as `title`, `authors`, `direction`, `layout`, `spread`, `language`, `cover`, the viewport fields, and `normalize_raster` in the same JSON body. Supply manual viewport dimensions as decimal strings. Extraction takes exactly one asset.
 - A JSON build request generates the EPUB synchronously and returns `{filename, url}` after the file has been saved in private storage. Navigate to the short-lived signed URL to download the EPUB with its filename and `application/epub+zip` content type. The URL grants access to anyone who has it until it expires or the file is discarded. A fresh build can reuse the same confirmed inputs while the project session is valid. Multipart builds return the EPUB in the response.
 
 - A JSON extraction returns `{project, archive, filename, url, title, readingDirection, spreadStartIndex, images: [{id, name, size, mimeType}]}` after the ZIP and images have been written to private storage. Images are listed in spine order. The signed `url` downloads the ZIP as `application/zip`. Multipart extraction still returns the ZIP and EPUB metadata headers.

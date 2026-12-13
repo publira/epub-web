@@ -4,8 +4,9 @@ export interface Dimensions {
 }
 
 export type BuildViewport =
-  | { mode: "auto" | "original" }
-  | { mode: "manual"; dimensions: Dimensions };
+  | { mode: "original"; normalizeRaster?: never }
+  | { mode: "auto"; normalizeRaster?: boolean }
+  | { mode: "manual"; dimensions: Dimensions; normalizeRaster?: boolean };
 
 export const maxViewportDimension = 2_147_483_647;
 

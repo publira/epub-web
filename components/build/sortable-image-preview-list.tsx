@@ -128,6 +128,7 @@ export const SortableImagePreviewList = ({
     return {
       cover: isCover,
       pages,
+      rasterSource: source,
       // The existing resize preserves the display orientation. An original
       // spread is split in raster order, before any EXIF rotation.
       oriented: compressed || pages.length === 1,
@@ -159,7 +160,13 @@ export const SortableImagePreviewList = ({
   }
 
   const layouts = images.map((image): BuildImagePreviewLayout | undefined =>
-    image ? { ...image, viewport: uniform } : undefined
+    image
+      ? {
+          ...image,
+          normalizeRaster: !!viewport?.normalizeRaster,
+          viewport: uniform,
+        }
+      : undefined
   );
 
   return (

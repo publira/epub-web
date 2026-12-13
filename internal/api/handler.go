@@ -26,16 +26,17 @@ type ErrorResponse struct {
 }
 
 type BuildRequest struct {
-	Title          string
-	Authors        []string
-	Direction      string
-	Layout         string
-	Spread         string
-	Language       string
-	Cover          bool
-	ViewportMode   string `json:"viewport"`
-	ViewportWidth  string `json:"viewport_width"`
-	ViewportHeight string `json:"viewport_height"`
+	Title           string
+	Authors         []string
+	Direction       string
+	Layout          string
+	Spread          string
+	Language        string
+	Cover           bool
+	ViewportMode    string `json:"viewport"`
+	ViewportWidth   string `json:"viewport_width"`
+	ViewportHeight  string `json:"viewport_height"`
+	NormalizeRaster bool   `json:"normalize_raster"`
 }
 
 func handleExtract(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +90,18 @@ func writeExtract(w http.ResponseWriter, r *http.Request, file epubInput, name s
 func handleBuild(w http.ResponseWriter, r *http.Request) {
 	req := parseBuildRequest(r)
 
+	var scratchLimit int64
+	if req.NormalizeRaster {
+		select {
+		case conversionSlots <- struct{}{}:
+			defer func() { <-conversionSlots }()
+		default:
+			writeUploadError(w, upload.ErrBusy)
+			return
+		}
+		scratchLimit = upload.MaxBuildOutputBytes
+	}
+
 	images, closeImages, err := openMultipartBuildImages(r.MultipartForm.File["images"])
 	if err != nil {
 		writeHandledRequestError(w, err)
@@ -96,7 +109,7 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closeImages()
 
-	writeBuild(w, r, req, images, 0, func(doc *epub.Document) error {
+	writeBuild(w, r, req, images, scratchLimit, func(doc *epub.Document) error {
 		w.Header().Set("Content-Type", "application/epub+zip")
 		w.Header().Set("Content-Disposition", formatContentDisposition(buildEPUBFilename(req.Title)))
 		return epub.Encode(w, doc)

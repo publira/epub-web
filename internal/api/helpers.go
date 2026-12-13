@@ -82,18 +82,20 @@ func parseBuildRequest(r *http.Request) BuildRequest {
 
 	language := strings.TrimSpace(r.FormValue("language"))
 	coverStr := strings.TrimSpace(r.FormValue("cover"))
+	normalizeRaster := strings.TrimSpace(r.FormValue("normalize_raster"))
 
 	return normalizeBuildRequest(BuildRequest{
-		Title:          title,
-		Authors:        authors,
-		Direction:      direction,
-		Layout:         layout,
-		Spread:         spread,
-		Language:       language,
-		Cover:          coverStr == "true" || coverStr == "1",
-		ViewportMode:   r.FormValue("viewport"),
-		ViewportWidth:  r.FormValue("viewport_width"),
-		ViewportHeight: r.FormValue("viewport_height"),
+		Title:           title,
+		Authors:         authors,
+		Direction:       direction,
+		Layout:          layout,
+		Spread:          spread,
+		Language:        language,
+		Cover:           coverStr == "true" || coverStr == "1",
+		ViewportMode:    r.FormValue("viewport"),
+		ViewportWidth:   r.FormValue("viewport_width"),
+		ViewportHeight:  r.FormValue("viewport_height"),
+		NormalizeRaster: normalizeRaster == "true" || normalizeRaster == "1",
 	})
 }
 
