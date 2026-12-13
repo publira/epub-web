@@ -11,17 +11,13 @@ set -a
 source "${devcontainer_dir}/rustfs.env"
 set +a
 
-compose=(docker compose --env-file "${devcontainer_dir}/rustfs.env" -f "${devcontainer_dir}/compose.rustfs.yml")
-"${compose[@]}" up -d
-if ! curl --fail --silent --show-error --output /dev/null --connect-timeout 2 \
-  --retry 12 --retry-all-errors --retry-max-time 60 --max-time 5 "${EPUB_WEB_S3_ENDPOINT}/health"; then
-  "${compose[@]}" logs rustfs >&2
-  exit 1
-fi
+endpoint=${1:-"${EPUB_WEB_S3_ENDPOINT}"}
+curl --fail --silent --show-error --output /dev/null --connect-timeout 2 \
+  --retry 12 --retry-all-errors --retry-max-time 60 --max-time 5 "${endpoint}/health"
 
 export AWS_ACCESS_KEY_ID="${EPUB_WEB_S3_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${EPUB_WEB_S3_SECRET_ACCESS_KEY}"
 export AWS_SESSION_TOKEN=
-s3=(aws --no-cli-pager --region "${EPUB_WEB_S3_REGION}" --endpoint-url "${EPUB_WEB_S3_ENDPOINT}" s3api)
+s3=(aws --no-cli-pager --region "${EPUB_WEB_S3_REGION}" --endpoint-url "${endpoint}" s3api)
 if ! "${s3[@]}" head-bucket --bucket "${EPUB_WEB_S3_BUCKET}" >/dev/null 2>&1; then
   "${s3[@]}" create-bucket --bucket "${EPUB_WEB_S3_BUCKET}" >/dev/null
 fi

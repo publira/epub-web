@@ -10,9 +10,9 @@
 
 ### Dev Container
 
-Reopen the repository in the Dev Container to install dependencies and start a local RustFS service automatically. The startup hook creates the development bucket, configures CORS for port 3000, and generates a session key in `.env.development.local`. The Dev Container forwards port 9615 for browser uploads.
+Open or rebuild the Dev Container to start the workspace and RustFS services defined in `.devcontainer/compose.yaml` and install dependencies. The startup hook creates the development bucket, configures CORS for port 3000, and generates a session key in `.env.development.local`. The workspace shares the RustFS service’s network namespace so the Dev Container can forward port 9615 for browser uploads.
 
-Run `pnpm dev` and open `http://localhost:3000` to try direct uploads in Build and Extract. Run `pnpm build` followed by `pnpm test:integration` to exercise both multipart and direct uploads. CI uses the same RustFS setup. If RustFS failed to start, rerun `.devcontainer/post-start.sh` from the repository root.
+Run `pnpm dev` and open `http://localhost:3000` to try direct uploads in Build and Extract. Run `pnpm build` followed by `pnpm test:integration` to exercise both multipart and direct uploads. CI starts the RustFS service from the same Compose file. If bucket setup fails, rerun `.devcontainer/configure-rustfs.sh` from the repository root after confirming the RustFS service is running.
 
 ### Prerequisites
 

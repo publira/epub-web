@@ -55,10 +55,16 @@ jobs:
 
       - name: Direct upload integration with RustFS
         run: |
-          .devcontainer/start-rustfs.sh
+          compose=(docker compose -f .devcontainer/compose.yaml)
+          "${compose[@]}" up -d rustfs
+          trap '"${compose[@]}" down' EXIT
+          rustfs_container=$("${compose[@]}" ps -q rustfs)
+          rustfs_host=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$rustfs_container")
           set -a
           source .devcontainer/rustfs.env
           set +a
+          export EPUB_WEB_S3_ENDPOINT="http://$rustfs_host:9615"
+          .devcontainer/configure-rustfs.sh "$EPUB_WEB_S3_ENDPOINT"
           pnpm test:integration integration/uploads.test.ts
 
   go:
