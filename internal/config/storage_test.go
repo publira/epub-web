@@ -63,10 +63,6 @@ func TestInvalidS3Configuration(t *testing.T) {
 		{"partial credentials", "EPUB_WEB_S3_ACCESS_KEY_ID", "private-data", "ACCESS_KEY_ID"},
 		{"orphaned session token", "EPUB_WEB_S3_SESSION_TOKEN", "private-data", "ACCESS_KEY_ID"},
 		{"invalid path style", "EPUB_WEB_S3_PATH_STYLE", "enabled", "PATH_STYLE"},
-		{"zero signature duration", "EPUB_WEB_S3_PRESIGN_TTL", "0s", "PRESIGN_TTL"},
-		{"fractional signature duration", "EPUB_WEB_S3_PRESIGN_TTL", "1.5s", "PRESIGN_TTL"},
-		{"signature duration above S3 limit", "EPUB_WEB_S3_PRESIGN_TTL", "169h", "PRESIGN_TTL"},
-		{"negative retention", "EPUB_WEB_S3_RETENTION", "-1h", "RETENTION"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("EPUB_WEB_S3_REGION", "auto")
@@ -75,6 +71,34 @@ func TestInvalidS3Configuration(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "private-data") ||
 				settings != (S3Settings{}) {
 				t.Fatal("expected a configuration error that identifies the setting without its value")
+			}
+		})
+	}
+}
+
+func TestInvalidS3DurationsUseDefaults(t *testing.T) {
+	t.Setenv("EPUB_WEB_S3_BUCKET", "temporary-books")
+	for _, test := range []struct {
+		name      string
+		presign   string
+		retention string
+	}{
+		{"malformed", "soon", "tomorrow"},
+		{"zero", "0s", "0s"},
+		{"fractional", "1.5s", "1.5s"},
+		{"negative", "-1m", "-1h"},
+		{"signature lifetime above S3 limit", "169h", "24h"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("EPUB_WEB_S3_PRESIGN_TTL", test.presign)
+			t.Setenv("EPUB_WEB_S3_RETENTION", test.retention)
+			settings, err := S3()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if settings.Bucket != "temporary-books" || settings.PresignTTL != DefaultS3PresignTTL ||
+				settings.Retention != DefaultS3Retention {
+				t.Fatal("invalid durations did not default while keeping storage configured")
 			}
 		})
 	}

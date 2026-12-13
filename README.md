@@ -60,7 +60,7 @@ Recommended environment variable values for the memory available to the host (fo
 
 ## Temporary object storage
 
-The shared Go storage layer supports direct browser-to-bucket uploads and downloads through signed URLs. The Build and Extract endpoints documented below still use multipart requests. Deployments using those endpoints alone can leave all storage settings unset. Opening the storage layer with partial or malformed settings fails with a configuration error.
+The shared Go storage layer supports direct browser-to-bucket uploads and downloads through signed URLs. The Build and Extract endpoints documented below still use multipart requests. Deployments using those endpoints alone can leave all storage settings unset. Invalid connection settings prevent the storage layer from opening. Invalid signature and retention durations use the defaults listed above.
 
 ### Bucket and credentials
 

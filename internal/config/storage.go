@@ -29,8 +29,9 @@ type S3Settings struct {
 	Retention       time.Duration
 }
 
-// S3 reads the optional object storage configuration. Once any storage setting
-// is present, an invalid or incomplete configuration is an error.
+// S3 reads the optional object storage configuration. Invalid durations use
+// their defaults. Once any storage setting is present, the remaining storage
+// configuration must be valid.
 func S3() (S3Settings, error) {
 	settings := S3Settings{
 		Bucket:          os.Getenv("EPUB_WEB_S3_BUCKET"),
@@ -70,28 +71,18 @@ func S3() (S3Settings, error) {
 		}
 	}
 
-	var err error
-	settings.PresignTTL, err = s3Duration("EPUB_WEB_S3_PRESIGN_TTL", presignTTL, DefaultS3PresignTTL)
-	if err != nil {
-		return S3Settings{}, err
-	}
+	settings.PresignTTL = s3Duration(presignTTL, DefaultS3PresignTTL)
 	if settings.PresignTTL > MaxS3PresignTTL {
-		return S3Settings{}, fmt.Errorf("EPUB_WEB_S3_PRESIGN_TTL must be at most 7 days")
+		settings.PresignTTL = DefaultS3PresignTTL
 	}
-	settings.Retention, err = s3Duration("EPUB_WEB_S3_RETENTION", retention, DefaultS3Retention)
-	if err != nil {
-		return S3Settings{}, err
-	}
+	settings.Retention = s3Duration(retention, DefaultS3Retention)
 	return settings, nil
 }
 
-func s3Duration(name, value string, fallback time.Duration) (time.Duration, error) {
-	if value == "" {
-		return fallback, nil
-	}
+func s3Duration(value string, fallback time.Duration) time.Duration {
 	duration, err := time.ParseDuration(value)
 	if err != nil || duration < time.Second || duration%time.Second != 0 {
-		return 0, fmt.Errorf("%s must be a positive duration in whole seconds", name)
+		return fallback
 	}
-	return duration, nil
+	return duration
 }
