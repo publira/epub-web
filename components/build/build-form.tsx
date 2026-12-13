@@ -24,17 +24,16 @@ import {
 
 import { UploadPicker } from "#components/editor/upload-picker";
 import { DiscardUploads, UploadStatus } from "#components/editor/upload-status";
-import { getSafeImageConcurrency, mapConcurrent } from "#lib/async";
 import {
   compareFilesByLastModified,
   compareFilesByName,
   createBuildAsset,
-  getFileImagePixels,
   isBuildImageFile,
   validateSelectedBuildFiles,
 } from "#lib/build";
 import type { BuildImageOptions, BuildSplitPolicy } from "#lib/build";
-import { formatLanguageName } from "#lib/format";
+import { getBuildImageQuality } from "#lib/build-quality";
+import { formatLanguageName, formatSizeLabel } from "#lib/format";
 import {
   useAppConfig,
   useAppConfigPromise,
@@ -43,7 +42,6 @@ import {
 } from "#lib/hooks";
 import { localized, resolveEpubLanguage } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
-import { compressImageFile } from "#lib/image";
 import { ApiError, buildMutationFn, getApiErrorMessage } from "#lib/mutations";
 import type { UploadSource } from "#lib/uploads";
 import { triggerDownload, triggerURLDownload } from "#lib/utils";
@@ -63,12 +61,15 @@ import { DropOverlay } from "../ui/drop-overlay";
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
 import { getEmptyBuildValues } from "./build-draft";
+import { BuildQualityControls } from "./build-quality-controls";
 import {
   BuildViewportControls,
   getBuildViewport,
 } from "./build-viewport-controls";
 import { SortableImagePreviewList } from "./sortable-image-preview-list";
 import { useBuildImagePreviews } from "./use-build-image-previews";
+
+const uploadFile = (file: File) => Promise.resolve(file);
 
 // A new field takes an ID none of the current ones has, including those of a
 // form taken back from its draft.
@@ -144,13 +145,8 @@ export const BuildForm = () => {
   );
   const [isClientValidationBlocked, setIsClientValidationBlocked] =
     useDraftState("build.isClientValidationBlocked", false);
-  // A language switch mounts the form again while a request may be running,
-  // so the request and the reset after it are shared state too.
+  // A language switch mounts the form again while a request may be running.
   const [isSending, setIsSending] = useDraftState("build.isSending", false);
-  const [shouldResetForm, setShouldResetForm] = useDraftState(
-    "build.shouldResetForm",
-    false
-  );
   const [success, setSuccess] = useDraftState<LocalizedText | null>(
     "build.success",
     null
@@ -158,31 +154,6 @@ export const BuildForm = () => {
 
   const config = useAppConfigPromise();
   const uploads = useDraftUploads("build");
-
-  const prepareUpload = async (file: File): Promise<File> => {
-    const { maxImageLongEdge, maxImagePixels } = await config;
-    let prepared: File;
-    try {
-      prepared =
-        maxImageLongEdge > 0
-          ? await compressImageFile(file, maxImageLongEdge)
-          : file;
-    } catch {
-      throw new ApiError("upload_image_preparation_failed", "");
-    }
-    if (maxImagePixels > 0) {
-      let pixels: number;
-      try {
-        pixels = await getFileImagePixels(prepared);
-      } catch {
-        throw new ApiError("upload_image_pixels_unreadable", "");
-      }
-      if (pixels > maxImagePixels) {
-        throw new ApiError("image_pixels_limit_exceeded", "");
-      }
-    }
-    return prepared;
-  };
 
   const getBuildClientValidationError = useCallback(
     async (files: UploadSource[]): Promise<LocalizedText | null> => {
@@ -196,52 +167,6 @@ export const BuildForm = () => {
         maxPages,
         maxUploadMB,
       });
-    },
-    [config]
-  );
-
-  const getImagePixelsValidationError = useCallback(
-    async (files: File[]): Promise<LocalizedText | null> => {
-      const { maxImagePixels } = await config;
-      if (maxImagePixels <= 0) {
-        return null;
-      }
-
-      for (const file of files) {
-        let pixels: number;
-        try {
-          pixels = await getFileImagePixels(file);
-        } catch {
-          return localized("build.error.pixelsUnreadable");
-        }
-
-        if (pixels > maxImagePixels) {
-          return localized("error.imagePixelsLimit.known", {
-            max: maxImagePixels,
-          });
-        }
-      }
-
-      return null;
-    },
-    [config]
-  );
-
-  const compressBuildFiles = useCallback(
-    async (sources: UploadSource[]): Promise<File[]> => {
-      const files = sources.filter((source) => source instanceof File);
-      if (files.length !== sources.length) {
-        throw new ApiError("upload_unavailable", "");
-      }
-      const { maxImageLongEdge } = await config;
-      if (maxImageLongEdge <= 0) {
-        return [...files];
-      }
-
-      const concurrency = getSafeImageConcurrency();
-      return mapConcurrent(files, concurrency, (file) =>
-        compressImageFile(file, maxImageLongEdge)
-      );
     },
     [config]
   );
@@ -265,7 +190,7 @@ export const BuildForm = () => {
       if (!directUploads) {
         return buildMutationFn(params);
       }
-      const queue = uploads.sync(params.files, prepareUpload);
+      const queue = uploads.sync(params.files, uploadFile);
       if (!queue) {
         throw new ApiError("no_images_provided", "");
       }
@@ -294,10 +219,10 @@ export const BuildForm = () => {
       } else {
         triggerDownload(result.blob, result.filename);
       }
-      uploads.read()?.reset(false);
-      draft.write(getEmptyBuildValues());
-      setSuccess(() => localized("build.success"));
-      setShouldResetForm(true);
+      const size = "blob" in result ? result.blob.size : result.size;
+      const message: LocalizedText = ({ format, t: translate }) =>
+        translate("build.success", { size: formatSizeLabel(format, size) });
+      setSuccess(() => message);
     },
   });
 
@@ -323,34 +248,18 @@ export const BuildForm = () => {
           .map((author) => author.value.trim())
           .filter((name) => name.length > 0);
 
-        const { directUploads, supportedLanguages } = await config;
-        let files = value.buildAssets.map(({ file }) => file);
-        if (directUploads) {
-          if (files.length === 0) {
-            setClientValidationError(localized("error.noImagesProvided"));
-            return;
-          }
-        } else {
-          try {
-            files = await compressBuildFiles(files);
-          } catch {
-            setError(() => localized("build.error.compressFailed"));
-            return;
-          }
+        const limits = await config;
+        const quality = getBuildImageQuality(value.imageQuality, limits);
+        if (!quality) {
+          setError(() => localized("build.imageQuality.invalid"));
+          return;
+        }
 
-          const selectionError = await getBuildClientValidationError(files);
-          if (selectionError) {
-            setClientValidationError(selectionError);
-            return;
-          }
-
-          const pixelsError = await getImagePixelsValidationError(
-            files.filter((source) => source instanceof File)
-          );
-          if (pixelsError) {
-            setClientValidationError(pixelsError);
-            return;
-          }
+        const files = value.buildAssets.map(({ file }) => file);
+        const selectionError = await getBuildClientValidationError(files);
+        if (selectionError) {
+          setClientValidationError(selectionError);
+          return;
         }
 
         clearClientValidationBlock();
@@ -368,8 +277,10 @@ export const BuildForm = () => {
                 (placement && placement !== "auto")
             ) && { imageOptions }),
             language:
-              value.language || resolveEpubLanguage(locale, supportedLanguages),
+              value.language ||
+              resolveEpubLanguage(locale, limits.supportedLanguages),
             layout: "pre-paginated",
+            quality,
             spread: value.spread,
             ...(value.splitPolicy !== "auto" && {
               splitPolicy: value.splitPolicy,
@@ -384,18 +295,7 @@ export const BuildForm = () => {
     },
   });
 
-  // Restores the draft first, so a reset that waited for this page is saved.
   const draft = useFormDraft("build.values", form);
-
-  useEffect(() => {
-    if (!shouldResetForm) {
-      return;
-    }
-
-    form.reset(getEmptyBuildValues());
-    setIsLanguagePicked(false);
-    setShouldResetForm(false);
-  }, [form, setIsLanguagePicked, setShouldResetForm, shouldResetForm]);
 
   const buildAssets = useStore(form.store, (s) => s.values.buildAssets);
 
@@ -404,7 +304,7 @@ export const BuildForm = () => {
     if (directUploads && !signal.aborted) {
       uploads.sync(
         draft.read().buildAssets.map(({ file }) => file),
-        prepareUpload
+        uploadFile
       );
     }
   });
@@ -420,6 +320,7 @@ export const BuildForm = () => {
   const buildSpread = useStore(form.store, (s) => s.values.spread);
   const splitPolicy = useStore(form.store, (s) => s.values.splitPolicy);
   const buildTitle = useStore(form.store, (s) => s.values.title);
+  const qualityValues = useStore(form.store, (s) => s.values.imageQuality);
   const viewportValues = useStore(form.store, (s) => s.values.viewport);
   const viewport = getBuildViewport(viewportValues);
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
@@ -635,51 +536,11 @@ export const BuildForm = () => {
         return;
       }
 
-      const { directUploads } = await config;
-      if (directUploads) {
-        const message = await getBuildClientValidationError(nextBuildFiles);
-        if (!signal.aborted) {
-          setIsClientValidationBlocked(Boolean(message));
-          setError(() => message);
-        }
-        return;
+      const message = await getBuildClientValidationError(nextBuildFiles);
+      if (!signal.aborted) {
+        setIsClientValidationBlocked(Boolean(message));
+        setError(() => message);
       }
-
-      let compressedFiles: File[] = [];
-      try {
-        compressedFiles = await compressBuildFiles(nextBuildFiles);
-      } catch {
-        if (!signal.aborted) {
-          setError(() => localized("build.error.compressFailed"));
-        }
-        return;
-      }
-
-      if (signal.aborted) {
-        return;
-      }
-
-      const selectionError =
-        await getBuildClientValidationError(compressedFiles);
-      if (selectionError) {
-        if (!signal.aborted) {
-          setError(() => selectionError);
-        }
-        return;
-      }
-
-      const pixelsError = await getImagePixelsValidationError(compressedFiles);
-      if (signal.aborted) {
-        return;
-      }
-
-      if (pixelsError) {
-        setError(() => pixelsError);
-        return;
-      }
-
-      setIsClientValidationBlocked(false);
-      setError(null);
     }
   );
 
@@ -744,7 +605,14 @@ export const BuildForm = () => {
       {isFormDragOver && <DropOverlay message={t("build.dropOverlay")} />}
 
       <LimitNotes
-        kinds={["requestSize", "pages", "assetSize", "imagePixels", "timeout"]}
+        kinds={[
+          "requestSize",
+          "pages",
+          "assetSize",
+          "imagePixels",
+          "imageLongEdge",
+          "timeout",
+        ]}
         title={t("build.limits.title")}
       />
 
@@ -893,6 +761,20 @@ export const BuildForm = () => {
           )}
         </form.Field>
 
+        <form.Field name="imageQuality">
+          {(field) => (
+            <BuildQualityControls
+              id={`${fieldId}-quality`}
+              value={field.state.value}
+              onChange={(value) => {
+                setError(null);
+                field.handleChange(value);
+              }}
+              disabled={isSubmitting}
+            />
+          )}
+        </form.Field>
+
         <form.Field
           name="buildAssets"
           validators={{
@@ -995,6 +877,7 @@ export const BuildForm = () => {
                 }}
                 title={buildTitle.trim() || "Untitled"}
                 viewport={viewport}
+                qualityValues={qualityValues}
                 imagePreviews={imagePreviews}
                 activePreview={activePreview}
                 isSubmitting={isSubmitting}

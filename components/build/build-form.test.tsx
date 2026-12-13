@@ -182,7 +182,7 @@ describe("build form EPUB language", () => {
       await limits.promise;
     });
     expect(screen.getByText("Selected: 0 files")).toBeTruthy();
-    const notice = screen.getByText(/^Files are sent when you submit/u);
+    const notice = await screen.findByText(/^Files are sent when you submit/u);
     expect({
       describedBy: getImagePicker().getAttribute("aria-describedby"),
       disabled: getImagePicker().disabled,
@@ -241,8 +241,10 @@ describe("build form EPUB language", () => {
     const download = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(function download(this: HTMLAnchorElement) {
-        expect(this.href).toBe(downloadUrl);
-        expect(this.download).toBe("My book.epub");
+        expect({ href: this.href, filename: this.download }).toStrictEqual({
+          href: downloadUrl,
+          filename: "My book.epub",
+        });
       });
 
     class StorageRequest extends EventTarget {
@@ -280,7 +282,11 @@ describe("build form EPUB language", () => {
           }
           case "/api/build": {
             return Promise.resolve(
-              Response.json({ filename: "My book.epub", url: downloadUrl })
+              Response.json({
+                filename: "My book.epub",
+                size: 12_288,
+                url: downloadUrl,
+              })
             );
           }
           default: {
@@ -345,31 +351,52 @@ describe("build form EPUB language", () => {
       finish.resolve(undefined);
       await finish.promise;
     });
-    await waitFor(() => {
-      expect(download).toHaveBeenCalledOnce();
+    await screen.findByText("Downloaded the EPUB (12.0 KiB).");
+    const requests = fetcher.mock.calls.map(([input]) => input);
+    const firstBuild = JSON.parse(String(fetcher.mock.lastCall?.[1]?.body)) as {
+      project: string;
+    };
+    expect({ requests, firstBuild }).toStrictEqual({
+      requests: ["/api/v1/uploads", "/api/v1/uploads/confirm", "/api/build"],
+      firstBuild: {
+        assets: signed.toReversed(),
+        authors: [],
+        cover: false,
+        direction: "rtl",
+        image_options: [{ placement: "center" }, { split: "split" }],
+        language: "en",
+        layout: "pre-paginated",
+        project: expect.any(String),
+        split_policy: "keep",
+        spread: "right",
+        title: "My book",
+        viewport: "auto",
+      },
     });
-    const requests = fetcher.mock.calls.map(([input, init]) => [
-      input,
-      JSON.parse(String(init?.body)) as unknown,
-    ]);
-    expect(requests.map(([input]) => input)).toStrictEqual([
-      "/api/v1/uploads",
-      "/api/v1/uploads/confirm",
-      "/api/build",
-    ]);
-    expect(requests[2][1]).toStrictEqual({
-      assets: signed.toReversed(),
-      authors: [],
-      cover: false,
-      direction: "rtl",
-      image_options: [{ placement: "center" }, { split: "split" }],
-      language: "en",
-      layout: "pre-paginated",
-      project: expect.any(String),
-      split_policy: "keep",
-      spread: "right",
-      title: "My book",
-      viewport: "auto",
+    fireEvent.change(
+      screen.getByRole("combobox", {
+        name: "Image resolution and compression",
+      }),
+      { target: { value: "lightweight" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Generate and download EPUB" })
+    );
+    await waitFor(() => {
+      expect(download).toHaveBeenCalledTimes(2);
+    });
+    expect({
+      requests: fetcher.mock.calls.map(([input]) => input),
+      secondBuild: JSON.parse(
+        String(fetcher.mock.lastCall?.[1]?.body)
+      ) as unknown,
+    }).toStrictEqual({
+      requests: [...requests, "/api/build"],
+      secondBuild: {
+        ...firstBuild,
+        image_format: "auto",
+        image_preset: "lightweight",
+      },
     });
     const discard = screen.getByRole("button", {
       name: "Discard project and delete files",
@@ -382,9 +409,49 @@ describe("build form EPUB language", () => {
       path: "/api/v1/uploads/discard",
       body: {
         assets: [],
-        project: (requests[2][1] as { project: string }).project,
+        project: firstBuild.project,
       },
     });
+  });
+
+  it("validates custom quality settings against deployment limits", async () => {
+    const limits = Promise.resolve({ ...config, maxImageLongEdge: 750 });
+    await act(async () => {
+      render(buildFormTree("en", limits, createDrafts()));
+      await limits;
+    });
+    const preset = screen.getByRole("combobox", {
+      name: "Image resolution and compression",
+    });
+    fireEvent.change(preset, { target: { value: "high" } });
+    expect(
+      screen.getByText("Up to 750 px on the long edge, JPEG quality 92.")
+    ).toBeTruthy();
+    fireEvent.change(preset, { target: { value: "custom" } });
+    const edge = screen.getByRole("textbox", {
+      name: "Maximum long edge (px)",
+    });
+    const quality = screen.getByRole("textbox", { name: "JPEG quality" });
+    expect([
+      (edge as HTMLInputElement).value,
+      (quality as HTMLInputElement).value,
+    ]).toStrictEqual(["750", "82"]);
+    fireEvent.change(edge, { target: { value: "751" } });
+    const tooLong = edge.getAttribute("aria-invalid");
+    fireEvent.change(edge, { target: { value: "500" } });
+    expect([tooLong, edge.getAttribute("aria-invalid")]).toStrictEqual([
+      "true",
+      "false",
+    ]);
+    fireEvent.change(quality, { target: { value: "101" } });
+    expect(quality.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(screen.getByRole("combobox", { name: "Output format" }), {
+      target: { value: "png" },
+    });
+    expect({
+      invalid: quality.getAttribute("aria-invalid"),
+      disabled: (quality as HTMLInputElement).disabled,
+    }).toStrictEqual({ invalid: "false", disabled: true });
   });
 
   it("recalculates viewport dimensions as the cover and image order change", async () => {

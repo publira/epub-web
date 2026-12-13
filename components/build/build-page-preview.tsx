@@ -1,49 +1,73 @@
+import type { BuildImageQuality } from "#lib/build-quality";
 import type { BuildPagePreview, Dimensions } from "#lib/build-viewport";
+import { getResizedImageDimensions } from "#lib/image";
+import type { PreviewImageDimensions } from "#lib/image";
 
 export interface BuildImagePreviewLayout {
-  source: Dimensions;
-  rasterSource: Dimensions;
+  source: PreviewImageDimensions;
+  sourceJPEG: boolean;
   pages: BuildPagePreview[];
   viewport: Dimensions | null;
   normalizeRaster: boolean;
-  resized: boolean;
+  quality: BuildImageQuality | null;
 }
+
+export const getPageRasterSize = (
+  { normalizeRaster, quality, viewport }: BuildImagePreviewLayout,
+  page: BuildPagePreview
+): Dimensions =>
+  getResizedImageDimensions(
+    (normalizeRaster && viewport) || page,
+    quality && quality.preset !== "original" ? quality.longEdge : 0
+  );
 
 const getPageFrame = (
   layout: BuildImagePreviewLayout,
   page: BuildPagePreview
 ) => {
-  const viewport = layout.viewport ?? page;
+  const output = getPageRasterSize(layout, page);
   const split = layout.pages.length === 2;
-  const rasterized =
-    layout.normalizeRaster &&
-    (page.width !== viewport.width || page.height !== viewport.height);
-  const source = rasterized ? layout.rasterSource : layout.source;
+  const resized = output.width !== page.width || output.height !== page.height;
+  const normalized = layout.normalizeRaster && resized;
+  const quality = layout.quality?.preset === "original" ? null : layout.quality;
+  const jpeg =
+    quality?.format === "jpeg" ||
+    (quality?.format === "auto" && layout.sourceJPEG);
+  const rewritesEncoding = quality && (jpeg || quality.format === "png");
+  const oriented = !(split || resized || rewritesEncoding);
+  const source = oriented ? layout.source.oriented : layout.source.original;
   const image = split ? page : source;
+  const raster = resized ? output : image;
+  const viewport = layout.viewport ?? output;
   const scale = Math.min(
-    viewport.width / image.width,
-    viewport.height / image.height
+    viewport.width / raster.width,
+    viewport.height / raster.height
   );
-  let width = image.width * scale;
-  let height = image.height * scale;
-  if (rasterized) {
-    width = Math.round(width);
-    height = Math.round(height);
-    width = Math.max(1, width);
-    height = Math.max(1, height);
+  let { height, width } = raster;
+  let insetX = 0;
+  let insetY = 0;
+
+  if (normalized) {
+    const fit = Math.min(
+      raster.width / image.width,
+      raster.height / image.height
+    );
+    width = Math.max(1, Math.round(image.width * fit));
+    height = Math.max(1, Math.round(image.height * fit));
+    insetX = Math.floor((raster.width - width) / 2);
+    insetY = Math.floor((raster.height - height) / 2);
   }
-  const insetX = (viewport.width - width) / 2;
-  const insetY = (viewport.height - height) / 2;
+
   return {
+    height: height * scale,
     image,
-    insetX: rasterized ? Math.floor(insetX) : insetX,
-    insetY: rasterized ? Math.floor(insetY) : insetY,
-    height,
-    oriented: layout.resized || (!split && !rasterized),
-    rasterized,
+    insetX: insetX * scale + (viewport.width - raster.width * scale) / 2,
+    insetY: insetY * scale + (viewport.height - raster.height * scale) / 2,
+    oriented,
     source,
     viewport,
-    width,
+    white: jpeg || (normalized && !quality),
+    width: width * scale,
   };
 };
 
@@ -68,7 +92,7 @@ export const BuildPageImage = ({
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden ${thumbnailWidth ? "ring-1 ring-border" : ""} ${frame.rasterized ? "bg-white" : "bg-card"}`}
+      className={`relative shrink-0 overflow-hidden ${thumbnailWidth ? "ring-1 ring-border" : ""} ${frame.white ? "bg-white" : "bg-card"}`}
       style={{
         aspectRatio: `${viewport.width} / ${viewport.height}`,
         width:

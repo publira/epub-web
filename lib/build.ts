@@ -14,13 +14,6 @@ export const compareFilesByLastModified = (
   b: UploadSource
 ): number => a.lastModified - b.lastModified;
 
-export const getFileImagePixels = async (file: File): Promise<number> => {
-  const bitmap = await createImageBitmap(file);
-  const pixels = bitmap.width * bitmap.height;
-  bitmap.close();
-  return pixels;
-};
-
 export type BuildSplitPolicy = "auto" | "keep";
 export type BuildImageSplit = BuildSplitPolicy | "split";
 export type BuildPlacement = "center" | "left" | "right";

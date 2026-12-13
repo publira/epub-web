@@ -39,6 +39,7 @@ type BuildRequest struct {
 	NormalizeRaster bool                 `json:"normalize_raster"`
 	SplitPolicy     string               `json:"split_policy"`
 	ImageOptions    []build.ImageOptions `json:"-"`
+	build.ImageQualityOptions
 }
 
 func handleExtract(w http.ResponseWriter, r *http.Request) {
@@ -97,14 +98,12 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.NormalizeRaster {
-		select {
-		case conversionSlots <- struct{}{}:
-			defer func() { <-conversionSlots }()
-		default:
-			writeUploadError(w, upload.ErrBusy)
-			return
-		}
+	select {
+	case conversionSlots <- struct{}{}:
+		defer func() { <-conversionSlots }()
+	default:
+		writeUploadError(w, upload.ErrBusy)
+		return
 	}
 
 	images, closeImages, err := openMultipartBuildImages(files)

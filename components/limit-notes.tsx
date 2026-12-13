@@ -15,6 +15,7 @@ export type LimitKind =
   | "pages"
   | "assetSize"
   | "imagePixels"
+  | "imageLongEdge"
   | "timeout";
 
 const formatLimit = (
@@ -43,6 +44,11 @@ const formatLimit = (
     case "imagePixels": {
       return config.maxImagePixels > 0
         ? t("limits.imagePixels", { max: config.maxImagePixels })
+        : null;
+    }
+    case "imageLongEdge": {
+      return config.maxImageLongEdge > 0
+        ? t("limits.imageLongEdge", { max: config.maxImageLongEdge })
         : null;
     }
     case "timeout": {

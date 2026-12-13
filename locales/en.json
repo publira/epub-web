@@ -31,7 +31,7 @@
       "invalidDimensions": "Enter a width and height between 1 and 2,147,483,647 pixels.",
       "invalidMode": "Choose a valid page size option.",
       "normalizeRaster": "Resize page images for reader compatibility",
-      "normalizeRasterDescription": "Fits images on a white canvas at the selected page size. Resizing can change image quality. Extract returns the resized pages, and original page pixels cannot be recovered.",
+      "normalizeRasterDescription": "Fits images onto a canvas sized for the page. The image preset and output format control its resolution and background. Fitting can enlarge smaller images. Original uses a white canvas when resizing a page.",
       "invalidRasterMode": "Choose an automatic or custom uniform page size to resize page images."
     },
     "addAuthor": "Add",
@@ -47,8 +47,6 @@
     "dropImages": "Drop image files here.",
     "dropOverlay": "Drop image files here",
     "error": {
-      "compressFailed": "An error occurred while compressing the images.",
-      "pixelsUnreadable": "Could not check the image resolution. Please try a different image.",
       "selectImages": "Please select image files."
     },
     "imageOptions": {
@@ -90,8 +88,32 @@
     },
     "submit": "Generate and download EPUB",
     "submitting": "Generating...",
-    "success": "The EPUB was generated and downloaded.",
-    "title": "Title"
+    "success": "Downloaded the EPUB ({size}).",
+    "title": "Title",
+    "imageQuality": {
+      "label": "Image resolution and compression",
+      "original": "Original",
+      "high": "High quality",
+      "standard": "Standard",
+      "lightweight": "Lightweight",
+      "custom": "Custom",
+      "originalHelp": "Keeps the original image bytes unless page splitting or resizing requires rewriting the image.",
+      "longEdge": "Maximum long edge (px)",
+      "jpegQuality": "JPEG quality",
+      "limits": "Enter whole numbers from 1 to {max, number} px and from 1 to 100 for JPEG quality.",
+      "settings": "Up to {edge, number} px on the long edge, JPEG quality {quality, number}.",
+      "resolution": "Up to {edge, number} px on the long edge.",
+      "format": "Output format",
+      "auto": "Automatic (JPEG for JPEG sources only)",
+      "autoHelp": "Recompresses JPEG sources at the chosen quality. Other formats are kept when possible or rewritten as PNG with transparency. A rewritten GIF uses its first frame.",
+      "jpeg": "JPEG (white background)",
+      "jpegHelp": "Encodes every page as lossy JPEG and flattens transparent pixels onto white.",
+      "png": "PNG (lossless, preserves transparency)",
+      "pngHelp": "Uses PNG for every page and keeps transparency. A rewritten GIF uses its first frame.",
+      "invalid": "Check the image preset, output format, maximum long edge, and JPEG quality.",
+      "previewHelp": "The preview shows page framing and output dimensions using the source images. JPEG compression is visible in the generated EPUB.",
+      "rasterSize": "{width, number} × {height, number} px"
+    }
   },
   "comicViewer": {
     "close": "Close the comic viewer",
@@ -189,7 +211,8 @@
     "imagePixels": "Image resolution up to {max, number} px",
     "pages": "Up to {max, plural, one {# page} other {# pages}} per EPUB",
     "requestSize": "Up to {size, number} MiB per request",
-    "timeout": "Processing timeout: about {seconds, plural, one {{label} second} other {{label} seconds}}"
+    "timeout": "Processing timeout: about {seconds, plural, one {{label} second} other {{label} seconds}}",
+    "imageLongEdge": "Input long edge up to {max, number} px"
   },
   "noscript": {
     "body": "EPUB Web uses JavaScript to convert and extract images. Enable JavaScript in your browser settings, then reload the page.",

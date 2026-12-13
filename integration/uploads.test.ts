@@ -51,7 +51,7 @@ const getDownload = async (response: Response) => {
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   const body = await response.text();
   expect(body.length).toBeLessThan(4096);
-  return JSON.parse(body) as { filename: string; url: string };
+  return JSON.parse(body) as { filename: string; size?: number; url: string };
 };
 
 interface Extraction {
@@ -75,6 +75,9 @@ const readExtraction = async (res: Response) => {
 
 const readEPUB = async (response: Response) =>
   unzipSync(new Uint8Array(await response.arrayBuffer()));
+
+const firstPNG = (archive: ReturnType<typeof unzipSync>) =>
+  Object.entries(archive).find(([name]) => name.endsWith(".png"))?.[1];
 
 // Run against a disposable private bucket on the production storage provider.
 describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
@@ -562,6 +565,76 @@ describe.runIf(Boolean(process.env.EPUB_WEB_S3_BUCKET))(
         expect(pageFiles(directFiles)).toStrictEqual(pageFiles(multipartFiles));
         /* oxlint-enable eslint/no-await-in-loop */
       }
+    });
+
+    it("regenerates from the original assets using the same quality settings as multipart", async () => {
+      const source = png(40, 80, 8192);
+      const refs = await uploadImages([source]);
+      const options = {
+        image_format: "auto",
+        image_jpeg_quality: "75",
+        image_max_long_edge: "24",
+        image_preset: "custom",
+      };
+      const original = await getDownload(
+        await requireSuccess(post("/build", refs))
+      );
+
+      const form = new FormData();
+      form.set("images", new Blob([source], { type: "image/png" }), "page.png");
+      for (const [key, value] of Object.entries(options)) {
+        form.set(key, value);
+      }
+      const [direct, multipart] = await Promise.all([
+        requireSuccess(post("/build", { ...refs, ...options })),
+        requireSuccess(
+          fetch(`${server.url}/api/build`, {
+            body: form,
+            headers: sameOrigin,
+            method: "POST",
+          })
+        ),
+      ]);
+      const compressed = await getDownload(direct);
+      const [before, after] = await Promise.all([
+        requireSuccess(fetch(original.url)).then((response) =>
+          response.arrayBuffer()
+        ),
+        requireSuccess(fetch(compressed.url)).then((response) =>
+          response.arrayBuffer()
+        ),
+      ]);
+      expect([original.size, compressed.size]).toStrictEqual([
+        before.byteLength,
+        after.byteLength,
+      ]);
+      expect(after.byteLength).toBeLessThan(before.byteLength);
+      const directPNG = firstPNG(unzipSync(new Uint8Array(after)));
+      const multipartPNG = firstPNG(await readEPUB(multipart));
+      expect({
+        originalPNG: firstPNG(unzipSync(new Uint8Array(before))),
+        directPNG,
+      }).toStrictEqual({ originalPNG: source, directPNG: multipartPNG });
+      if (!directPNG) {
+        throw new Error("No PNG in the compressed EPUB");
+      }
+      const dimensions = new DataView(directPNG.buffer, directPNG.byteOffset);
+      expect([
+        dimensions.getUint32(16),
+        dimensions.getUint32(20),
+      ]).toStrictEqual([12, 24]);
+      await expect(
+        readJSONError(
+          await post("/build", {
+            ...refs,
+            ...options,
+            image_max_long_edge: "101",
+          })
+        )
+      ).resolves.toMatchObject({
+        status: 400,
+        body: { code: "invalid_image_quality" },
+      });
     });
 
     it("uses the same image overrides for direct and multipart builds", async () => {
