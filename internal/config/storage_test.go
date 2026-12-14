@@ -7,14 +7,20 @@ import (
 	"time"
 )
 
-func TestS3(t *testing.T) {
+func clearStorageEnv(t *testing.T) {
+	t.Helper()
 	for _, name := range []string{
 		"EPUB_WEB_S3_BUCKET", "EPUB_WEB_S3_ENDPOINT", "EPUB_WEB_S3_REGION",
 		"EPUB_WEB_S3_ACCESS_KEY_ID", "EPUB_WEB_S3_SECRET_ACCESS_KEY", "EPUB_WEB_S3_SESSION_TOKEN",
 		"EPUB_WEB_S3_PATH_STYLE", "EPUB_WEB_S3_PRESIGN_TTL", "EPUB_WEB_S3_RETENTION",
+		"EPUB_WEB_GCS_BUCKET", "EPUB_WEB_GCS_SIGNER_EMAIL", "EPUB_WEB_GCS_PRESIGN_TTL", "EPUB_WEB_GCS_RETENTION",
 	} {
 		t.Setenv(name, "")
 	}
+}
+
+func TestS3(t *testing.T) {
+	clearStorageEnv(t)
 
 	if settings, err := S3(); err != nil || settings != (S3Settings{}) {
 		t.Fatal("storage should be disabled with no settings")
@@ -49,6 +55,7 @@ func TestS3(t *testing.T) {
 }
 
 func TestInvalidS3Configuration(t *testing.T) {
+	clearStorageEnv(t)
 	t.Setenv("EPUB_WEB_S3_BUCKET", "temporary-books")
 	for _, test := range []struct {
 		name     string
@@ -78,6 +85,7 @@ func TestInvalidS3Configuration(t *testing.T) {
 }
 
 func TestInvalidS3DurationsUseDefaults(t *testing.T) {
+	clearStorageEnv(t)
 	t.Setenv("EPUB_WEB_S3_BUCKET", "temporary-books")
 	for _, test := range []struct {
 		name      string
@@ -106,11 +114,10 @@ func TestInvalidS3DurationsUseDefaults(t *testing.T) {
 }
 
 func TestUploadSessionSecret(t *testing.T) {
+	clearStorageEnv(t)
 	const name = "EPUB_WEB_UPLOAD_SESSION_SECRET"
 	for _, provider := range []string{"EPUB_WEB_S3_BUCKET", "EPUB_WEB_GCS_BUCKET"} {
 		t.Run(provider, func(t *testing.T) {
-			t.Setenv("EPUB_WEB_S3_BUCKET", "")
-			t.Setenv("EPUB_WEB_GCS_BUCKET", "")
 			t.Setenv(provider, "temporary-books")
 			for _, c := range loadCases(t)[name] {
 				t.Run(caseName(c), func(t *testing.T) {
@@ -127,14 +134,13 @@ func TestUploadSessionSecret(t *testing.T) {
 		})
 	}
 	t.Setenv(name, strings.Repeat("A", 43))
-	t.Setenv("EPUB_WEB_S3_BUCKET", "")
-	t.Setenv("EPUB_WEB_GCS_BUCKET", "")
 	if UploadSessionSecret() != nil {
 		t.Fatal("direct uploads require a bucket")
 	}
 }
 
 func TestGCSSettings(t *testing.T) {
+	clearStorageEnv(t)
 	t.Setenv("EPUB_WEB_GCS_BUCKET", "temporary-books.example")
 	t.Setenv("EPUB_WEB_GCS_SIGNER_EMAIL", "storage@example.iam.gserviceaccount.com")
 	t.Setenv("EPUB_WEB_GCS_PRESIGN_TTL", "169h")
