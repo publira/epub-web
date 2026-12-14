@@ -3,12 +3,28 @@ package upload
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"math/rand/v2"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/storage"
+)
+
+const (
+	// admissionShard bounds the sessions one admission manifest records, so a
+	// large allowance stays under storage.MaxManifestBytes and spreads the
+	// conditional writes of new sessions over several objects.
+	admissionShard = 1024
+	// updateAttempts and the backoff bound the conditional-write retries of a
+	// contended manifest.
+	updateAttempts = 12
+	minBackoff     = 5 * time.Millisecond
+	maxBackoff     = 250 * time.Millisecond
 )
 
 const (
@@ -19,7 +35,6 @@ const (
 	maxTotalAssets = 512
 	maxProjects    = 24
 	maxAttempts    = 8
-	maxSessions    = 120
 	maxPerMinute   = 240
 	maxRequests    = 2400
 )
@@ -41,11 +56,16 @@ var (
 type Service struct {
 	store   storage.Backend
 	session Session
-	now     func() time.Time
+	// client is an opaque name for the client address that opens the session,
+	// or empty when the address is unknown.
+	client string
+	now    func() time.Time
 }
 
-func New(store storage.Backend, session Session) Service {
-	return Service{store: store, session: session, now: time.Now}
+// New serves a session. client names the client address for the per-client
+// admission allowance; an empty client is charged to the deployment only.
+func New(store storage.Backend, session Session, client string) Service {
+	return Service{store: store, session: session, client: client, now: time.Now}
 }
 
 type ledger struct {
@@ -92,10 +112,17 @@ func (s Service) ledgerKey() (storage.Key, error) {
 
 // update retries only the side-effect-free manifest change. Conditional writes
 // make the quota and draft transitions atomic across requests and replicas.
+// A conflict backs off for a jittered, growing delay, so writers that collide
+// on a busy manifest spread out instead of retrying in lockstep.
 func update[T any](ctx context.Context, store storage.Backend, key storage.Key,
 	change func(*T, bool) error,
 ) error {
-	for range 12 {
+	for attempt := range updateAttempts {
+		if attempt > 0 {
+			if err := backoff(ctx, attempt); err != nil {
+				return err
+			}
+		}
 		var state T
 		data, revision, err := store.ReadManifest(ctx, key)
 		missing := errors.Is(err, storage.ErrNotFound)
@@ -127,6 +154,20 @@ func update[T any](ctx context.Context, store storage.Backend, key storage.Key,
 	return ErrBusy
 }
 
+// backoff waits a random delay of up to minBackoff doubled for each earlier
+// retry, capped at maxBackoff.
+func backoff(ctx context.Context, attempt int) error {
+	limit := min(minBackoff<<(attempt-1), maxBackoff)
+	timer := time.NewTimer(rand.N(limit) + 1)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 func (s Service) edit(ctx context.Context, change func(*ledger, bool) error) error {
 	if !s.now().Before(s.session.Expires) {
 		return ErrSession
@@ -138,11 +179,43 @@ func (s Service) edit(ctx context.Context, change func(*ledger, bool) error) err
 	return update(ctx, s.store, key, change)
 }
 
+// admit charges a new session to the hourly admissions of its client and of
+// the deployment. Each session can reserve at most one GiB, so bounding new
+// sessions bounds total reservations even when clients clear cookies to evade
+// their quota. The client allowance is charged first, so a client past its own
+// allowance cannot spend the deployment's.
 func (s Service) admit(ctx context.Context) error {
-	// Each session can reserve at most one GiB. Bounding new sessions bounds
-	// total reservations even when clients clear cookies to evade their quota.
 	hour := s.now().Truncate(time.Hour)
-	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte("epub-web-upload-"+hour.Format(time.RFC3339)))
+	window := hour.Format(time.RFC3339)
+	if limit := config.MaxUploadSessionsPerClient(); s.client != "" && limit > 0 {
+		if err := s.admitTo(ctx, hour, "epub-web-upload-client-"+s.client+"-"+window, limit); err != nil {
+			return err
+		}
+	}
+	limit := config.MaxUploadSessions()
+	if limit == 0 {
+		return nil
+	}
+	// Spread the allowance over shards by session ID. The first shard keeps
+	// the name of the former single counter, so replicas of both versions
+	// share it during a rolling upgrade.
+	shards := (limit + admissionShard - 1) / admissionShard
+	shard := int(binary.BigEndian.Uint32(s.session.ID[:4]) % uint32(shards))
+	name := "epub-web-upload-" + window
+	if shard > 0 {
+		name += "-" + strconv.Itoa(shard)
+	}
+	capacity := limit / shards
+	if shard < limit%shards {
+		capacity++
+	}
+	return s.admitTo(ctx, hour, name, capacity)
+}
+
+// admitTo records the session in the named admission manifest of the hour,
+// unless it already holds limit other sessions.
+func (s Service) admitTo(ctx context.Context, hour time.Time, name string, limit int) error {
+	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte(name))
 	key, err := s.store.Key(storage.Manifest, id, id, minTime(s.session.Expires, hour.Add(time.Hour)))
 	if err != nil {
 		return err
@@ -153,7 +226,7 @@ func (s Service) admit(ctx context.Context) error {
 				return nil
 			}
 		}
-		if len(*admitted) >= maxSessions {
+		if len(*admitted) >= limit {
 			return ErrRate
 		}
 		*admitted = append(*admitted, s.session.ID)

@@ -62,6 +62,9 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_GCS_PRESIGN_TTL` | `15m` | Maximum lifetime of a signed URL, as a Go duration in whole seconds (up to `168h`) |
 | `EPUB_WEB_GCS_RETENTION` | `24h` | Maximum logical project lifetime, as a positive Go duration in whole seconds |
 | `EPUB_WEB_UPLOAD_SESSION_SECRET` | (unset) | Enable direct uploads with a shared secret of at least 32 random bytes, encoded as unpadded Base64url |
+| `EPUB_WEB_MAX_UPLOAD_SESSIONS` | `120` | New direct upload sessions the deployment admits per hour. `0` means unlimited |
+| `EPUB_WEB_MAX_UPLOAD_SESSIONS_PER_CLIENT` | `10` | New direct upload sessions one client address admits per hour. Applies only with `EPUB_WEB_TRUSTED_PROXIES`. `0` means unlimited |
+| `EPUB_WEB_TRUSTED_PROXIES` | (unset) | Comma-separated IP addresses and CIDR prefixes of the reverse proxies whose `X-Forwarded-For` entries name the client. Unset, the client address is unknown and only the deployment-wide session limit applies |
 
 ## Temporary object storage
 
@@ -100,7 +103,9 @@ Discarding a project revokes app access before attempting cleanup. Successful cl
 
 Direct uploads apply the configured request size limit to the total size of the selected inputs, along with the asset and page limits. They also enforce 256 MiB and 256 files per project, 1 GiB and 512 total file reservations per session, and at most eight PUT grants per file. Each session has 24 project slots. Discarding a project frees its slot after cleanup succeeds or the last possible upload grant and conversion lease expire. File and byte reservations remain charged after deletion. Generated EPUBs have a separate limit of 512 MiB per file and 1 GiB per session.
 
-The bucket admits up to 120 new sessions per hour and tracks up to 240 management or conversion requests per minute and 2,400 per session. Draft saves consume only the shared per-minute allowance. Discard requests have a separate allowance of 60 per minute and 2,400 per session. Apply per-client rate limits to `/api/v1/uploads` and its subpaths and to the conversion and inspection endpoints at the public ingress to shed traffic before it reaches the app or bucket.
+The deployment admits up to `EPUB_WEB_MAX_UPLOAD_SESSIONS` new sessions per hour, 120 by default, and tracks up to 240 management or conversion requests per minute and 2,400 per session. Draft saves consume only the shared per-minute allowance. Discard requests have a separate allowance of 60 per minute and 2,400 per session. Above 1,024 sessions per hour, the hourly allowance is split by session across counters of up to 1,024 sessions each, so a busy hour can turn away a few sessions before the whole allowance is spent.
+
+The hourly session allowance bounds the storage that anonymous sessions can reserve, so once it is spent, visitors without a session cannot upload until the next hour. Anyone can open sessions, so one client can spend the allowance for everyone. Set `EPUB_WEB_TRUSTED_PROXIES` to the addresses of your reverse proxies to also limit each client address to `EPUB_WEB_MAX_UPLOAD_SESSIONS_PER_CLIENT` new sessions per hour; IPv6 clients are counted per /64. The app reads the client address from `X-Forwarded-For`, skipping trusted proxies from the right, and keys its counters with the session secret rather than storing addresses. Next.js sets `X-Forwarded-For` only when the request lacks one, so the app cannot tell whether a request came through a trusted proxy: set this only when every request reaches the app through a proxy that appends the address it received the request from to `X-Forwarded-For`. Size the per-client limit for visitors behind a shared address, such as an office or carrier NAT. Per-client limits do not stop clients with many addresses, so also apply per-client rate limits to `/api/v1/uploads` and its subpaths and to the conversion and inspection endpoints at the public ingress, to shed traffic before it reaches the app or bucket.
 
 ### Browser CORS
 
