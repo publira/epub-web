@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -74,7 +75,7 @@ func FromEnvironment(ctx context.Context) (Backend, error) {
 	if err != nil || settings.Bucket == "" {
 		return nil, err
 	}
-	store, err := newS3Store(ctx, settings)
+	store, err := cachedS3Store(ctx, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +89,47 @@ type Store struct {
 	client     *s3.Client
 	presigner  *s3.PresignClient
 	uploader   *transfermanager.Client
+}
+
+// Reuse the S3 transport and the SDK's refreshable credentials per settings value.
+var s3Stores sync.Map // map[config.S3Settings]*s3StoreLoad
+
+type s3StoreLoad struct {
+	ready chan struct{}
+	store *Store
+	err   error
+}
+
+func cachedS3Store(ctx context.Context, settings config.S3Settings) (*Store, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		cached, ok := s3Stores.Load(settings)
+		if !ok {
+			load := &s3StoreLoad{ready: make(chan struct{})}
+			cached, ok = s3Stores.LoadOrStore(settings, load)
+			if !ok {
+				load.store, load.err = newS3Store(ctx, settings)
+				if load.err != nil {
+					s3Stores.Delete(settings)
+				}
+				close(load.ready)
+				return load.store, load.err
+			}
+		}
+		load := cached.(*s3StoreLoad)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-load.ready:
+			// A different request's timeout must not fail this request.
+			if errors.Is(load.err, context.Canceled) || errors.Is(load.err, context.DeadlineExceeded) {
+				continue
+			}
+			return load.store, load.err
+		}
+	}
 }
 
 func newS3Store(ctx context.Context, settings config.S3Settings) (*Store, error) {
