@@ -11,11 +11,6 @@
       "version": "29.3.1"
     }
   },
-  // The docker-in-docker feature mounts a tmpfs on /tmp, so Go's work
-  // directories would otherwise hold every test binary in memory.
-  "containerEnv": {
-    "GOTMPDIR": "/home/vscode/.cache/go-tmp"
-  },
   "forwardPorts": [3000, 9615],
   "portsAttributes": {
     "3000": { "label": "EPUB Web", "requireLocalPort": true },
