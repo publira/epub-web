@@ -28,6 +28,8 @@ var (
 	ErrMissing   = errors.New("upload reference was not found")
 	ErrQuota     = errors.New("temporary upload allowance exhausted")
 	ErrRate      = errors.New("upload request rate exceeded")
+	ErrRequests  = errors.New("upload session request allowance exhausted")
+	ErrProjects  = errors.New("upload session project allowance exhausted")
 	ErrInvalid   = errors.New("invalid upload request")
 	ErrPending   = errors.New("input upload is not confirmed")
 	ErrBusy      = errors.New("a conversion is already running for this project")
@@ -62,13 +64,14 @@ type ledger struct {
 }
 
 type project struct {
-	Mode           Mode
+	Mode           Mode `json:",omitempty"`
 	Discarded      bool
 	Assets         map[uuid.UUID]asset
-	Lease          uuid.UUID
-	LeaseEnd       time.Time
-	Extracted      map[uuid.UUID]File
-	Archive        uuid.UUID
+	Lease          uuid.UUID          `json:",omitzero"`
+	LeaseEnd       time.Time          `json:",omitzero"`
+	PutExpires     time.Time          `json:",omitzero"`
+	Extracted      map[uuid.UUID]File `json:",omitempty"`
+	Archive        uuid.UUID          `json:",omitzero"`
 	BuildOutputs   map[uuid.UUID]bool `json:",omitempty"`
 	PendingOutputs map[uuid.UUID]bool `json:",omitempty"`
 	Cleaned        bool               `json:",omitempty"`
@@ -168,34 +171,50 @@ func minTime(a, b time.Time) time.Time {
 // access charges management and conversion requests before making additional
 // storage calls. The edge can shed unauthenticated traffic before it reaches S3.
 func (s Service) access(ctx context.Context, create bool) error {
-	return s.chargeAccess(ctx, create, false)
+	return s.chargeAccess(ctx, create, sessionAccess)
 }
 
-func (s Service) chargeAccess(ctx context.Context, create, cleanup bool) error {
+type accessKind int
+
+const (
+	sessionAccess accessKind = iota
+	draftSaveAccess
+	cleanupAccess
+)
+
+func (s Service) chargeAccess(ctx context.Context, create bool, kind accessKind) error {
 	charge := func(state *ledger, missing bool) error {
 		if missing {
 			return ErrMissing
 		}
 		minute := s.now().Unix() / 60
-		if cleanup {
+		if kind == cleanupAccess {
+			if state.TotalDeletions >= maxRequests {
+				return ErrRequests
+			}
 			if state.DeletionMinute < minute {
 				state.DeletionMinute, state.Deletions = minute, 0
 			}
-			if state.Deletions >= 60 || state.TotalDeletions >= maxRequests {
+			if state.Deletions >= 60 {
 				return ErrRate
 			}
 			state.Deletions++
 			state.TotalDeletions++
 			return nil
 		}
+		if kind == sessionAccess && state.Total >= maxRequests {
+			return ErrRequests
+		}
 		if state.Minute < minute {
 			state.Minute, state.Requests = minute, 0
 		}
-		if state.Requests >= maxPerMinute || state.Total >= maxRequests {
+		if state.Requests >= maxPerMinute {
 			return ErrRate
 		}
 		state.Requests++
-		state.Total++
+		if kind == sessionAccess {
+			state.Total++
+		}
 		return nil
 	}
 	err := s.edit(ctx, charge)
@@ -229,18 +248,37 @@ func (s Service) projectKey(id uuid.UUID) uuid.UUID {
 
 func (s Service) project(state *ledger, id uuid.UUID, mode Mode, create bool) (*project, error) {
 	p := state.Projects[id]
-	if p == nil && create {
-		if len(state.Projects) >= maxProjects {
-			return nil, ErrQuota
+	if create && (p == nil || p.Mode == "") {
+		if p != nil && p.Discarded {
+			return nil, ErrMissing
 		}
-		p = &project{Mode: mode, Assets: make(map[uuid.UUID]asset)}
-		state.Projects[id] = p
-	}
-	if p != nil && create && p.Mode == "" {
+		now := s.now()
+		active := 0
+		for _, existing := range state.Projects {
+			if existing.usesSlot(now) {
+				active++
+			}
+		}
+		if active >= maxProjects {
+			return nil, ErrProjects
+		}
+		if p == nil {
+			p = &project{Assets: make(map[uuid.UUID]asset)}
+			state.Projects[id] = p
+		}
 		p.Mode = mode
+		// No PUTs have been issued for this project yet.
+		p.PutExpires = now
 	}
 	if p == nil || p.Discarded || (mode != "" && p.Mode != mode) {
 		return nil, ErrMissing
 	}
 	return p, nil
+}
+
+func (p *project) usesSlot(now time.Time) bool {
+	// Older manifests lack a deadline. Cleanup can free their slots even
+	// when the expiry of their last signed URL is unknown.
+	return p.Mode != "" && !p.Cleaned &&
+		(!p.Discarded || p.PutExpires.IsZero() || now.Before(p.PutExpires) || now.Before(p.LeaseEnd))
 }

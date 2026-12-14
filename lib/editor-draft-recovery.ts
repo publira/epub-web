@@ -20,7 +20,13 @@ type Phase =
   | "conflict"
   | "expired"
   | "loadError";
-type DraftError = "saveError" | "quota" | "resumeError" | "discardError";
+type DraftError =
+  | "draft.saveError"
+  | "draft.quota"
+  | "draft.resumeError"
+  | "draft.discardError"
+  | "upload.rate"
+  | "upload.requestLimit";
 
 interface RecoveryView {
   phase: Phase;
@@ -34,6 +40,26 @@ export const initialRecovery: RecoveryView = { phase: "checking" };
 
 const errorCode = (error: unknown) =>
   error instanceof ApiError ? error.code : undefined;
+
+const draftErrorMessage = (
+  error: unknown,
+  fallback: DraftError
+): DraftError => {
+  switch (errorCode(error)) {
+    case "upload_quota_exceeded": {
+      return "draft.quota";
+    }
+    case "upload_rate_limit": {
+      return "upload.rate";
+    }
+    case "upload_request_limit": {
+      return "upload.requestLimit";
+    }
+    default: {
+      return fallback;
+    }
+  }
+};
 
 const failurePhase = (error: unknown) => {
   switch (errorCode(error)) {
@@ -186,7 +212,7 @@ export class EditorDraftRecovery {
     const current = { id: crypto.randomUUID(), keepalive: leaving };
     const body = encodeEditorDraft(status, document, current.id, previous?.id);
     if (!body) {
-      this.publish({ ...this.view, error: "quota" });
+      this.publish({ ...this.view, error: "draft.quota" });
       return;
     }
 
@@ -203,10 +229,7 @@ export class EditorDraftRecovery {
       if (this.inFlight === current && this.view.phase === "active") {
         this.publish({
           ...this.view,
-          error:
-            errorCode(error) === "upload_quota_exceeded"
-              ? "quota"
-              : "saveError",
+          error: draftErrorMessage(error, "draft.saveError"),
           phase: next ?? "active",
         });
       }
@@ -219,7 +242,11 @@ export class EditorDraftRecovery {
   }
 
   onPageHide = () => {
-    void this.flush(true, this.view.error === "saveError");
+    const { error } = this.view;
+    void this.flush(
+      true,
+      error === "draft.saveError" || error === "upload.rate"
+    );
   };
 
   retrySave = () => {
@@ -243,7 +270,7 @@ export class EditorDraftRecovery {
       this.publish({
         ...this.view,
         busy: false,
-        error: "resumeError",
+        error: draftErrorMessage(error, "draft.resumeError"),
         phase: failurePhase(error) ?? "offer",
       });
     }
@@ -263,6 +290,7 @@ export class EditorDraftRecovery {
         this.publish({ ...this.view, busy: false, phase: next });
         return;
       }
+      const message = draftErrorMessage(error, "draft.discardError");
       // Deletion might already be committed. Reload the revision and give the
       // user a way to retry any cleanup that remains.
       try {
@@ -273,13 +301,13 @@ export class EditorDraftRecovery {
           this.activate(current);
         } else {
           this.publish({
-            error: "discardError",
+            error: message,
             phase: "offer",
             status: current,
           });
         }
       } catch {
-        this.publish({ ...this.view, busy: false, error: "discardError" });
+        this.publish({ ...this.view, busy: false, error: message });
       }
     }
   };

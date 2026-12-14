@@ -45,6 +45,7 @@ var (
 // Backend holds the storage operations used by direct upload sessions.
 type Backend interface {
 	Key(Kind, uuid.UUID, uuid.UUID, time.Time) (Key, error)
+	PresignTTL() time.Duration
 	ReadManifest(context.Context, Key) ([]byte, string, error)
 	SaveManifest(context.Context, Key, string, []byte) error
 	PresignPut(context.Context, Key, int64, string) (SignedRequest, error)
@@ -142,12 +143,24 @@ func (s *Store) Retention() time.Duration {
 	return s.retention
 }
 
+func (s *Store) PresignTTL() time.Duration {
+	return s.presignTTL
+}
+
 // Key identifies an object in a trusted project. It cannot be built from a raw
 // storage path or a filename.
 type Key struct {
 	path      string
 	kind      Kind
 	expiresAt time.Time
+}
+
+// WithDeadline can shorten the deadline for a signed request without changing the object.
+func (k Key) WithDeadline(deadline time.Time) Key {
+	if deadline.Before(k.expiresAt) {
+		k.expiresAt = deadline
+	}
+	return k
 }
 
 // Key derives an object key from server-assigned IDs and a project deadline.

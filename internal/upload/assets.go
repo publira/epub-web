@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -116,11 +117,15 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 		return nil, err
 	}
 	assets := make([]asset, len(ids))
+	var putDeadline time.Time
 	err := s.edit(ctx, func(state *ledger, _ bool) error {
 		p, err := s.project(state, projectID, mode, mode != "")
 		if err != nil {
 			return err
 		}
+		// Leave time for the manifest write and signing. Every URL is capped
+		// at this deadline, including a grant racing with project discard.
+		putDeadline = minTime(s.session.Expires, s.now().Add(s.store.PresignTTL()+time.Minute).Truncate(time.Second))
 		for i, id := range ids {
 			a, exists := p.Assets[id]
 			if a.Discarded || (!exists && mode == "") {
@@ -140,6 +145,9 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 					return ErrQuota
 				}
 				a.Attempts++
+				if !p.PutExpires.IsZero() && p.PutExpires.Before(putDeadline) {
+					p.PutExpires = putDeadline
+				}
 			}
 			p.Assets[id] = a
 			assets[i] = a
@@ -176,7 +184,7 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 			return nil, err
 		}
 		// Fixed MIME type keeps arbitrary user-selected content out of metadata.
-		signed, err := s.store.PresignPut(ctx, key, assets[i].Size, "application/octet-stream")
+		signed, err := s.store.PresignPut(ctx, key.WithDeadline(putDeadline), assets[i].Size, "application/octet-stream")
 		if err != nil {
 			return nil, err
 		}

@@ -10,6 +10,43 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestDraftSavesShareMinuteLimitWithoutSpendingSessionRequests(t *testing.T) {
+	ctx := t.Context()
+	service := testSession(newTestStore(t))
+	now := service.now().Truncate(time.Minute)
+	service.now = func() time.Time { return now }
+	draft, err := service.ReadDraft(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.access(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	for range maxPerMinute - 1 {
+		draft, err = service.SaveDraft(ctx, DraftSave{DraftVersion: draft.DraftVersion})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := service.SaveDraft(ctx, DraftSave{DraftVersion: draft.DraftVersion}); !errors.Is(err, ErrRate) {
+		t.Fatalf("draft save at minute limit = %v", err)
+	}
+	if err := service.access(ctx, false); !errors.Is(err, ErrRate) {
+		t.Fatalf("upload request at minute limit = %v", err)
+	}
+	now = now.Add(time.Minute)
+	if _, err := service.SaveDraft(ctx, DraftSave{DraftVersion: draft.DraftVersion}); err != nil {
+		t.Fatalf("draft save in the next minute: %v", err)
+	}
+	state, err := service.snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Total != 1 || state.Requests != 1 {
+		t.Fatalf("request counters after minute reset: total = %d, minute = %d", state.Total, state.Requests)
+	}
+}
+
 func TestDraftRestoresCompletedPUTAndChecksObjectPresence(t *testing.T) {
 	store := newTestStore(t)
 	service := testSession(store)

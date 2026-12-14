@@ -236,6 +236,35 @@ describe(DraftRecovery, () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it("shows the draft save rate limit and saves the same edits on retry", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ ...savedStatus(), saved: false }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "upload_rate_limit", message: "Rate limit" },
+          {
+            status: 429,
+          }
+        )
+      )
+      .mockResolvedValueOnce(Response.json(savedStatus()));
+    vi.stubGlobal("fetch", fetcher);
+    showEditor();
+    await vi.waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Edit title" }).closest("[inert]")
+      ).toBeNull();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit title" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/wait a minute, then try again/iu);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Changed")).toBeTruthy();
+  });
+
   it("hands off the latest changes on page hide while autosave is still pending", async () => {
     const saving = Promise.withResolvers<Response>();
     const fetcher = vi

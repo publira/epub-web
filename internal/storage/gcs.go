@@ -68,6 +68,10 @@ func (s *gcsStore) Key(kind Kind, project, object uuid.UUID, expiresAt time.Time
 	return deriveKey(kind, project, object, expiresAt, s.settings.Retention)
 }
 
+func (s *gcsStore) PresignTTL() time.Duration {
+	return s.settings.PresignTTL
+}
+
 func (s *gcsStore) PresignPut(ctx context.Context, key Key, size int64, contentType string) (SignedRequest, error) {
 	if err := key.checkUpload(size); err != nil {
 		return SignedRequest{}, err

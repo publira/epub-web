@@ -106,7 +106,7 @@ func (s Service) SaveDraft(ctx context.Context, save DraftSave) (DraftStatus, er
 			return DraftStatus{}, err
 		}
 	}
-	if err := s.access(ctx, true); err != nil {
+	if err := s.chargeAccess(ctx, true, draftSaveAccess); err != nil {
 		return DraftStatus{}, err
 	}
 	revision, err := uuid.NewRandom()
@@ -314,13 +314,11 @@ func (s Service) DiscardDraft(ctx context.Context, version DraftVersion) (DraftS
 			record = draftRecord{Revision: revision, Cleanup: record.Document.Projects}
 			for _, id := range record.Cleanup {
 				p := state.Projects[id]
-				if p == nil && len(state.Projects) < maxProjects {
+				if p == nil {
 					p = &project{Assets: make(map[uuid.UUID]asset)}
 					state.Projects[id] = p
 				}
-				if p != nil {
-					p.revoke()
-				}
+				p.revoke()
 			}
 			state.Draft = record
 		}

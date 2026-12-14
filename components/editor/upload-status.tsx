@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 import { useAppIntl } from "#lib/hooks";
-import { getApiErrorMessage } from "#lib/mutations";
+import { ApiError, getApiErrorMessage } from "#lib/mutations";
 import { emptyUploadProgress } from "#lib/uploads";
 import type { UploadFileProgress, UploadQueue } from "#lib/uploads";
 
@@ -88,8 +88,10 @@ export const DiscardUploads = ({
   disabled,
   onDiscard,
 }: DiscardUploadsProps) => {
-  const { t } = useAppIntl();
-  const { canDiscard, deleting, deletionFailed } = useUploadProgress(queue);
+  const intl = useAppIntl();
+  const { t } = intl;
+  const { canDiscard, deleting, deletionError, deletionFailed } =
+    useUploadProgress(queue);
   if (!(canDiscard || deleting || deletionFailed)) {
     return null;
   }
@@ -114,7 +116,13 @@ export const DiscardUploads = ({
       {deletionFailed && (
         <div className="flex flex-wrap items-center gap-2">
           <output className="text-destructive">
-            {t("upload.deletionFailed")}
+            {deletionError instanceof ApiError &&
+            (deletionError.code === "upload_rate_limit" ||
+              deletionError.code === "upload_request_limit")
+              ? getApiErrorMessage(deletionError, {
+                  defaultMessageKey: "upload.deletionFailed",
+                })(intl)
+              : t("upload.deletionFailed")}
           </output>
           <Button
             type="button"
