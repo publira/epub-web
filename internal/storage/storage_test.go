@@ -52,7 +52,7 @@ func newStore(t *testing.T) *Store {
 
 func newKey(t *testing.T, store *Store, kind Kind) Key {
 	t.Helper()
-	key, err := store.Key(kind, uuid.New(), uuid.New(), time.Now().Add(store.Retention()))
+	key, err := store.Key(kind, uuid.New(), uuid.New(), time.Now().Add(store.retention))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestPresign(t *testing.T) {
 	t.Setenv("EPUB_WEB_S3_PRESIGN_TTL", "3m")
 	t.Setenv("EPUB_WEB_S3_RETENTION", "48h")
 	store := newStore(t)
-	if store.Retention() != 48*time.Hour {
+	if store.retention != 48*time.Hour {
 		t.Fatal("retention setting was ignored")
 	}
 
@@ -233,17 +233,15 @@ func TestStorageConfigurationAndCredentialChain(t *testing.T) {
 	}
 }
 
-func TestExpiredObjectsCanOnlyBeDeleted(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete || !strings.HasPrefix(r.URL.Path, "/"+testBucket+"/epub-web/tmp/outputs/") {
-			t.Error("unexpected storage request for expired object")
-		}
-		w.WriteHeader(http.StatusNoContent)
+func TestExpiredObjectsAreRejectedBeforeContactingStorage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("unexpected storage request for expired object")
+		w.WriteHeader(http.StatusBadRequest)
 	}))
 	defer server.Close()
 	setStorageEnvironment(t, server.URL)
 	store := newStore(t)
-	tooLate := time.Now().Add(store.Retention() + time.Hour)
+	tooLate := time.Now().Add(store.retention + time.Hour)
 	if _, err := store.Key(Output, uuid.New(), uuid.New(), tooLate); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("allowing a project deadline beyond retention: %v", err)
 	}
@@ -255,11 +253,11 @@ func TestExpiredObjectsCanOnlyBeDeleted(t *testing.T) {
 	if _, err := store.Stat(t.Context(), key); !errors.Is(err, ErrExpired) {
 		t.Fatalf("Stat on expired object: %v", err)
 	}
-	if r, err := store.Open(t.Context(), key); !errors.Is(err, ErrExpired) {
+	if r, err := store.OpenMatching(t.Context(), key, "revision"); !errors.Is(err, ErrExpired) {
 		if r != nil {
 			_ = r.Close()
 		}
-		t.Fatalf("Open on expired object: %v", err)
+		t.Fatalf("OpenMatching on expired object: %v", err)
 	}
 	if _, err := store.PresignGet(t.Context(), key); !errors.Is(err, ErrExpired) {
 		t.Fatalf("PresignGet on expired object: %v", err)
@@ -269,9 +267,6 @@ func TestExpiredObjectsCanOnlyBeDeleted(t *testing.T) {
 		return nil
 	}); !errors.Is(err, ErrExpired) {
 		t.Fatalf("Write on expired object: %v", err)
-	}
-	if err := store.Delete(t.Context(), key); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -303,7 +298,7 @@ func TestS3RoundTrip(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		for _, key := range []Key{input, output} {
-			if err := store.Delete(ctx, key); err != nil {
+			if _, err := store.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &store.bucket, Key: &key.path}); err != nil {
 				t.Error(err)
 			}
 		}
@@ -356,20 +351,20 @@ func TestS3RoundTrip(t *testing.T) {
 		t.Fatal("local S3 exposed the object anonymously")
 	}
 
-	reader, err := store.Open(ctx, input)
+	reader, err := store.OpenMatching(ctx, input, info.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = reader.Close() }()
 	body, err := io.ReadAll(reader)
 	if err != nil || string(body) != "image" {
-		t.Fatalf("Open returned %q, %v", body, err)
+		t.Fatalf("OpenMatching returned %q, %v", body, err)
 	}
-	if err := store.Delete(ctx, input); err != nil {
+	if err := store.Seal(ctx, input); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Stat(ctx, input); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("Stat on deleted object: %v", err)
+	if sealed, err := store.Stat(ctx, input); err != nil || sealed.Size != 0 {
+		t.Fatalf("Stat on sealed object = %+v, %v", sealed, err)
 	}
 }
 

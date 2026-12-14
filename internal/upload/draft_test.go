@@ -233,3 +233,70 @@ func TestClosingDraftSaveSupersedesOnlyItsOwnEarlierWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftDownloadOnlySignsConfirmedInputsAndPublishedOutputs(t *testing.T) {
+	s := testSession(newTestStore(t))
+	projectID, extractID, discardedID := uuid.New(), uuid.New(), uuid.New()
+	confirmed, unconfirmed, removed := uuid.New(), uuid.New(), uuid.New()
+	output, pending, image, archive := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if err := s.edit(t.Context(), func(state *ledger, _ bool) error {
+		state.Projects = map[uuid.UUID]*project{
+			projectID: {
+				Mode: Build,
+				Assets: map[uuid.UUID]asset{
+					confirmed:   {Revision: "confirmed"},
+					unconfirmed: {Size: 3},
+					removed:     {Revision: "confirmed", Discarded: true},
+				},
+				BuildOutputs:   map[uuid.UUID]bool{output: true},
+				PendingOutputs: map[uuid.UUID]bool{pending: false},
+			},
+			extractID: {
+				Mode: Extract, Archive: archive, Extracted: map[uuid.UUID]File{image: {ID: image}},
+			},
+			discardedID: {
+				Mode: Build, Discarded: true, Assets: map[uuid.UUID]asset{confirmed: {Revision: "confirmed"}},
+			},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		ref  DraftRef
+		want error
+	}{
+		{"confirmed input", DraftRef{Project: projectID, Asset: confirmed, Kind: "input"}, nil},
+		{"unconfirmed input", DraftRef{Project: projectID, Asset: unconfirmed, Kind: "input"}, ErrMissing},
+		{"discarded input", DraftRef{Project: projectID, Asset: removed, Kind: "input"}, ErrMissing},
+		{"build output", DraftRef{Project: projectID, Asset: output, Kind: "output"}, nil},
+		{"extracted image", DraftRef{Project: extractID, Asset: image, Kind: "output"}, nil},
+		{"extraction archive", DraftRef{Project: extractID, Asset: archive, Kind: "output"}, nil},
+		{"pending output", DraftRef{Project: projectID, Asset: pending, Kind: "output"}, ErrMissing},
+		{"input requested as output", DraftRef{Project: projectID, Asset: confirmed, Kind: "output"}, ErrMissing},
+		{"discarded project", DraftRef{Project: discardedID, Asset: confirmed, Kind: "input"}, ErrMissing},
+		{"unknown project", DraftRef{Project: uuid.New(), Asset: confirmed, Kind: "input"}, ErrMissing},
+		{"invalid kind", DraftRef{Project: projectID, Asset: confirmed, Kind: "other"}, ErrInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			signed, err := s.DraftDownload(t.Context(), tc.ref)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("DraftDownload error = %v, want %v", err, tc.want)
+			}
+			if tc.want != nil {
+				if signed.URL != "" {
+					t.Fatal("rejected draft download returned a signed URL")
+				}
+				return
+			}
+			projectKey := s.projectKey(tc.ref.Project)
+			objectID := tc.ref.Asset
+			if tc.ref.Kind == "input" {
+				objectID = uuid.NewSHA1(projectKey, objectID[:])
+			}
+			assertDownloadPath(t, signed, "/"+tc.ref.Kind+"s/"+projectKey.String()+"/"+objectID.String())
+		})
+	}
+}

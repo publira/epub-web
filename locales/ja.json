@@ -452,8 +452,6 @@
   },
   "limits": {
     "assetSize": "画像1枚あたり最大 {size}",
-    "extractAssetSize": "抽出対象の画像は1枚あたり最大 {size}",
-    "extractImagePixels": "抽出対象の画像解像度は最大 {max, number} px",
     "imagePixels": "画像の解像度は最大 {max, number} px",
     "pages": "EPUBは最大 {max, number} ページ",
     "requestSize": "1リクエストあたり最大 {size, number} MiB",
