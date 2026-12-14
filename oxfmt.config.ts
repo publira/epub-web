@@ -10,6 +10,8 @@ export default defineConfig({
     ),
     ".agents/skills/**",
     ".next/**",
+    // Release Please writes the changelog in its own format.
+    "CHANGELOG.md",
     "next-env.d.ts",
     "pnpm-lock.yaml",
   ],

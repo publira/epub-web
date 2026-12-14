@@ -60,7 +60,7 @@ Import shared modules through `#lib/*`, `#components/*`, and `#locales`; relativ
 
 ## CI and release
 
-`release.yml` pushes `ghcr.io/publira/epub-web` when a GitHub Release is published. Next.js cannot cross-compile Go, so each architecture builds on a runner of its own. Actions are pinned to a commit SHA with the version in a trailing comment, and base images are digest-pinned behind a readable tag. Keep both forms so Renovate can keep updating them.
+Release Please manages release pull requests, tags, and GitHub Releases from Conventional Commits on `main`. `release.yml` pushes `ghcr.io/publira/epub-web` when called by the Release Please workflow or when a GitHub Release is published manually. Next.js cannot cross-compile Go, so each architecture builds on a runner of its own. Actions are pinned to a commit SHA with the version in a trailing comment, and base images are digest-pinned behind a readable tag. Keep both forms so Renovate can keep updating them.
 
 ## Skill packages
 
