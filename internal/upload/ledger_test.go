@@ -3,11 +3,13 @@ package upload
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -81,7 +83,7 @@ func (s *testStore) Stat(_ context.Context, key storage.Key) (storage.Object, er
 }
 
 func (s *testStore) OpenMatching(_ context.Context, key storage.Key, revision string) (io.ReadCloser, error) {
-	if revision != "confirmed-revision" || s.objects[key] == nil {
+	if (revision != "" && revision != "confirmed-revision") || s.objects[key] == nil {
 		return nil, storage.ErrNotFound
 	}
 	return io.NopCloser(bytes.NewReader(s.objects[key])), nil
@@ -200,5 +202,173 @@ func TestSessionRequestLimitAllowsDraftSavesAndResetsWithNewSession(t *testing.T
 	visit(cookie)
 	if _, err := service.Sign(ctx, project, Build, []File{file}); err != nil {
 		t.Fatalf("sign with a fresh session: %v", err)
+	}
+}
+
+func TestSessionAdmissionResetsAtTheNextHour(t *testing.T) {
+	store := newTestStore(t)
+	now := time.Now().Truncate(time.Hour)
+	newSession := func() Service {
+		return Service{
+			store:   store,
+			session: Session{ID: uuid.New(), Expires: now.Add(2 * time.Hour)},
+			now:     func() time.Time { return now },
+		}
+	}
+	ctx := t.Context()
+	first := newSession()
+	if err := first.access(ctx, false); !errors.Is(err, ErrMissing) {
+		t.Fatalf("access without creation = %v, want ErrMissing", err)
+	}
+	if err := first.access(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < maxSessions; i++ {
+		if err := newSession().access(ctx, true); err != nil {
+			t.Fatalf("admit session %d: %v", i+1, err)
+		}
+	}
+	next := newSession()
+	if err := next.access(ctx, true); !errors.Is(err, ErrRate) {
+		t.Fatalf("admit beyond the hourly limit = %v, want ErrRate", err)
+	}
+	if err := first.admit(ctx); err != nil {
+		t.Fatalf("previously admitted session was blocked: %v", err)
+	}
+	now = now.Add(time.Hour)
+	if err := next.access(ctx, true); err != nil {
+		t.Fatalf("admission did not reset at the next hour: %v", err)
+	}
+}
+
+func TestCleanupHasSeparateMinuteAndSessionAllowances(t *testing.T) {
+	s := testSession(newTestStore(t))
+	now := s.now().Truncate(time.Minute)
+	s.now = func() time.Time { return now }
+	ctx := t.Context()
+	for i := range maxPerMinute {
+		if err := s.access(ctx, true); err != nil {
+			t.Fatalf("access %d: %v", i+1, err)
+		}
+	}
+	if err := s.access(ctx, true); !errors.Is(err, ErrRate) {
+		t.Fatalf("access above the minute limit = %v, want ErrRate", err)
+	}
+
+	const perMinute = 60
+	for i := range maxRequests {
+		if i > 0 && i%perMinute == 0 {
+			now = now.Add(time.Minute)
+		}
+		if err := s.chargeAccess(ctx, false, cleanupAccess); err != nil {
+			t.Fatalf("cleanup %d: %v", i+1, err)
+		}
+		if i == perMinute-1 {
+			if err := s.chargeAccess(ctx, false, cleanupAccess); !errors.Is(err, ErrRate) {
+				t.Fatalf("cleanup above the minute limit = %v, want ErrRate", err)
+			}
+		}
+	}
+	now = now.Add(time.Minute)
+	if err := s.chargeAccess(ctx, false, cleanupAccess); !errors.Is(err, ErrRequests) {
+		t.Fatalf("cleanup above the session limit = %v, want ErrRequests", err)
+	}
+	if err := s.access(ctx, false); err != nil {
+		t.Fatalf("cleanup spent the regular session allowance: %v", err)
+	}
+	state, err := s.snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Total != maxPerMinute+1 || state.TotalDeletions != maxRequests {
+		t.Fatalf("request totals = %d regular, %d cleanup", state.Total, state.TotalDeletions)
+	}
+}
+
+func TestManifestFitsFullDraftAndExtractionAllowances(t *testing.T) {
+	s := testSession(newTestStore(t))
+	// Quotes require two JSON bytes each. Use the maximum accepted name
+	// length for both input records and extracted image descriptors.
+	name := strings.Repeat(`"`, 255)
+	editorPrefix, editorSuffix := `{"title":"`, `"}`
+	editor := json.RawMessage(editorPrefix + strings.Repeat("a", MaxDraftBytes-len(editorPrefix)-len(editorSuffix)) + editorSuffix)
+	doc := DraftDocument{Version: 1, Editor: editor}
+	state := ledger{
+		Projects:       make(map[uuid.UUID]*project),
+		Assets:         maxTotalAssets,
+		Bytes:          maxTotalSize,
+		OutputBytes:    maxTotalSize,
+		OutputImages:   2 * maxTotalAssets,
+		Requests:       maxPerMinute,
+		Total:          maxRequests,
+		Deletions:      60,
+		TotalDeletions: maxRequests,
+	}
+	const extractProjects = 2 * maxTotalAssets / MaxAssets
+	const buildProjects = maxProjects - extractProjects
+	const buildAssets = maxTotalAssets - extractProjects
+	for i := range maxProjects {
+		projectID := uuid.New()
+		doc.Projects = append(doc.Projects, projectID)
+		p := &project{
+			Mode: Extract, Assets: make(map[uuid.UUID]asset),
+			Lease: uuid.New(), LeaseEnd: s.now().Add(ConversionTimeout),
+			PutExpires: s.session.Expires,
+		}
+		state.Projects[projectID] = p
+		inputCount := 1
+		if i < extractProjects {
+			p.Extracted = make(map[uuid.UUID]File, MaxAssets)
+			p.Archive = uuid.New()
+			for range MaxAssets {
+				file := File{ID: uuid.New(), Name: name, Size: maxTotalSize / (4 * maxTotalAssets)}
+				p.Extracted[file.ID] = file
+			}
+		} else {
+			p.Mode = Build
+			p.BuildOutputs = map[uuid.UUID]bool{uuid.New(): true}
+			inputCount = buildAssets / buildProjects
+			if i-extractProjects < buildAssets%buildProjects {
+				inputCount++
+			}
+		}
+		for range inputCount {
+			p.Assets[uuid.New()] = asset{
+				Name: name, Size: maxTotalSize / maxTotalAssets,
+				Attempts: maxAttempts, Revision: `"` + strings.Repeat("f", 32) + `-10000"`,
+			}
+		}
+	}
+	for i := range 3*MaxAssets + 3 {
+		doc.Refs = append(doc.Refs, DraftRef{Project: doc.Projects[i%maxProjects], Asset: uuid.New(), Kind: "output"})
+	}
+	if err := doc.validate(); err != nil {
+		t.Fatalf("invalid maximum-size draft fixture: %v", err)
+	}
+	state.Draft = draftRecord{
+		Document: &doc, Revision: uuid.New(), WriteID: uuid.New(), BaseRevision: uuid.New(),
+	}
+	for range maxRequests {
+		state.Projects[uuid.New()] = &project{Discarded: true, Cleaned: true}
+	}
+
+	ctx := t.Context()
+	if err := s.edit(ctx, func(current *ledger, _ bool) error {
+		*current = state
+		return nil
+	}); err != nil {
+		t.Fatalf("saving the full ledger under the %d-byte limit: %v", storage.MaxManifestBytes, err)
+	}
+	key, err := s.ledgerKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _, err := s.store.ReadManifest(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("full session ledger uses %d of %d bytes", len(data), storage.MaxManifestBytes)
+	if len(data) >= storage.MaxManifestBytes {
+		t.Fatalf("ledger uses %d bytes, want less than %d", len(data), storage.MaxManifestBytes)
 	}
 }

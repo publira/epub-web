@@ -3,9 +3,11 @@ package upload
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/publira/epub-web/internal/storage"
 )
 
 func TestConversionVerifiesInputsAndRejectsDuplicateWork(t *testing.T) {
@@ -50,4 +52,128 @@ func TestConversionVerifiesInputsAndRejectsDuplicateWork(t *testing.T) {
 		t.Fatalf("released conversion could not be retried: %v", err)
 	}
 	retry.End(t.Context())
+}
+
+func TestBeginSelectionUsesPublishedImagesInRequestOrder(t *testing.T) {
+	store := newTestStore(t)
+	s := testSession(store)
+	ctx := t.Context()
+	projectID := uuid.New()
+	first := File{ID: uuid.New(), Name: "one.png", Size: 1}
+	second := File{ID: uuid.New(), Name: "two.png", Size: 2}
+	archive, pending := uuid.New(), uuid.New()
+	if err := s.edit(ctx, func(state *ledger, _ bool) error {
+		state.Projects = map[uuid.UUID]*project{
+			projectID: {
+				Mode: Extract, Archive: archive,
+				Extracted:      map[uuid.UUID]File{first.ID: first, second.ID: second},
+				PendingOutputs: map[uuid.UUID]bool{pending: false},
+			},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{archive, pending} {
+		if _, err := s.BeginSelection(ctx, projectID, []uuid.UUID{id}); !errors.Is(err, ErrMissing) {
+			t.Fatalf("selecting an unpublished image or ZIP = %v, want ErrMissing", err)
+		}
+	}
+
+	ids := []uuid.UUID{second.ID, first.ID}
+	conversion, err := s.BeginSelection(ctx, projectID, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BeginSelection(ctx, projectID, ids); !errors.Is(err, ErrBusy) {
+		t.Fatalf("overlapping selection = %v, want ErrBusy", err)
+	}
+	if len(conversion.Inputs) != len(ids) {
+		t.Fatalf("selection has %d inputs, want %d", len(conversion.Inputs), len(ids))
+	}
+	for i, file := range []File{second, first} {
+		key, err := s.outputKey(projectID, file.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := strings.Repeat("x", int(file.Size))
+		store.objects[key] = []byte(content)
+		input := conversion.Inputs[i]
+		var copied bytes.Buffer
+		if err := conversion.Copy(ctx, &copied, input); err != nil {
+			t.Fatal(err)
+		}
+		if input.Name != file.Name || input.Size != file.Size || copied.String() != content {
+			t.Fatalf("selection input %d = %q (%d bytes), contents %q", i, input.Name, input.Size, copied.String())
+		}
+	}
+	conversion.End(ctx)
+	retry, err := s.BeginSelection(ctx, projectID, ids)
+	if err != nil {
+		t.Fatalf("selection after lease release: %v", err)
+	}
+	retry.End(ctx)
+}
+
+func TestExtractDownloadOnlySignsPublishedExtractionObjects(t *testing.T) {
+	store := newTestStore(t)
+	s := testSession(store)
+	ctx := t.Context()
+	projectID, buildID, discardedID, otherProject := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	image, archive, pending, build, foreign := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if err := s.edit(ctx, func(state *ledger, _ bool) error {
+		state.Projects = map[uuid.UUID]*project{
+			projectID: {
+				Mode:           Extract,
+				Extracted:      map[uuid.UUID]File{image: {ID: image}},
+				Archive:        archive,
+				PendingOutputs: map[uuid.UUID]bool{pending: false},
+			},
+			buildID:     {Mode: Build, BuildOutputs: map[uuid.UUID]bool{build: true}},
+			discardedID: {Mode: Extract, Discarded: true, Archive: archive},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	other := testSession(store)
+	if err := other.edit(ctx, func(state *ledger, _ bool) error {
+		state.Projects = map[uuid.UUID]*project{otherProject: {Mode: Extract, Archive: foreign}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		project uuid.UUID
+		asset   uuid.UUID
+		want    error
+	}{
+		{"image", projectID, image, nil},
+		{"archive", projectID, archive, nil},
+		{"pending output", projectID, pending, ErrMissing},
+		{"build output", buildID, build, ErrMissing},
+		{"discarded project", discardedID, archive, ErrMissing},
+		{"foreign project", otherProject, foreign, ErrMissing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			signed, err := s.ExtractDownload(t.Context(), tc.project, tc.asset)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("ExtractDownload error = %v, want %v", err, tc.want)
+			}
+			if tc.want == nil {
+				assertDownloadPath(t, signed, "/outputs/"+s.projectKey(tc.project).String()+"/"+tc.asset.String())
+			} else if signed.URL != "" {
+				t.Fatal("rejected download returned a signed URL")
+			}
+		})
+	}
+}
+
+func assertDownloadPath(t *testing.T, signed storage.SignedRequest, suffix string) {
+	t.Helper()
+	path, _, _ := strings.Cut(signed.URL, "?")
+	if !strings.HasSuffix(path, suffix) {
+		t.Fatal("download URL does not point to the expected session object")
+	}
 }

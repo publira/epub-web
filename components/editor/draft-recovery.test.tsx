@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getEmptyBuildValues } from "#components/build/build-draft";
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
@@ -49,26 +55,39 @@ const Editor = () => {
   );
 };
 
-const showEditor = (directUploads = true) => {
+const showEditor = async (directUploads = true) => {
   const drafts = createDrafts();
-  render(
-    <TestIntlProvider>
-      <AppConfigContext value={Promise.resolve({ directUploads } as AppConfig)}>
-        <EditorStateProvider drafts={drafts}>
-          <DraftRecovery>
-            <Editor />
-          </DraftRecovery>
-        </EditorStateProvider>
-      </AppConfigContext>
-    </TestIntlProvider>
-  );
+  await act(() => {
+    render(
+      <TestIntlProvider>
+        <AppConfigContext
+          value={Promise.resolve({ directUploads } as AppConfig)}
+        >
+          <EditorStateProvider drafts={drafts}>
+            <DraftRecovery>
+              <Editor />
+            </DraftRecovery>
+          </EditorStateProvider>
+        </AppConfigContext>
+      </TestIntlProvider>
+    );
+  });
   return drafts;
 };
 
+const advanceAutosave = async () => {
+  await act(() => vi.advanceTimersByTimeAsync(450));
+};
+
 describe(DraftRecovery, () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it("defaults to no profile for drafts saved before profile selection", () => {
@@ -121,11 +140,12 @@ describe(DraftRecovery, () => {
         Response.json({ available: document?.refs, discarded: [], document })
       );
     vi.stubGlobal("fetch", fetcher);
-    const drafts = showEditor();
+    const drafts = await showEditor();
 
-    const resume = await screen.findByRole("button", { name: "Resume draft" });
-    fireEvent.click(resume);
-    await screen.findByText("Recovered book");
+    const resume = screen.getByRole("button", { name: "Resume draft" });
+    await act(() => {
+      fireEvent.click(resume);
+    });
     expect(
       screen.getByText(/Select these files again.*pending\.png/u)
     ).toBeTruthy();
@@ -148,6 +168,7 @@ describe(DraftRecovery, () => {
       values: {
         chapters: [{ assetId: "first", id: "intro", title: "序章" }],
         profile: "kindle",
+        title: "Recovered book",
       },
     });
   });
@@ -195,15 +216,15 @@ describe(DraftRecovery, () => {
       .mockResolvedValueOnce(Response.json(savedStatus()))
       .mockResolvedValueOnce(Response.json({ ...savedStatus(), saved: false }));
     vi.stubGlobal("fetch", fetcher);
-    showEditor();
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Discard draft and delete files",
-      })
-    );
-    await vi.waitFor(() => {
-      expect(screen.queryByText("Resume your saved draft?")).toBeNull();
+    await showEditor();
+    await act(() => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Discard draft and delete files",
+        })
+      );
     });
+    expect(screen.queryByText("Resume your saved draft?")).toBeNull();
     expect(fetcher).toHaveBeenLastCalledWith(
       "/api/v1/uploads/draft",
       expect.objectContaining({ method: "DELETE" })
@@ -222,14 +243,11 @@ describe(DraftRecovery, () => {
         )
       );
     vi.stubGlobal("fetch", fetcher);
-    showEditor();
-    await vi.waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Edit title" }).closest("[inert]")
-      ).toBeNull();
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Edit title" }));
-    await screen.findByRole("alert");
+    await showEditor();
+    const edit = screen.getByRole("button", { name: "Edit title" });
+    expect(edit.closest("[inert]")).toBeNull();
+    fireEvent.click(edit);
+    await advanceAutosave();
     expect(screen.getByText(/changed in another tab/u)).toBeTruthy();
     expect(screen.getByText("Changed")).toBeTruthy();
     window.dispatchEvent(new Event("pagehide"));
@@ -250,17 +268,17 @@ describe(DraftRecovery, () => {
       )
       .mockResolvedValueOnce(Response.json(savedStatus()));
     vi.stubGlobal("fetch", fetcher);
-    showEditor();
-    await vi.waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Edit title" }).closest("[inert]")
-      ).toBeNull();
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Edit title" }));
-    const alert = await screen.findByRole("alert");
+    await showEditor();
+    const edit = screen.getByRole("button", { name: "Edit title" });
+    expect(edit.closest("[inert]")).toBeNull();
+    fireEvent.click(edit);
+    await advanceAutosave();
+    const alert = screen.getByRole("alert");
     expect(alert.textContent).toMatch(/wait a minute, then try again/iu);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(3);
     expect(screen.getByText("Changed")).toBeTruthy();
   });
@@ -273,16 +291,15 @@ describe(DraftRecovery, () => {
       .mockReturnValueOnce(saving.promise)
       .mockResolvedValueOnce(Response.json(savedStatus()));
     vi.stubGlobal("fetch", fetcher);
-    showEditor();
+    await showEditor();
     const edit = screen.getByRole("button", { name: "Edit title" });
-    await vi.waitFor(() => {
-      expect(edit.closest("[inert]")).toBeNull();
-    });
+    expect(edit.closest("[inert]")).toBeNull();
 
     fireEvent.click(edit);
-    await vi.waitFor(() => {
-      expect(fetcher).toHaveBeenCalledTimes(2);
-    });
+    await act(() => vi.advanceTimersByTimeAsync(449));
+    expect(fetcher).toHaveBeenCalledOnce();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(fetcher).toHaveBeenCalledTimes(2);
     fireEvent.click(edit);
     window.dispatchEvent(new Event("pagehide"));
 
@@ -306,14 +323,21 @@ describe(DraftRecovery, () => {
       },
     });
 
-    saving.resolve(
-      Response.json(
-        { code: "draft_conflict", message: "Earlier save arrived late" },
-        { status: 409 }
-      )
-    );
-    await screen.findByText(/Draft saved until/u);
-    expect(screen.queryByRole("alert")).toBeNull();
+    await act(() => {
+      saving.resolve(
+        Response.json(
+          { code: "draft_conflict", message: "Earlier save arrived late" },
+          { status: 409 }
+        )
+      );
+    });
+    expect({
+      alert: screen.queryByRole("alert"),
+      status: screen.queryByText(/Draft saved until/u)?.textContent,
+    }).toMatchObject({
+      alert: null,
+      status: expect.stringContaining("Draft saved until"),
+    });
   });
 
   it("shows an expired session instead of reopening a draft", async () => {
@@ -326,8 +350,8 @@ describe(DraftRecovery, () => {
         )
       );
     vi.stubGlobal("fetch", fetcher);
-    showEditor();
-    const alert = await screen.findByRole("alert");
+    await showEditor();
+    const alert = screen.getByRole("alert");
     expect(alert.textContent).toMatch(/temporary session expired/u);
     expect(screen.queryByRole("button", { name: "Resume draft" })).toBeNull();
   });
@@ -335,13 +359,10 @@ describe(DraftRecovery, () => {
   it("keeps disabled deployments in memory without calling the draft API", async () => {
     const fetcher = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetcher);
-    showEditor(false);
-    await vi.waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Edit title" }).closest("[inert]")
-      ).toBeNull();
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Edit title" }));
+    await showEditor(false);
+    const edit = screen.getByRole("button", { name: "Edit title" });
+    expect(edit.closest("[inert]")).toBeNull();
+    fireEvent.click(edit);
     expect(screen.getByText("Changed")).toBeTruthy();
     expect(fetcher).not.toHaveBeenCalled();
   });

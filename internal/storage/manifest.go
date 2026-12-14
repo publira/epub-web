@@ -10,7 +10,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-const MaxManifestBytes = 512 << 10
+// MaxManifestBytes leaves room for a full draft, escaped file names, and
+// project tombstones in the same session ledger.
+const MaxManifestBytes = 2 << 20
 
 var ErrManifestConflict = errors.New("temporary manifest changed")
 

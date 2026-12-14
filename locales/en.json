@@ -452,8 +452,6 @@
   },
   "limits": {
     "assetSize": "Up to {size} per image",
-    "extractAssetSize": "Up to {size} per extracted image",
-    "extractImagePixels": "Extracted image resolution up to {max, number} px",
     "imagePixels": "Image resolution up to {max, number} px",
     "pages": "Up to {max, plural, one {# page} other {# pages}} per EPUB",
     "requestSize": "Up to {size, number} MiB per request",

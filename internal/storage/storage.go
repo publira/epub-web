@@ -183,10 +183,6 @@ func newS3Store(ctx context.Context, settings config.S3Settings) (*Store, error)
 	}, nil
 }
 
-func (s *Store) Retention() time.Duration {
-	return s.retention
-}
-
 func (s *Store) PresignTTL() time.Duration {
 	return s.presignTTL
 }
@@ -369,11 +365,6 @@ func (s *Store) Stat(ctx context.Context, key Key) (Object, error) {
 	return Object{Size: aws.ToInt64(obj.ContentLength), ContentType: aws.ToString(obj.ContentType), Revision: aws.ToString(obj.ETag)}, nil
 }
 
-// Open streams an object until ctx is canceled or the caller closes the body.
-func (s *Store) Open(ctx context.Context, key Key) (io.ReadCloser, error) {
-	return s.OpenMatching(ctx, key, "")
-}
-
 // OpenMatching conditionally reads the same revision previously confirmed.
 func (s *Store) OpenMatching(ctx context.Context, key Key, etag string) (io.ReadCloser, error) {
 	if err := key.check(); err != nil {
@@ -392,18 +383,6 @@ func (s *Store) OpenMatching(ctx context.Context, key Key, etag string) (io.Read
 		return nil, ErrNotFound
 	}
 	return obj.Body, nil
-}
-
-// Delete also accepts expired keys so callers can request immediate cleanup.
-func (s *Store) Delete(ctx context.Context, key Key) error {
-	if key.path == "" {
-		return ErrInvalidKey
-	}
-	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &key.path})
-	if err != nil {
-		return storageError(ctx, "delete temporary object", err)
-	}
-	return nil
 }
 
 // Seal removes the bytes and metadata while keeping the key occupied. S3
