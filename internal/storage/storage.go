@@ -4,7 +4,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -63,7 +62,7 @@ func FromEnvironment(ctx context.Context) (Backend, error) {
 	if config.GCSBucket() != "" {
 		settings, err := config.GCS()
 		if err != nil {
-			return nil, err
+			return nil, configurationError("gcs", err)
 		}
 		store, err := newGCSStore(ctx, settings)
 		if err != nil {
@@ -72,8 +71,11 @@ func FromEnvironment(ctx context.Context) (Backend, error) {
 		return store, nil
 	}
 	settings, err := config.S3()
-	if err != nil || settings.Bucket == "" {
-		return nil, err
+	if err != nil {
+		return nil, configurationError("s3", err)
+	}
+	if settings.Bucket == "" {
+		return nil, nil
 	}
 	store, err := cachedS3Store(ctx, settings)
 	if err != nil {
@@ -147,7 +149,7 @@ func newS3Store(ctx context.Context, settings config.S3Settings) (*Store, error)
 		return nil, storageError(ctx, "load AWS configuration", err)
 	}
 	if cfg.Region == "" {
-		return nil, errors.New("set EPUB_WEB_S3_REGION or configure an AWS region")
+		return nil, configurationError("s3", errors.New("set EPUB_WEB_S3_REGION or configure an AWS region"))
 	}
 	if _, err := cfg.Credentials.Retrieve(ctx); err != nil {
 		return nil, storageError(ctx, "resolve S3 credentials", err)
@@ -455,7 +457,10 @@ func (s *Store) DeleteOutputs(ctx context.Context, project uuid.UUID, keep map[u
 			return storageError(ctx, "delete temporary outputs", err)
 		}
 		if len(deleted.Errors) > 0 {
-			return errors.New("could not delete all temporary outputs")
+			return &OperationError{
+				backend: "s3", operation: "delete temporary outputs", class: "partial_delete",
+				err: errors.New("could not delete all temporary outputs"),
+			}
 		}
 	}
 	return nil
@@ -464,19 +469,10 @@ func (s *Store) DeleteOutputs(ctx context.Context, project uuid.UUID, keep map[u
 // SDK errors can contain provider-supplied text or request details. Keep only
 // cancellation and HTTP status information at the application boundary.
 func storageError(ctx context.Context, operation string, err error) error {
-	if ctx.Err() != nil {
-		return fmt.Errorf("%s: %w", operation, ctx.Err())
-	}
+	var status int
 	var response interface{ HTTPStatusCode() int }
 	if errors.As(err, &response) {
-		switch status := response.HTTPStatusCode(); status {
-		case http.StatusNotFound:
-			return fmt.Errorf("%s: %w", operation, ErrNotFound)
-		case http.StatusPreconditionFailed:
-			return fmt.Errorf("%s: %w", operation, ErrAlreadyExists)
-		default:
-			return fmt.Errorf("%s: S3 returned HTTP %d", operation, status)
-		}
+		status = response.HTTPStatusCode()
 	}
-	return fmt.Errorf("%s failed", operation)
+	return providerError(ctx, "s3", "S3", operation, err, status)
 }

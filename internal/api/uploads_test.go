@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/publira/epub-web/internal/storage"
 	"github.com/publira/epub-web/internal/upload"
 )
 
@@ -59,14 +60,28 @@ func TestUploadErrorsDoNotLogProviderDetails(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	writeUploadError(w, errors.New("private-title.epub at https://storage.example/file?signature=session-secret"))
-	if w.Code != http.StatusServiceUnavailable || !strings.Contains(logs.String(), "temporary upload failed") {
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(logs.String(), "temporary upload failed") ||
+		!strings.Contains(logs.String(), "operation=temporary_upload error_class=upload_failure") {
 		t.Fatal("upload failure did not produce an error response and an operational log")
+	}
+	t.Setenv("EPUB_WEB_GCS_BUCKET", "")
+	t.Setenv("EPUB_WEB_S3_BUCKET", "private-bucket")
+	t.Setenv("EPUB_WEB_S3_ENDPOINT", "https://storage.example/?signature=session-secret")
+	_, err := storage.FromEnvironment(t.Context())
+	if err == nil {
+		t.Fatal("invalid storage configuration was accepted")
+	}
+	storageResponse := httptest.NewRecorder()
+	writeUploadError(storageResponse, err)
+	if storageResponse.Code != http.StatusServiceUnavailable ||
+		!strings.Contains(logs.String(), `backend=s3 operation="configure storage" error_class=invalid_configuration error="EPUB_WEB_S3_ENDPOINT`) {
+		t.Fatal("storage failure did not record its scrubbed cause and backend")
 	}
 	build := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/build", nil)
 	writeBuild(build, req, BuildRequest{Title: "private-title", Language: "private-language"}, nil, nil)
-	for _, marker := range []string{"private-title", "private-language", "storage.example", "session-secret"} {
-		if strings.Contains(logs.String(), marker) || strings.Contains(w.Body.String(), marker) {
+	for _, marker := range []string{"private-title", "private-language", "private-bucket", "storage.example", "session-secret"} {
+		if strings.Contains(logs.String(), marker) || strings.Contains(w.Body.String(), marker) || strings.Contains(storageResponse.Body.String(), marker) {
 			t.Fatal("upload failure exposed private details")
 		}
 	}

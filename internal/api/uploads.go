@@ -158,9 +158,14 @@ func writeUploadError(w http.ResponseWriter, err error) {
 	case errors.Is(err, upload.ErrAssetSize):
 		_ = writeHandledRequestError(w, newBadRequestError("asset_size_limit_exceeded", "Asset size limit exceeded.", err))
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		slog.LogAttrs(context.Background(), slog.LevelWarn, "temporary upload interrupted", operationErrorAttrs("temporary_upload", "interrupted", err)...)
 		_ = writeHandledRequestError(w, newRequestTimeoutError(err))
 	default:
-		slog.Error("temporary upload failed")
+		fallback := "upload_failure"
+		if errors.Is(err, errUploadUnavailable) {
+			fallback = "not_configured"
+		}
+		slog.LogAttrs(context.Background(), slog.LevelError, "temporary upload failed", operationErrorAttrs("temporary_upload", fallback, err)...)
 		writeJSONError(w, http.StatusServiceUnavailable, "upload_unavailable", "Temporary uploads are unavailable.")
 	}
 }

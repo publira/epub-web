@@ -20,6 +20,7 @@ import (
 
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/config"
+	"github.com/publira/epub-web/internal/logging"
 	"github.com/publira/epub-web/internal/publication"
 	_ "golang.org/x/image/webp"
 	"golang.org/x/sync/errgroup"
@@ -97,7 +98,8 @@ type Input interface {
 func Open(ctx context.Context, file Input) (*Book, error) {
 	size, err := getFileSize(file)
 	if err != nil {
-		slog.Error("extract: failed to get file size")
+		slog.Error("extract: failed to get file size", "operation", "seek_epub",
+			"error_class", logging.ErrorClass(err, "seek_failure"))
 		return nil, fmt.Errorf("%w: %w", ErrReadSize, err)
 	}
 
@@ -106,7 +108,8 @@ func Open(ctx context.Context, file Input) (*Book, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		slog.Warn("extract: failed to decode epub")
+		slog.Warn("extract: failed to decode epub", "operation", "decode_epub",
+			"error_class", logging.ErrorClass(err, "invalid_epub"))
 		return nil, fmt.Errorf("%w: %w", ErrInvalidEPUB, err)
 	}
 
@@ -124,7 +127,8 @@ func Open(ctx context.Context, file Input) (*Book, error) {
 		if errors.Is(err, errExtractBounds) {
 			return nil, fmt.Errorf("%w: %w", ErrInvalidEPUB, err)
 		}
-		slog.Error("extract: failed to extract images")
+		slog.Error("extract: failed to extract images", "operation", "collect_spine_images",
+			"error_class", logging.ErrorClass(err, "spine_image_failure"))
 		return nil, fmt.Errorf("%w: %w", ErrSpineImages, err)
 	}
 
@@ -239,7 +243,7 @@ func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) e
 	var eg errgroup.Group
 	eg.SetLimit(config.Workers())
 
-	for _, ref := range refs {
+	for i, ref := range refs {
 		eg.Go(func() error {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -259,7 +263,8 @@ func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) e
 				} else {
 					decodedMetrics, pixelErr := getAssetImageMetrics(ref.Asset)
 					if pixelErr != nil {
-						slog.Warn("extract: failed to decode image dimensions")
+						slog.Warn("extract: failed to decode image dimensions", "operation", "decode_image_config", "input_index", i,
+							"error_class", logging.ErrorClass(pixelErr, "image_config_failure"))
 						return fmt.Errorf("%w: %w", ErrImageDimensions, pixelErr)
 					}
 
@@ -330,7 +335,8 @@ func (b *Book) writeZIP(ctx context.Context, w io.Writer, withMetadata bool) err
 
 	for i, image := range b.Images {
 		if err := ctx.Err(); err != nil {
-			slog.Warn("extract: request canceled during zip stream")
+			slog.Warn("extract: request canceled during zip stream", "operation", "stream_zip", "input_index", i,
+				"error_class", logging.ErrorClass(err, "interrupted"))
 			return err
 		}
 
@@ -342,34 +348,40 @@ func (b *Book) writeZIP(ctx context.Context, w io.Writer, withMetadata bool) err
 		}
 		zf, err := zw.Create(name)
 		if err != nil {
-			slog.Error("extract: failed to create zip entry")
+			slog.Error("extract: failed to create zip entry", "operation", "create_zip_entry", "input_index", i,
+				"error_class", logging.ErrorClass(err, "zip_entry_failure"))
 			return err
 		}
 
 		rc, err := image.open()
 		if err != nil {
-			slog.Error("extract: failed to open asset")
+			slog.Error("extract: failed to open asset", "operation", "open_asset", "input_index", i,
+				"error_class", logging.ErrorClass(err, "asset_open_failure"))
 			return err
 		}
 
 		if err := copyImage(ctx, zf, rc, image.Size); err != nil {
 			_ = rc.Close()
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				slog.Warn("extract: request canceled while streaming zip")
+				slog.Warn("extract: request canceled while streaming zip", "operation", "stream_zip", "input_index", i,
+					"error_class", logging.ErrorClass(ctxErr, "interrupted"))
 				return ctxErr
 			}
-			slog.Error("extract: failed to write zip entry")
+			slog.Error("extract: failed to write zip entry", "operation", "write_zip_entry", "input_index", i,
+				"error_class", logging.ErrorClass(err, "zip_write_failure"))
 			return err
 		}
 
 		if err := rc.Close(); err != nil {
-			slog.Error("extract: failed to close asset")
+			slog.Error("extract: failed to close asset", "operation", "close_asset", "input_index", i,
+				"error_class", logging.ErrorClass(err, "asset_close_failure"))
 			return err
 		}
 	}
 
 	if err := zw.Close(); err != nil {
-		slog.Error("extract: failed to finalize zip")
+		slog.Error("extract: failed to finalize zip", "operation", "finalize_zip",
+			"error_class", logging.ErrorClass(err, "zip_finalize_failure"))
 		return err
 	}
 
