@@ -7,8 +7,17 @@ import { useEffect, useEffectEvent, useId, useRef } from "react";
 
 import type { BuildImport } from "#components/build/build-draft";
 import { getEmptyBuildValues } from "#components/build/build-draft";
+import {
+  ConversionControls,
+  ConversionSubmit,
+} from "#components/editor/conversion-controls";
 import { UploadPicker } from "#components/editor/upload-picker";
-import { DiscardUploads, UploadStatus } from "#components/editor/upload-status";
+import {
+  DiscardUploads,
+  FileUploadBar,
+  UploadErrors,
+  useUploadProgress,
+} from "#components/editor/upload-status";
 import { createBuildAsset, isBuildAsset } from "#lib/build";
 import { importChapterMarkers } from "#lib/build-chapters";
 import { formatSizeLabel } from "#lib/format";
@@ -36,7 +45,6 @@ import {
   useSelectionOrder,
   whileRunning,
 } from "../editor/editor-state";
-import { LimitNotes } from "../limit-notes";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
@@ -115,6 +123,7 @@ export const ExtractForm = () => {
   );
   const config = useAppConfigPromise();
   const uploads = useDraftUploads("extract");
+  const [upload] = useUploadProgress(uploads.queue).files;
 
   const [selected, setSelected] = useDraftState<string[]>(
     "extract.selected",
@@ -525,101 +534,109 @@ export const ExtractForm = () => {
   };
 
   return (
-    <Card className="relative min-w-0 space-y-2 p-fluid-sm" {...dragProps}>
+    <Card className="relative grid min-w-0 gap-4 p-fluid-sm" {...dragProps}>
       {isFormDragOver && <DropOverlay message={t("extract.dropOverlay")} />}
 
-      <LimitNotes
-        kinds={["requestSize", "assetSize", "imagePixels", "timeout"]}
-        title={t("extract.limits.title")}
-      />
+      <UploadErrors queue={uploads.queue} disabled={busy} />
 
-      <form className="grid gap-4" onSubmit={handleSubmit}>
-        <form.Field
-          name="extractFile"
-          validators={{
-            onSubmit: ({ value }) =>
-              value ? undefined : localized("extract.error.selectEpub"),
-          }}
-        >
-          {(field) => (
-            <div className="grid gap-1.5 font-medium">
-              <label
-                id={`${fieldId}-epub-label`}
-                className="m-0"
-                htmlFor={`${fieldId}-epub`}
+      <form onSubmit={handleSubmit}>
+        <ConversionControls
+          picker={
+            <form.Field
+              name="extractFile"
+              validators={{
+                onSubmit: ({ value }) =>
+                  value ? undefined : localized("extract.error.selectEpub"),
+              }}
+            >
+              {(field) => (
+                <UploadPicker
+                  ref={fileInput}
+                  error={field.state.meta.errors[0]?.(intl)}
+                  id={`${fieldId}-epub`}
+                  accept=".epub,application/epub+zip"
+                  ctaText={t("extract.epubPicker.cta")}
+                  label={t("extract.epub")}
+                  hasSelection={!!extractFile}
+                  help={<p className="m-0">{t("extract.epubPicker.helper")}</p>}
+                  limitKinds={[
+                    "requestSize",
+                    "assetSize",
+                    "imagePixels",
+                    "timeout",
+                  ]}
+                  limitTitle={t("extract.limits.title")}
+                  selected={t("extract.selected", {
+                    name: extractFile?.name ?? t("extract.selectedNone"),
+                  })}
+                  uploadBar={
+                    upload?.file === extractFile && (
+                      <FileUploadBar progress={upload} />
+                    )
+                  }
+                  disabled={busy}
+                  onFileChange={handleExtractFileChange}
+                />
+              )}
+            </form.Field>
+          }
+          actions={
+            <>
+              <ConversionSubmit
+                pending={isSubmitting}
+                disabled={actionsDisabled}
               >
-                {t("extract.epub")}{" "}
-                <span className="text-destructive" aria-hidden="true">
-                  *
-                </span>
-                <span className="sr-only">{t("common.required")}</span>
-              </label>
-              <UploadPicker
-                ref={fileInput}
-                id={`${fieldId}-epub`}
-                accept=".epub,application/epub+zip"
-                ctaText={t("extract.epubPicker.cta")}
-                helperText={t("extract.epubPicker.helper")}
-                aria-labelledby={`${fieldId}-epub-label`}
-                aria-required="true"
-                disabled={busy}
-                onFileChange={handleExtractFileChange}
-              />
-              {field.state.meta.errors.length > 0 && (
-                <p className="m-0 text-sm font-medium text-destructive">
-                  {field.state.meta.errors[0]?.(intl)}
+                {t(isSubmitting ? "extract.submitting" : "extract.submit")}
+              </ConversionSubmit>
+              <Button
+                className="h-auto min-h-10 px-3 py-2 text-center whitespace-normal"
+                size="lg"
+                variant="outline"
+                disabled={!extractFile || actionsDisabled}
+                onClick={handleInspect}
+              >
+                {t(inspecting ? "inspection.running" : "inspection.submit")}
+              </Button>
+              {error && (
+                <p
+                  aria-live="polite"
+                  className="m-0 text-sm font-medium text-destructive"
+                >
+                  {error(intl)}
                 </p>
               )}
-            </div>
-          )}
-        </form.Field>
-
-        <p className="m-0 text-muted-foreground">
-          {t("extract.selected", {
-            name: extractFile?.name ?? t("extract.selectedNone"),
-          })}
-        </p>
-
-        <UploadStatus queue={uploads.queue} disabled={busy} />
-        <DiscardUploads
-          queue={uploads.queue}
-          disabled={busy || downloading || building}
-          onDiscard={() => {
-            uploads.read()?.discardAll();
-            void handleExtractFileChange(null);
-            setBuildValues((previous) => ({
-              ...previous,
-              buildAssets: previous.buildAssets.filter(
-                (entry) =>
-                  !isBuildAsset(entry) ||
-                  !("project" in entry.file) ||
-                  entry.file.input
-              ),
-            }));
-            setBuildImport((previous) => (previous?.project ? null : previous));
-          }}
-        />
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Button size="lg" type="submit" disabled={actionsDisabled}>
-            {isSubmitting && (
-              <span
-                aria-hidden="true"
-                className="size-4 animate-spin rounded-full border-2 border-primary-foreground/35 border-t-primary-foreground"
-              />
-            )}
-            <span>
-              {t(isSubmitting ? "extract.submitting" : "extract.submit")}
-            </span>
-          </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            disabled={!extractFile || actionsDisabled}
-            onClick={handleInspect}
-          >
-            {t(inspecting ? "inspection.running" : "inspection.submit")}
-          </Button>
-        </div>
+              {success && (
+                <p
+                  aria-live="polite"
+                  className="m-0 text-sm font-medium text-success"
+                >
+                  {success(intl)}
+                </p>
+              )}
+            </>
+          }
+        >
+          <DiscardUploads
+            queue={uploads.queue}
+            disabled={busy || downloading || building}
+            onDiscard={() => {
+              uploads.read()?.discardAll();
+              void handleExtractFileChange(null);
+              setBuildValues((previous) => ({
+                ...previous,
+                buildAssets: previous.buildAssets.filter(
+                  (entry) =>
+                    !isBuildAsset(entry) ||
+                    !("project" in entry.file) ||
+                    entry.file.input
+                ),
+              }));
+              setBuildImport((previous) =>
+                previous?.project ? null : previous
+              );
+            }}
+          />
+        </ConversionControls>
       </form>
 
       {inspection && <InspectionReport report={inspection} />}
@@ -643,12 +660,6 @@ export const ExtractForm = () => {
           transferDisabled={building || transferred > 0}
           transferred={transferred}
         />
-      )}
-      {error && (
-        <p className="mb-0 font-medium text-destructive">{error(intl)}</p>
-      )}
-      {success && (
-        <p className="mb-0 font-medium text-success">{success(intl)}</p>
       )}
     </Card>
   );

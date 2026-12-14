@@ -127,6 +127,9 @@
     },
     "pageEdits": {
       "blank": "空白ページ",
+      "closeSettings": "閉じる",
+      "settings": "ページ設定",
+      "settingsFor": "{name} のページ設定",
       "insertBlank": "後ろに空白を挿入",
       "insertAfter": "{name} の後ろに空白ページを挿入",
       "removeBlank": "空白ページを削除",
@@ -157,7 +160,7 @@
       "tooNarrow": "分割するには画像の幅が2ピクセル以上必要です。"
     },
     "imagePicker": {
-      "cta": "画像を選択",
+      "cta": "画像を選択またはドロップ",
       "helper": "クリックまたはドラッグ＆ドロップで画像を追加（複数選択可）"
     },
     "images": "画像ファイル",
@@ -168,6 +171,7 @@
     "removeAll": "全削除",
     "removeImage": "{name} を選択から削除",
     "selectedCount": "選択中: {count, number} ファイル",
+    "settings": "レイアウトと画像の設定",
     "sortByDate": "更新日順",
     "sortByName": "名前順",
     "spread": {
@@ -222,7 +226,7 @@
       "importTitle": "抽出した EPUB のメタデータ",
       "invalid": "出版物のメタデータが無効か、サイズ制限を超えています。長い項目を短くするか、一部の値を削除してください。",
       "keepDraft": "下書き設定を保持",
-      "label": "出版物の任意のメタデータ",
+      "label": "書誌情報",
       "landscape": "横向き",
       "listEntry": "{field}の項目 {index}",
       "newIdentifier": "新しい識別子を生成",
@@ -259,6 +263,7 @@
     "progress": "読書の進行状況"
   },
   "common": {
+    "infoFor": "{topic}について",
     "openInComicViewer": "コミックビューアーで開く",
     "required": "必須"
   },
@@ -332,7 +337,7 @@
     "dropOverlay": "ここにEPUBファイルをドロップ",
     "epub": "EPUBファイル",
     "epubPicker": {
-      "cta": "EPUBファイルを選択",
+      "cta": "EPUBファイルを選択またはドロップ",
       "helper": "クリックまたはドラッグ＆ドロップでEPUBファイルを指定"
     },
     "error": {
@@ -514,12 +519,10 @@
     "deletionFailed": "すべての一時ファイルが削除されたことを確認できませんでした。削除を再試行するか、ストレージのライフサイクルルールによる削除をお待ちください。",
     "discardProject": "プロジェクトを破棄してファイルを削除",
     "expired": "アップロードセッションの有効期限が切れました。ページを再読み込みしてファイルを選び直してください。",
-    "fileLabel": "{name} のアップロードの進捗",
     "incomplete": "一部のファイルをアップロードできませんでした。失敗したファイルを再試行してください。",
     "invalid": "アップロードできないファイルが含まれています。",
-    "label": "アップロードの進捗",
+    "fileLabel": "{name} のアップロードの進捗",
     "missing": "一時ファイルは利用できなくなりました。ファイルを選び直してください。",
-    "progress": "{total, number} 件中 {complete, number} 件をアップロード済み",
     "quota": "一時アップロードの上限に達しました。",
     "rate": "アップロードのリクエストが多すぎます。時間をおいて再試行してください。",
     "retry": "失敗したアップロードを再試行",

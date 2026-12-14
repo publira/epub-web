@@ -33,11 +33,16 @@ import type { PreviewImageDimensions } from "#lib/image";
 import type { UploadQueue } from "#lib/uploads";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
-import { FileUploadStatus, useUploadProgress } from "../editor/upload-status";
+import {
+  FileUploadBar,
+  FileUploadError,
+  useUploadProgress,
+} from "../editor/upload-status";
 import { Button } from "../ui/button";
 import { ScrollRow } from "../ui/scroll-row";
 import { BuildPageImage, getPageRasterSize } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
+import { BuildPageSettingsDialog } from "./build-page-settings-dialog";
 import {
   ImagePreviewCard,
   SortableImagePreviewCard,
@@ -129,6 +134,7 @@ export const SortableImagePreviewList = ({
   // Named for hydration, as in AddableSortableTextFields.
   const dndContextId = useId();
   const t = useTranslations();
+  const [settingsId, setSettingsId] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const viewerDialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -225,6 +231,10 @@ export const SortableImagePreviewList = ({
       : [];
   const activeIndex = previews.findIndex(({ id }) => id === activeId);
   const activePreview = previews[activeIndex];
+  const settingsIndex = previews.findIndex(({ id }) => id === settingsId);
+  const settingsPreview = previews[settingsIndex];
+  const settingsDimensions = images[settingsIndex]?.original;
+  const coverIndex = settings.cover ? (settings.coverIndex ?? 0) : -1;
   const viewerSlots = getBuildViewerSlots(viewerPages, direction);
 
   return (
@@ -234,11 +244,6 @@ export const SortableImagePreviewList = ({
           <output className="m-0 text-sm text-muted-foreground">
             {status}
           </output>
-        )}
-        {quality && quality.preset !== "original" && (
-          <p className="m-0 text-xs text-muted-foreground">
-            {t("build.imageQuality.previewHelp")}
-          </p>
         )}
         <Button
           className="ml-auto"
@@ -267,11 +272,7 @@ export const SortableImagePreviewList = ({
               const progress = file
                 ? uploadProgress.files[preview.index]
                 : undefined;
-              const original = images[index]?.original;
-              const canSplit =
-                !original ||
-                getRotatedDimensions(original, preview.options.rotation)
-                  .width >= 2;
+              const upload = progress?.file === file ? progress : undefined;
               return (
                 <SortableImagePreviewCard
                   key={preview.id}
@@ -279,21 +280,17 @@ export const SortableImagePreviewList = ({
                   layout={layouts[index]}
                   thumbnail={file ? thumbnails.get(file)?.urls : undefined}
                   disabled={isSubmitting}
-                  isCover={
-                    settings.cover && index === (settings.coverIndex ?? 0)
-                  }
-                  canSplit={canSplit}
-                  onRemove={onRemoveImage}
-                  onReplace={onReplaceImage}
-                  onOptions={onImageOptions}
+                  isCover={index === coverIndex}
                   onInsertBlank={onInsertBlank}
-                  uploadStatus={
-                    progress &&
-                    progress.file === file && (
-                      <FileUploadStatus
-                        progress={progress}
+                  onOpenSettings={setSettingsId}
+                  onRemove={onRemoveImage}
+                  uploadBar={upload && <FileUploadBar progress={upload} />}
+                  uploadError={
+                    upload?.status === "failed" && (
+                      <FileUploadError
+                        progress={upload}
                         disabled={isSubmitting}
-                        onRetry={() => uploads?.retry(progress.id)}
+                        onRetry={() => uploads?.retry(upload.id)}
                       />
                     )
                   }
@@ -316,6 +313,30 @@ export const SortableImagePreviewList = ({
           )}
         </DragOverlay>
       </DndContext>
+      {settingsPreview && (
+        <BuildPageSettingsDialog
+          key={settingsPreview.id}
+          preview={settingsPreview}
+          layout={layouts[settingsIndex]}
+          thumbnail={
+            settingsPreview.file
+              ? thumbnails.get(settingsPreview.file)?.urls
+              : undefined
+          }
+          disabled={isSubmitting}
+          isCover={settingsIndex === coverIndex}
+          canSplit={
+            !settingsDimensions ||
+            getRotatedDimensions(
+              settingsDimensions,
+              settingsPreview.options.rotation
+            ).width >= 2
+          }
+          onClose={() => setSettingsId(null)}
+          onReplace={onReplaceImage}
+          onOptions={onImageOptions}
+        />
+      )}
       {viewerSlots.length > 0 && (
         <ComicViewerDialog
           dialogRef={viewerDialogRef}

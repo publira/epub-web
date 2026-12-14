@@ -291,7 +291,9 @@ describe("extract form", () => {
         },
       }
     );
-    await screen.findByRole("progressbar", { name: "Upload progress" });
+    await screen.findByRole("progressbar", {
+      name: "Upload progress for book.epub",
+    });
     await start.promise;
     fireEvent.click(screen.getByRole("button", { name: "Extract images" }));
     expect(network.mock.calls.map(([path]) => path)).toStrictEqual([
@@ -317,6 +319,7 @@ describe("extract form", () => {
     expect({
       draft: drafts.get("build.values"),
       metadataImport: drafts.get("build.import"),
+      progress: screen.queryByRole("progressbar"),
       paths: network.mock.calls.map(([path]) => path),
       selection: JSON.parse(
         String(network.mock.lastCall?.[1]?.body)
@@ -337,6 +340,7 @@ describe("extract form", () => {
         direction: "ltr",
         metadata: { language: "ja", title: "作品" },
       },
+      progress: null,
       paths: [
         "/api/v1/uploads",
         "/api/v1/uploads/confirm",

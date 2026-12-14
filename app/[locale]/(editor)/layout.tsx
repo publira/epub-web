@@ -9,6 +9,7 @@ import { LanguageSwitcher } from "#components/i18n/language-switcher";
 import { PolicyLinks } from "#components/policy-links";
 import { Badge } from "#components/ui/badge";
 import { Card } from "#components/ui/card";
+import { InfoPopover } from "#components/ui/info-popover";
 import { getAppConfig } from "#lib/config";
 
 const renderEpubLibraryLink = (chunks: ReactNode) => (
@@ -37,10 +38,14 @@ const EditorLayout = async ({ children }: LayoutProps<"/[locale]">) => {
                 <Badge>EPUB Web</Badge>
                 <LanguageSwitcher />
               </div>
-              <h1 className="mt-2 mb-3 text-hero font-medium">
-                {t("app.heading")}
-              </h1>
-              <p className="m-0 leading-7">{t("app.description")}</p>
+              <div className="mt-2 flex items-center gap-2">
+                <h1 className="m-0 text-hero font-medium">
+                  {t("app.heading")}
+                </h1>
+                <InfoPopover label={t("common.infoFor", { topic: "EPUB Web" })}>
+                  <p className="m-0">{t("app.description")}</p>
+                </InfoPopover>
+              </div>
             </Card>
           </header>
 

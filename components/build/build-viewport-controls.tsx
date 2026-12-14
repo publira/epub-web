@@ -1,5 +1,6 @@
 import { useTranslations } from "next-intl";
 
+import { InfoPopover } from "#components/ui/info-popover";
 import type { ViewportValues } from "#lib/build-settings";
 import { parseViewportDimensions } from "#lib/build-viewport";
 import type { BuildViewport } from "#lib/build-viewport";
@@ -35,6 +36,7 @@ export const BuildViewportControls = ({
   disabled,
 }: ViewportControlsProps) => {
   const t = useTranslations("build.viewport");
+  const common = useTranslations("common");
   const viewport = getBuildViewport(value);
   const invalid = viewport === null;
 
@@ -90,7 +92,7 @@ export const BuildViewportControls = ({
         </div>
       )}
       {value.mode !== "original" && (
-        <div className="grid gap-1 text-sm">
+        <div className="flex items-center gap-1 text-sm">
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -100,16 +102,17 @@ export const BuildViewportControls = ({
               }
               disabled={disabled}
               aria-describedby={`${id}-raster-description`}
-              className="size-4 rounded-control border-input accent-primary"
+              className="size-4 shrink-0 rounded-control border-input accent-primary"
             />
             {t("normalizeRaster")}
           </label>
-          <p
-            id={`${id}-raster-description`}
-            className="m-0 text-muted-foreground"
+          <InfoPopover
+            label={common("infoFor", { topic: t("normalizeRaster") })}
           >
-            {t("normalizeRasterDescription")}
-          </p>
+            <p id={`${id}-raster-description`} className="m-0">
+              {t("normalizeRasterDescription")}
+            </p>
+          </InfoPopover>
         </div>
       )}
     </div>

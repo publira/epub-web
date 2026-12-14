@@ -1,6 +1,7 @@
 import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 
+import { InfoPopover } from "#components/ui/info-popover";
 import {
   defaultCustomImageQuality,
   getBuildImageQuality,
@@ -29,6 +30,7 @@ const ConfiguredQualitySettings = ({
   disabled,
 }: BuildQualityControlsProps) => {
   const t = useTranslations("build.imageQuality");
+  const common = useTranslations("common");
   const limits = useAppConfig();
   const defaults = defaultCustomImageQuality(limits);
   const quality = getBuildImageQuality(value, limits);
@@ -82,11 +84,19 @@ const ConfiguredQualitySettings = ({
           </output>
         )
       )}
-      <label className="grid gap-1 text-sm">
-        {t("format")}
+      <div className="grid gap-1 text-sm">
+        <div className="flex items-center gap-1">
+          <label htmlFor={`${id}-format`}>{t("format")}</label>
+          <InfoPopover label={common("infoFor", { topic: t("format") })}>
+            <p id={`${id}-format-help`} className="m-0">
+              {t(`${value.format}Help`)}
+            </p>
+          </InfoPopover>
+        </div>
         <SelectInput
           aria-describedby={`${id}-format-help`}
           disabled={disabled}
+          id={`${id}-format`}
           value={value.format}
           onValueChange={(name) => {
             const format = imageFormats.find((option) => option === name);
@@ -101,10 +111,7 @@ const ConfiguredQualitySettings = ({
             </option>
           ))}
         </SelectInput>
-      </label>
-      <p id={`${id}-format-help`} className="m-0 text-sm text-muted-foreground">
-        {t(`${value.format}Help`)}
-      </p>
+      </div>
     </>
   );
 };
@@ -112,13 +119,22 @@ const ConfiguredQualitySettings = ({
 export const BuildQualityControls = (props: BuildQualityControlsProps) => {
   const { id, value, onChange, disabled } = props;
   const t = useTranslations("build.imageQuality");
+  const common = useTranslations("common");
 
   return (
     <div className="grid gap-2">
-      <label className="font-medium" htmlFor={id}>
-        {t("label")}
-      </label>
+      <div className="flex items-center gap-1">
+        <label className="font-medium" htmlFor={id}>
+          {t("label")}
+        </label>
+        <InfoPopover label={common("infoFor", { topic: t("label") })}>
+          <p id={`${id}-help`} className="m-0">
+            {t(value.preset === "original" ? "originalHelp" : "previewHelp")}
+          </p>
+        </InfoPopover>
+      </div>
       <SelectInput
+        aria-describedby={`${id}-help`}
         id={id}
         disabled={disabled}
         value={value.preset}
@@ -136,9 +152,7 @@ export const BuildQualityControls = (props: BuildQualityControlsProps) => {
         ))}
       </SelectInput>
 
-      {value.preset === "original" ? (
-        <p className="m-0 text-sm text-muted-foreground">{t("originalHelp")}</p>
-      ) : (
+      {value.preset !== "original" && (
         <Suspense fallback={<Skeleton className="h-20" />}>
           <ConfiguredQualitySettings {...props} />
         </Suspense>

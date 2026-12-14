@@ -127,6 +127,9 @@
     },
     "pageEdits": {
       "blank": "Blank page",
+      "closeSettings": "Close",
+      "settings": "Page settings",
+      "settingsFor": "Page settings for {name}",
       "insertBlank": "Insert blank after",
       "insertAfter": "Insert blank page after {name}",
       "removeBlank": "Remove blank page",
@@ -157,7 +160,7 @@
       "tooNarrow": "Images must be at least two pixels wide to split."
     },
     "imagePicker": {
-      "cta": "Select images",
+      "cta": "Select or drop images",
       "helper": "Click or drag and drop to add images (multiple files allowed)"
     },
     "images": "Image files",
@@ -168,6 +171,7 @@
     "removeAll": "Remove all",
     "removeImage": "Remove {name} from the selection",
     "selectedCount": "Selected: {count, plural, one {# file} other {# files}}",
+    "settings": "Layout and image settings",
     "sortByDate": "Sort by date modified",
     "sortByName": "Sort by name",
     "spread": {
@@ -222,7 +226,7 @@
       "importTitle": "Metadata from the extracted EPUB",
       "invalid": "Publication metadata is invalid or exceeds the size limit. Shorten long entries or remove some values.",
       "keepDraft": "Keep draft settings",
-      "label": "Optional publication metadata",
+      "label": "Publication details",
       "landscape": "Landscape",
       "listEntry": "{field}, entry {index}",
       "newIdentifier": "Generate a new identifier",
@@ -259,6 +263,7 @@
     "progress": "Reading progress"
   },
   "common": {
+    "infoFor": "About {topic}",
     "openInComicViewer": "Open in the comic viewer",
     "required": "required"
   },
@@ -332,7 +337,7 @@
     "dropOverlay": "Drop an EPUB file here",
     "epub": "EPUB file",
     "epubPicker": {
-      "cta": "Select an EPUB file",
+      "cta": "Select or drop an EPUB file",
       "helper": "Click or drag and drop to choose an EPUB file"
     },
     "error": {
@@ -514,12 +519,10 @@
     "deletionFailed": "Could not confirm deletion of all temporary files. Retry now, or let the storage provider’s lifecycle rules remove them.",
     "discardProject": "Discard project and delete files",
     "expired": "Your upload session expired. Reload the page and select your files again.",
-    "fileLabel": "Upload progress for {name}",
     "incomplete": "Some files could not be uploaded. Retry the failed uploads.",
     "invalid": "One or more files could not be accepted for upload.",
-    "label": "Upload progress",
+    "fileLabel": "Upload progress for {name}",
     "missing": "The temporary files are no longer available. Select them again.",
-    "progress": "Uploaded {complete, number} of {total, number} files",
     "quota": "The temporary upload allowance has been reached.",
     "rate": "Too many upload requests. Try again later.",
     "retry": "Retry failed uploads",

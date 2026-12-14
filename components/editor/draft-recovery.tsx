@@ -52,23 +52,20 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
   );
 };
 
-const SavedDraftStatus = ({ recovery, view, expires }: RecoveryNoticeProps) => {
+const DraftSaveIssues = ({
+  recovery,
+  view,
+}: Pick<RecoveryNoticeProps, "recovery" | "view">) => {
   const t = useTranslations("draft");
   const format = useFormatter();
-  const { error, missing, status } = view;
+  const { error, missing } = view;
   const handleRetrySave = recovery.retrySave;
-  if (
-    !status?.saved &&
-    !error &&
-    !missing?.missingFiles.length &&
-    !missing?.missingOutputs
-  ) {
+  if (!error && !missing?.missingFiles.length && !missing?.missingOutputs) {
     return null;
   }
 
   return (
     <Card className="grid gap-2 p-fluid-sm text-sm">
-      {status?.saved && <p className="m-0">{t("saved", { time: expires })}</p>}
       {error && (
         <>
           <p role="alert" className="m-0 text-destructive">
@@ -123,7 +120,7 @@ export const DraftRecovery = ({ children }: { children: ReactNode }) => {
         <DraftOffer expires={expires} recovery={recovery} view={view} />
       )}
       {phase === "active" && (
-        <SavedDraftStatus expires={expires} recovery={recovery} view={view} />
+        <DraftSaveIssues recovery={recovery} view={view} />
       )}
       {phase === "loadError" && (
         <Card className="grid gap-2 p-fluid-sm">
@@ -156,11 +153,16 @@ export const DraftRecovery = ({ children }: { children: ReactNode }) => {
         </Card>
       )}
       <div
-        className="grid gap-5"
+        className="relative grid gap-5"
         inert={
           phase === "checking" || phase === "offer" || phase === "loadError"
         }
       >
+        {phase === "active" && status?.saved && (
+          <output className="absolute inset-x-0 bottom-full mb-1 truncate text-right text-xs/3 text-muted-foreground">
+            {t("saved", { time: expires })}
+          </output>
+        )}
         {children}
       </div>
     </>

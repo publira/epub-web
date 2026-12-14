@@ -12,7 +12,7 @@ import { Button } from "../ui/button";
 const empty = () => emptyUploadProgress;
 const subscribeEmpty = () => empty;
 
-interface UploadStatusProps {
+interface UploadErrorsProps {
   queue: UploadQueue | null;
   disabled: boolean;
   showError?: boolean;
@@ -25,50 +25,54 @@ export const useUploadProgress = (queue: UploadQueue | null) =>
     empty
   );
 
-export const UploadStatus = ({
-  queue,
-  disabled,
-  showError = true,
-}: UploadStatusProps) => {
-  const intl = useAppIntl();
-  const progress = useUploadProgress(queue);
-  if (progress.count === 0) {
+export const FileUploadBar = ({
+  progress,
+}: {
+  progress?: UploadFileProgress;
+}) => {
+  const { t } = useAppIntl();
+  if (progress?.status !== "queued" && progress?.status !== "uploading") {
     return null;
   }
 
   return (
-    <div className="grid gap-1 text-sm">
-      <p aria-live="polite" className="m-0 text-muted-foreground">
-        {intl.t("upload.progress", {
-          complete: progress.complete,
-          total: progress.count,
-        })}
-      </p>
-      <progress
-        aria-label={intl.t("upload.label")}
-        className="w-full"
-        max={100}
-        value={progress.percent}
-      />
-      {progress.failed > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          {showError && (
-            <output className="m-0 text-destructive">
-              {getApiErrorMessage(progress.error, {
-                defaultMessageKey: "upload.incomplete",
-              })(intl)}
-            </output>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => queue?.retry()}
-            disabled={disabled}
-          >
-            {intl.t("upload.retry")}
-          </Button>
-        </div>
+    <progress
+      aria-label={t("upload.fileLabel", { name: progress.file.name })}
+      className="pointer-events-none absolute inset-x-0 top-0 z-10 h-1 w-full appearance-none rounded-t-control border-0 bg-success/10 forced-colors:appearance-auto [&::-moz-progress-bar]:bg-success/45 [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-success/45"
+      max={100}
+      value={progress.percent}
+    />
+  );
+};
+
+export const UploadErrors = ({
+  queue,
+  disabled,
+  showError = true,
+}: UploadErrorsProps) => {
+  const intl = useAppIntl();
+  const progress = useUploadProgress(queue);
+  if (progress.failed === 0) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      {showError && (
+        <output className="m-0 text-destructive">
+          {getApiErrorMessage(progress.error, {
+            defaultMessageKey: "upload.incomplete",
+          })(intl)}
+        </output>
       )}
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => queue?.retry()}
+        disabled={disabled}
+      >
+        {intl.t("upload.retry")}
+      </Button>
     </div>
   );
 };
@@ -125,47 +129,37 @@ export const DiscardUploads = ({
   );
 };
 
-interface FileUploadStatusProps {
+interface FileUploadErrorProps {
   progress: UploadFileProgress;
   disabled: boolean;
   onRetry: () => void;
 }
 
-export const FileUploadStatus = ({
+export const FileUploadError = ({
   progress,
   disabled,
   onRetry,
-}: FileUploadStatusProps) => {
+}: FileUploadErrorProps) => {
   const intl = useAppIntl();
   return (
     <div className="grid gap-1 text-xs">
-      <progress
-        aria-label={intl.t("upload.fileLabel", { name: progress.file.name })}
-        className="w-full"
-        max={100}
-        value={progress.percent}
-      />
-      {progress.status === "failed" && (
-        <>
-          <output className="text-destructive">
-            {getApiErrorMessage(progress.error, {
-              defaultMessageKey: "upload.incomplete",
-            })(intl)}
-          </output>
-          <Button
-            aria-label={intl.t("upload.retryFile", {
-              name: progress.file.name,
-            })}
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={disabled}
-            onClick={onRetry}
-          >
-            {intl.t("upload.retryOne")}
-          </Button>
-        </>
-      )}
+      <output className="text-destructive">
+        {getApiErrorMessage(progress.error, {
+          defaultMessageKey: "upload.incomplete",
+        })(intl)}
+      </output>
+      <Button
+        aria-label={intl.t("upload.retryFile", {
+          name: progress.file.name,
+        })}
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={disabled}
+        onClick={onRetry}
+      >
+        {intl.t("upload.retryOne")}
+      </Button>
     </div>
   );
 };

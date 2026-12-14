@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { Locale } from "next-intl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 import { createBuildAsset } from "#lib/build";
@@ -106,7 +106,44 @@ const getImagePicker = () =>
 
 const getEpubLanguage = () => getLanguageSelect().value;
 
+const openDisclosure = (label: string) => {
+  const summary = screen.getByText(label, { selector: "summary" });
+  fireEvent.click(summary);
+  return within(summary.parentElement as HTMLDetailsElement);
+};
+
+const openPageSettings = (label: string) => {
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  return within(screen.getByRole("dialog"));
+};
+
+const closePageSettings = (label = "Close") =>
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: label,
+    })
+  );
+
 describe("build form EPUB language", () => {
+  beforeEach(() => {
+    // jsdom implements the open attribute without the native dialog methods.
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      close: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = false;
+          this.dispatchEvent(new Event("close"));
+        },
+      },
+      showModal: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = true;
+        },
+      },
+    });
+  });
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -117,6 +154,7 @@ describe("build form EPUB language", () => {
 
   it("defaults to the interface language and follows a later switch", async () => {
     const switchLocale = await renderBuildForm("en");
+    openDisclosure("Publication details");
 
     expect(getEpubLanguage()).toBe("en");
     expect(
@@ -127,6 +165,7 @@ describe("build form EPUB language", () => {
     ).toBeTruthy();
 
     await switchLocale("ja");
+    openDisclosure("書誌情報");
 
     expect(getEpubLanguage()).toBe("ja");
     expect(
@@ -139,18 +178,21 @@ describe("build form EPUB language", () => {
 
   it("defaults to the first supported language when the interface language is not offered", async () => {
     await renderBuildForm("en", ["ja", "fr"]);
+    openDisclosure("Publication details");
 
     expect(getEpubLanguage()).toBe("ja");
   });
 
   it("keeps a language the user picked when the interface language changes", async () => {
     const switchLocale = await renderBuildForm("en");
+    openDisclosure("Publication details");
 
     fireEvent.change(getLanguageSelect(), {
       target: { value: "ja" },
     });
     await switchLocale("ja");
     await switchLocale("en");
+    openDisclosure("Publication details");
 
     expect(getEpubLanguage()).toBe("ja");
   });
@@ -322,29 +364,34 @@ describe("build form EPUB language", () => {
     await screen.findByRole("progressbar", {
       name: "Upload progress for a.png",
     });
-    screen.getByRole("progressbar", { name: "Upload progress" });
+    screen.getByRole("progressbar", { name: "Upload progress for b.png" });
     fireEvent.change(screen.getByRole("textbox", { name: /^Title/u }), {
       target: { value: "My book" },
     });
     fireEvent.click(screen.getByRole("checkbox", { name: /cover/iu }));
+    openDisclosure("Layout and image settings");
     fireEvent.change(
       screen.getByRole("combobox", { name: "Landscape images" }),
       {
         target: { value: "keep" },
       }
     );
+    const firstPage = openPageSettings("Page settings for a.png");
     fireEvent.change(
-      screen.getByRole("combobox", { name: "Split setting for a.png" }),
+      firstPage.getByRole("combobox", { name: "Split setting for a.png" }),
       {
         target: { value: "split" },
       }
     );
+    closePageSettings();
+    const secondPage = openPageSettings("Page settings for b.png");
     fireEvent.change(
-      screen.getByRole("combobox", { name: "Page placement for b.png" }),
+      secondPage.getByRole("combobox", { name: "Page placement for b.png" }),
       {
         target: { value: "center" },
       }
     );
+    closePageSettings();
     fireEvent.click(screen.getByRole("button", { name: /sort by date/iu }));
     fireEvent.click(
       screen.getByRole("button", { name: "Generate and download EPUB" })
@@ -361,7 +408,12 @@ describe("build form EPUB language", () => {
     const firstBuild = JSON.parse(String(fetcher.mock.lastCall?.[1]?.body)) as {
       project: string;
     };
-    expect({ requests, firstBuild }).toStrictEqual({
+    expect({
+      requests,
+      firstBuild,
+      progress: screen.queryByRole("progressbar"),
+    }).toStrictEqual({
+      progress: null,
       requests: ["/api/v1/uploads", "/api/v1/uploads/confirm", "/api/build"],
       firstBuild: {
         assets: signed.toReversed(),
@@ -441,6 +493,7 @@ describe("build form EPUB language", () => {
       })
     );
     const switchLocale = await renderBuildForm("en");
+    openDisclosure("Layout and image settings");
     const profile = screen.getByRole<HTMLSelectElement>("combobox", {
       name: "Publication profile",
     });
@@ -495,6 +548,7 @@ describe("build form EPUB language", () => {
     screen.getByText(/does not meet the selected profile/u);
 
     await switchLocale("ja");
+    openDisclosure("レイアウトと画像の設定");
     screen.getByRole("heading", {
       name: "直近に生成した EPUB の EBPAJ チェック",
     });
@@ -511,6 +565,7 @@ describe("build form EPUB language", () => {
       render(buildFormTree("en", limits, createDrafts()));
       await limits;
     });
+    openDisclosure("Layout and image settings");
     const preset = screen.getByRole("combobox", {
       name: "Image resolution and compression",
     });
@@ -552,12 +607,17 @@ describe("build form EPUB language", () => {
     await act(() =>
       fireEvent.change(getImagePicker(), { target: { files: [first, second] } })
     );
+    expect(
+      screen.queryByRole("combobox", { name: "Rotation for first.png" })
+    ).toBeNull();
+    const firstPage = openPageSettings("Page settings for first.png");
     fireEvent.change(
-      screen.getByRole("combobox", { name: "Rotation for first.png" }),
+      firstPage.getByRole("combobox", { name: "Rotation for first.png" }),
       {
         target: { value: "270" },
       }
     );
+    closePageSettings();
     await act(() =>
       fireEvent.click(
         screen.getByRole("button", {
@@ -565,26 +625,33 @@ describe("build form EPUB language", () => {
         })
       )
     );
+    const blankPage = openPageSettings("Page settings for Blank page");
     fireEvent.change(
-      screen.getByRole("combobox", { name: "Page placement for Blank page" }),
+      blankPage.getByRole("combobox", {
+        name: "Page placement for Blank page",
+      }),
       {
         target: { value: "left" },
       }
     );
-    fireEvent.input(screen.getByLabelText("Background color for Blank page"), {
-      target: { value: "#336699" },
-    });
+    fireEvent.input(
+      blankPage.getByLabelText("Background color for Blank page"),
+      {
+        target: { value: "#336699" },
+      }
+    );
+    closePageSettings();
 
     await switchLocale("ja");
     expect(screen.getByText("空白ページ")).toBeTruthy();
     await switchLocale("en");
+    const restoredPage = openPageSettings("Page settings for first.png");
     expect(
-      (
-        screen.getByRole("combobox", {
-          name: "Rotation for first.png",
-        }) as HTMLSelectElement
-      ).value
+      restoredPage.getByRole<HTMLSelectElement>("combobox", {
+        name: "Rotation for first.png",
+      }).value
     ).toBe("270");
+    closePageSettings();
 
     const fetcher = vi
       .fn<typeof fetch>()
@@ -603,15 +670,14 @@ describe("build form EPUB language", () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
     const body = fetcher.mock.calls[0]?.[1]?.body as FormData;
     expect({
+      blanks: JSON.parse(String(body.get("blank_pages"))),
       files: body.getAll("images"),
       options: JSON.parse(String(body.get("image_options"))),
     }).toStrictEqual({
+      blanks: [{ before_image: 1, placement: "left", background: "#336699" }],
       files: [first, second],
       options: [{ rotation: 270 }, {}],
     });
-    expect(JSON.parse(String(body.get("blank_pages")))).toStrictEqual([
-      { before_image: 1, placement: "left", background: "#336699" },
-    ]);
 
     fireEvent.click(screen.getByRole("button", { name: "Remove blank page" }));
     expect(screen.queryByText("Blank page")).toBeNull();
@@ -870,7 +936,6 @@ describe("build form EPUB language", () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
     const switchLocale = await renderBuildForm("en");
-    fireEvent.click(screen.getByRole("checkbox", { name: /cover/iu }));
     fireEvent.change(getImagePicker(), {
       target: {
         files: [
@@ -879,43 +944,47 @@ describe("build form EPUB language", () => {
         ],
       },
     });
+    fireEvent.click(await screen.findByRole("checkbox", { name: /cover/iu }));
+    const firstPage = openPageSettings("Page settings for 01.png");
     fireEvent.change(
-      await screen.findByRole("combobox", { name: "Split setting for 01.png" }),
+      firstPage.getByRole("combobox", { name: "Split setting for 01.png" }),
       {
         target: { value: "keep" },
       }
     );
     fireEvent.change(
-      screen.getByRole("combobox", { name: "Page placement for 01.png" }),
+      firstPage.getByRole("combobox", { name: "Page placement for 01.png" }),
       {
         target: { value: "left" },
       }
     );
+    closePageSettings();
     fireEvent.click(screen.getByRole("button", { name: /sort by date/iu }));
-    fireEvent.change(screen.getByLabelText("Replace 01.png"), {
+    const reorderedPage = openPageSettings("Page settings for 01.png");
+    fireEvent.change(reorderedPage.getByLabelText("Replace 01.png"), {
       target: {
         files: [new File(["new"], "replacement.png", { type: "image/png" })],
       },
     });
     await switchLocale("ja");
-    const split = await screen.findByRole<HTMLSelectElement>("combobox", {
+    const replacedPage = openPageSettings("replacement.png のページ設定");
+    const split = replacedPage.getByRole<HTMLSelectElement>("combobox", {
       name: "replacement.pngの分割設定",
-    });
-    const placement = screen.getByRole<HTMLSelectElement>("combobox", {
+    }).value;
+    const placement = replacedPage.getByRole<HTMLSelectElement>("combobox", {
       name: "replacement.pngのページ配置",
-    });
-    const other = screen.getByRole<HTMLSelectElement>("combobox", {
+    }).value;
+    closePageSettings("閉じる");
+    const otherPage = openPageSettings("02.png のページ設定");
+    const other = otherPage.getByRole<HTMLSelectElement>("combobox", {
       name: "02.pngの分割設定",
-    });
-    expect([split.value, placement.value, other.value]).toStrictEqual([
-      "keep",
-      "left",
-      "auto",
-    ]);
+    }).value;
+    expect([split, placement, other]).toStrictEqual(["keep", "left", "auto"]);
   });
 
   it("retains custom dimensions and raster normalization across language changes", async () => {
     const switchLocale = await renderBuildForm("en");
+    openDisclosure("Layout and image settings");
     const select = screen.getByRole("combobox", {
       name: "Fixed-layout page size",
     });
@@ -939,6 +1008,7 @@ describe("build form EPUB language", () => {
     fireEvent.click(raster);
 
     await switchLocale("ja");
+    openDisclosure("レイアウトと画像の設定");
     expect(
       screen.getByRole<HTMLInputElement>("textbox", { name: "幅（px）" }).value
     ).toBe("801");
@@ -964,11 +1034,7 @@ describe("build form EPUB language", () => {
   });
 });
 
-const openPresets = (label = "Build presets") => {
-  const summary = screen.getByText(label, { selector: "summary" });
-  fireEvent.click(summary);
-  return within(summary.parentElement as HTMLDetailsElement);
-};
+const openPresets = (label = "Build presets") => openDisclosure(label);
 
 describe("build presets", () => {
   afterEach(() => {
