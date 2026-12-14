@@ -2,6 +2,11 @@
 
 set -euo pipefail
 
+# GOTMPDIR is on disk, so the work directories of killed Go runs outlive a
+# restart. VS Code waits for this hook, so no Go command is running yet.
+mkdir -p "${GOTMPDIR}"
+find "${GOTMPDIR}" -mindepth 1 -maxdepth 1 -name 'go-build*' -exec rm -rf -- {} +
+
 .devcontainer/configure-rustfs.sh
 
 # Next.js reads this only for development. Keep any existing settings.
