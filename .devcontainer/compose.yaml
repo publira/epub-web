@@ -1,6 +1,6 @@
 services:
   workspace:
-    image: ghcr.io/publira/base-images/publira-dev:2026.12.13@sha256:aebcdf40394d60bde49445993a7eae434de761c980dd058be2cce941e2030bfe
+    image: ghcr.io/publira/base-images/publira-dev:2026.12.14@sha256:1a293ee2fdc51195920977eefb26e560b6427a2cf811b83c0800cb73698fb130
     command: sleep infinity
     # The application and VS Code port forwarding use the same localhost
     # address for the S3 API, including the host in presigned PUT URLs.
