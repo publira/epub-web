@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,6 +68,56 @@ func parseSignedURL(t *testing.T, grant SignedRequest) *url.URL {
 	return u
 }
 
+func TestS3StoreReusesClientForMatchingSettings(t *testing.T) {
+	setStorageEnvironment(t, "https://s3.example.com")
+	first := newStore(t)
+	if second := newStore(t); second != first {
+		t.Fatal("matching S3 settings created a second store")
+	}
+
+	t.Setenv("EPUB_WEB_S3_BUCKET", "another-bucket")
+	if other := newStore(t); other.client == first.client || other.bucket != "another-bucket" {
+		t.Fatal("different S3 settings reused the previous store")
+	}
+	t.Setenv("EPUB_WEB_S3_BUCKET", testBucket)
+	if original := newStore(t); original != first {
+		t.Fatal("the original settings no longer reuse their store")
+	}
+}
+
+func TestCachedS3StoreRefreshesCredentials(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		call := requests.Add(1)
+		expires := time.Now().Add(time.Hour)
+		if call == 1 {
+			expires = time.Now().Add(-time.Hour)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"AccessKeyId":"refresh-key-%d","SecretAccessKey":"test-secret","Token":"test-token","Expiration":%q}`, call, expires.UTC().Format(time.RFC3339))
+	}))
+	defer server.Close()
+	setStorageEnvironment(t, server.URL)
+	setAWSCredentialEnvironment(t)
+	t.Setenv("EPUB_WEB_S3_ACCESS_KEY_ID", "")
+	t.Setenv("EPUB_WEB_S3_SECRET_ACCESS_KEY", "")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", server.URL)
+
+	first := newStore(t)
+	second := newStore(t)
+	if second != first || requests.Load() != 1 {
+		t.Fatal("matching S3 settings reloaded credentials when retrieving the store")
+	}
+	grant, err := second.PresignGet(t.Context(), newKey(t, second, Output))
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := parseSignedURL(t, grant).Query().Get("X-Amz-Credential")
+	if requests.Load() != 2 || !strings.HasPrefix(credential, "refresh-key-2/") {
+		t.Fatal("the cached store did not refresh expired signing credentials")
+	}
+}
+
 func TestPresign(t *testing.T) {
 	setStorageEnvironment(t, "https://example.r2.cloudflarestorage.com")
 	t.Setenv("EPUB_WEB_S3_REGION", "auto")
@@ -118,6 +170,23 @@ func TestPresign(t *testing.T) {
 	}
 }
 
+func setAWSCredentialEnvironment(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+		"AWS_DEFAULT_REGION", "AWS_PROFILE", "AWS_DEFAULT_PROFILE",
+		"AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+		"AWS_CONTAINER_AUTHORIZATION_TOKEN", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+		"AWS_WEB_IDENTITY_TOKEN_FILE",
+	} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("AWS_REGION", "us-west-2")
+	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/config")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/credentials")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+}
+
 func TestStorageConfigurationAndCredentialChain(t *testing.T) {
 	t.Setenv("EPUB_WEB_GCS_BUCKET", "")
 	for _, name := range []string{
@@ -127,15 +196,10 @@ func TestStorageConfigurationAndCredentialChain(t *testing.T) {
 	} {
 		t.Setenv(name, "")
 	}
+	setAWSCredentialEnvironment(t)
 	t.Setenv("AWS_ACCESS_KEY_ID", testAccessKey)
 	t.Setenv("AWS_SECRET_ACCESS_KEY", testSecret)
 	t.Setenv("AWS_SESSION_TOKEN", "test-session")
-	t.Setenv("AWS_REGION", "us-west-2")
-	t.Setenv("AWS_DEFAULT_REGION", "")
-	t.Setenv("AWS_PROFILE", "")
-	t.Setenv("AWS_DEFAULT_PROFILE", "")
-	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/config")
-	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/credentials")
 
 	if store, err := FromEnvironment(t.Context()); store != nil || err != nil {
 		t.Fatal("AWS credentials alone enabled storage")
@@ -145,28 +209,27 @@ func TestStorageConfigurationAndCredentialChain(t *testing.T) {
 		t.Fatal("partial storage settings fell back to disabled mode")
 	}
 	t.Setenv("EPUB_WEB_S3_PATH_STYLE", "false")
-	t.Setenv("EPUB_WEB_S3_BUCKET", testBucket)
+	bucket := testBucket + "-" + uuid.NewString()
+	t.Setenv("EPUB_WEB_S3_BUCKET", bucket)
+	t.Setenv("AWS_ACCESS_KEY_ID", "")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
+	if store, err := FromEnvironment(t.Context()); store != nil || err == nil {
+		t.Fatal("unavailable credentials fell back to disabled mode")
+	}
 
+	t.Setenv("AWS_ACCESS_KEY_ID", testAccessKey)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", testSecret)
 	store := newStore(t)
 	grant, err := store.PresignGet(t.Context(), newKey(t, store, Output))
 	if err != nil {
 		t.Fatal(err)
 	}
 	u := parseSignedURL(t, grant)
-	if !strings.HasPrefix(u.Host, testBucket+".") ||
+	if !strings.HasPrefix(u.Host, bucket+".") ||
 		!strings.Contains(u.Query().Get("X-Amz-Credential"), testAccessKey+"/") ||
 		u.Query().Get("X-Amz-Security-Token") != "test-session" ||
 		u.Query().Get("X-Amz-Expires") != "900" {
 		t.Fatal("GET did not use AWS addressing, credentials, or the default expiration")
-	}
-	t.Setenv("AWS_ACCESS_KEY_ID", "")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
-	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", "")
-	t.Setenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "")
-	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "")
-	if store, err := FromEnvironment(t.Context()); store != nil || err == nil {
-		t.Fatal("unavailable credentials fell back to disabled mode")
 	}
 }
 
