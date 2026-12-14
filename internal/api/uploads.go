@@ -112,7 +112,8 @@ func uploadHandler(handle func(http.ResponseWriter, *http.Request, upload.Servic
 var errUploadUnavailable = errors.New("direct uploads are unavailable")
 
 func uploadService(r *http.Request) (upload.Service, error) {
-	if len(config.UploadSessionSecret()) == 0 {
+	secret := config.UploadSessionSecret()
+	if len(secret) == 0 {
 		return upload.Service{}, errUploadUnavailable
 	}
 	session, err := upload.ReadSession(r)
@@ -126,7 +127,7 @@ func uploadService(r *http.Request) (upload.Service, error) {
 	if store == nil {
 		return upload.Service{}, errUploadUnavailable
 	}
-	return upload.New(store, session), nil
+	return upload.New(store, session, uploadClient(r, config.TrustedProxies(), secret)), nil
 }
 
 func writeUploadError(w http.ResponseWriter, err error) {

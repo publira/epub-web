@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/storage"
 )
 
@@ -30,6 +31,9 @@ type testStore struct {
 	objects     map[storage.Key][]byte
 	sealError   error
 	deleteError error
+	// latency delays manifest reads and writes, as a round trip to the
+	// bucket would.
+	latency time.Duration
 }
 
 func newTestStore(t *testing.T) *testStore {
@@ -49,6 +53,7 @@ func newTestStore(t *testing.T) *testStore {
 }
 
 func (s *testStore) ReadManifest(_ context.Context, key storage.Key) ([]byte, string, error) {
+	time.Sleep(s.latency)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value, ok := s.manifests[key]
@@ -59,6 +64,7 @@ func (s *testStore) ReadManifest(_ context.Context, key storage.Key) ([]byte, st
 }
 
 func (s *testStore) SaveManifest(_ context.Context, key storage.Key, revision string, data []byte) error {
+	time.Sleep(s.latency)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value := s.manifests[key]
@@ -207,6 +213,7 @@ func TestSessionRequestLimitAllowsDraftSavesAndResetsWithNewSession(t *testing.T
 
 func TestSessionAdmissionResetsAtTheNextHour(t *testing.T) {
 	store := newTestStore(t)
+	t.Setenv("EPUB_WEB_MAX_UPLOAD_SESSIONS", "")
 	now := time.Now().Truncate(time.Hour)
 	newSession := func() Service {
 		return Service{
@@ -223,7 +230,7 @@ func TestSessionAdmissionResetsAtTheNextHour(t *testing.T) {
 	if err := first.access(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	for i := 1; i < maxSessions; i++ {
+	for i := 1; i < config.DefaultMaxUploadSessions; i++ {
 		if err := newSession().access(ctx, true); err != nil {
 			t.Fatalf("admit session %d: %v", i+1, err)
 		}
@@ -370,5 +377,120 @@ func TestManifestFitsFullDraftAndExtractionAllowances(t *testing.T) {
 	t.Logf("full session ledger uses %d of %d bytes", len(data), storage.MaxManifestBytes)
 	if len(data) >= storage.MaxManifestBytes {
 		t.Fatalf("ledger uses %d bytes, want less than %d", len(data), storage.MaxManifestBytes)
+	}
+}
+
+// admissionSession opens a new session at now on a store shared with others.
+func admissionSession(store *testStore, now time.Time, client string) Service {
+	return Service{store: store, client: client, session: Session{ID: uuid.New(), Expires: now.Add(3 * time.Hour)},
+		now: func() time.Time { return now }}
+}
+
+func TestAdmissionCapRejectsNewProjects(t *testing.T) {
+	store := newTestStore(t)
+	t.Setenv("EPUB_WEB_MAX_UPLOAD_SESSIONS", "1")
+	now := time.Now().Truncate(time.Second)
+	sign := func(service Service) error {
+		_, err := service.Sign(t.Context(), uuid.New(), Build, []File{{ID: uuid.New(), Name: "page.png", Size: 10}})
+		return err
+	}
+	admitted := admissionSession(store, now, "")
+	if err := sign(admitted); err != nil {
+		t.Fatal(err)
+	}
+	if err := sign(admissionSession(store, now, "")); !errors.Is(err, ErrRate) {
+		t.Fatalf("expected a new session to be rejected, got %v", err)
+	}
+	if err := sign(admitted); err != nil {
+		t.Fatalf("expected the admitted session to keep working, got %v", err)
+	}
+}
+
+func TestUnlimitedAdmission(t *testing.T) {
+	store := newTestStore(t)
+	t.Setenv("EPUB_WEB_MAX_UPLOAD_SESSIONS", "0")
+	t.Setenv("EPUB_WEB_MAX_UPLOAD_SESSIONS_PER_CLIENT", "0")
+	now := time.Now()
+	for range 200 {
+		if err := admissionSession(store, now, "client").admit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(store.manifests) != 0 {
+		t.Fatalf("expected no admission manifests, got %d", len(store.manifests))
+	}
+}
+
+func TestClientAdmissionCap(t *testing.T) {
+	store := newTestStore(t)
+	t.Setenv("EPUB_WEB_MAX_UPLOAD_SESSIONS", "4")
+	t.Setenv("EPUB_WEB_MAX_UPLOAD_SESSIONS_PER_CLIENT", "2")
+	hour := time.Now().Truncate(time.Hour)
+	for range 2 {
+		if err := admissionSession(store, hour, "attacker").admit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 5 {
+		if err := admissionSession(store, hour, "attacker").admit(t.Context()); !errors.Is(err, ErrRate) {
+			t.Fatalf("expected the client allowance to be exhausted, got %v", err)
+		}
+	}
+	// Rejected sessions must not spend the deployment allowance.
+	for _, client := range []string{"visitor", "visitor"} {
+		if err := admissionSession(store, hour, client).admit(t.Context()); err != nil {
+			t.Fatalf("expected another client to be admitted, got %v", err)
+		}
+	}
+	if err := admissionSession(store, hour, "another").admit(t.Context()); !errors.Is(err, ErrRate) {
+		t.Fatalf("expected the deployment allowance to be exhausted, got %v", err)
+	}
+	if err := admissionSession(store, hour.Add(time.Hour), "attacker").admit(t.Context()); err != nil {
+		t.Fatalf("expected a new client allowance in the next hour, got %v", err)
+	}
+}
+
+func TestShardedAdmissionKeepsTheDeploymentCap(t *testing.T) {
+	store := newTestStore(t)
+	const limit = 3*admissionShard + 5
+	t.Setenv("EPUB_WEB_MAX_UPLOAD_SESSIONS", strconv.Itoa(limit))
+	hour := time.Now().Truncate(time.Hour)
+	admitted := 0
+	for range 2 * limit {
+		err := admissionSession(store, hour, "").admit(t.Context())
+		switch {
+		case err == nil:
+			admitted++
+		case !errors.Is(err, ErrRate):
+			t.Fatal(err)
+		}
+	}
+	if admitted != limit {
+		t.Fatalf("expected %d admitted sessions, got %d", limit, admitted)
+	}
+	if len(store.manifests) != 4 {
+		t.Fatalf("expected 4 admission shards, got %d", len(store.manifests))
+	}
+	for key, value := range store.manifests {
+		if len(value.data) > storage.MaxManifestBytes {
+			t.Fatalf("admission shard %v holds %d bytes", key, len(value.data))
+		}
+	}
+}
+
+func TestConcurrentAdmissionsBackOff(t *testing.T) {
+	store := newTestStore(t)
+	store.latency = 2 * time.Millisecond
+	t.Setenv("EPUB_WEB_MAX_UPLOAD_SESSIONS", "")
+	hour := time.Now().Truncate(time.Hour)
+	const sessions = 48
+	results := make(chan error, sessions)
+	for range sessions {
+		go func() { results <- admissionSession(store, hour, "").admit(t.Context()) }()
+	}
+	for range sessions {
+		if err := <-results; err != nil {
+			t.Fatalf("expected concurrent admissions to succeed, got %v", err)
+		}
 	}
 }
