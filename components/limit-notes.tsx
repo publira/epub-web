@@ -66,24 +66,45 @@ const formatLimit = (
 };
 
 interface LimitNotesProps {
+  compact?: boolean;
   kinds: readonly LimitKind[];
   title: string;
 }
 
 const LimitNotesSection = ({
   children,
+  compact,
   title,
 }: {
   children: React.ReactNode;
+  compact: boolean;
   title: string;
 }) => (
-  <section className="mt-3 border border-border bg-surface p-3">
+  <section
+    className={
+      compact
+        ? "mt-3 border-t border-border pt-2"
+        : "mt-3 border border-border bg-surface p-3"
+    }
+  >
     <h3 className="m-0 text-sm font-medium">{title}</h3>
-    <div className="mt-2 grid gap-2 sm:grid-cols-2">{children}</div>
+    <ul
+      className={
+        compact
+          ? "mt-1 grid list-disc gap-0.5 pl-4"
+          : "mt-2 grid list-none gap-2 sm:grid-cols-2"
+      }
+    >
+      {children}
+    </ul>
   </section>
 );
 
-const ConfiguredLimitNotes = ({ kinds, title }: LimitNotesProps) => {
+const ConfiguredLimitNotes = ({
+  compact = false,
+  kinds,
+  title,
+}: LimitNotesProps) => {
   const intl = useAppIntl();
   const config = useAppConfig();
   const items = kinds
@@ -95,30 +116,40 @@ const ConfiguredLimitNotes = ({ kinds, title }: LimitNotesProps) => {
   }
 
   return (
-    <LimitNotesSection title={title}>
+    <LimitNotesSection compact={compact} title={title}>
       {items.map((item) => (
-        <p
+        <li
           key={item}
-          className="m-0 border border-border bg-card px-3 py-2 text-sm text-muted-foreground"
+          className={
+            compact
+              ? "text-sm text-muted-foreground"
+              : "border border-border bg-card px-3 py-2 text-sm text-muted-foreground"
+          }
         >
           {item}
-        </p>
+        </li>
       ))}
     </LimitNotesSection>
   );
 };
 
 /** The limits of the running server, which stream in after the page. */
-export const LimitNotes = ({ kinds, title }: LimitNotesProps) => (
+export const LimitNotes = ({
+  compact = false,
+  kinds,
+  title,
+}: LimitNotesProps) => (
   <Suspense
     fallback={
-      <LimitNotesSection title={title}>
+      <LimitNotesSection compact={compact} title={title}>
         {kinds.map((kind) => (
-          <Skeleton className="h-9" key={kind} />
+          <li key={kind}>
+            <Skeleton className={compact ? "h-5" : "h-9"} />
+          </li>
         ))}
       </LimitNotesSection>
     }
   >
-    <ConfiguredLimitNotes kinds={kinds} title={title} />
+    <ConfiguredLimitNotes compact={compact} kinds={kinds} title={title} />
   </Suspense>
 );

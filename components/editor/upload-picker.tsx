@@ -1,42 +1,122 @@
 "use client";
 
+import { cn } from "cn";
 import { Suspense, useId } from "react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
+import { LimitNotes } from "#components/limit-notes";
+import type { LimitKind } from "#components/limit-notes";
 import { FilePicker } from "#components/ui/file-picker";
+import { InfoPopover } from "#components/ui/info-popover";
 import { Skeleton } from "#components/ui/skeleton";
 import { useAppConfig, useAppIntl } from "#lib/hooks";
 
-type UploadPickerProps = ComponentProps<typeof FilePicker>;
+interface UploadPickerProps extends Omit<
+  ComponentProps<typeof FilePicker>,
+  "helperText"
+> {
+  error?: string;
+  hasSelection: boolean;
+  help: ReactNode;
+  id: string;
+  label: string;
+  limitKinds: readonly LimitKind[];
+  limitTitle: string;
+  selected: string;
+  uploadBar?: ReactNode;
+}
+
+const UploadPickerContent = ({
+  className,
+  error,
+  hasSelection,
+  help,
+  id,
+  label,
+  limitKinds,
+  limitTitle,
+  notice,
+  selected,
+  uploadBar,
+  ...props
+}: UploadPickerProps & { notice?: string }) => {
+  const { t } = useAppIntl();
+  const noticeId = useId();
+  const labelId = `${id}-label`;
+  const errorId = `${id}-error`;
+  const descriptionIds = [notice && noticeId, error && errorId]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex shrink-0 items-center gap-1">
+          <label className="font-medium" id={labelId} htmlFor={id}>
+            {label}{" "}
+            <span className="text-destructive" aria-hidden="true">
+              *
+            </span>
+            <span className="sr-only">{t("common.required")}</span>
+          </label>
+          <InfoPopover label={t("common.infoFor", { topic: label })}>
+            <div className="grid gap-2">
+              {help}
+              {notice ? (
+                <p id={noticeId} className="m-0 text-muted-foreground">
+                  {notice}
+                </p>
+              ) : (
+                <Skeleton className="h-5" />
+              )}
+            </div>
+            <LimitNotes compact kinds={limitKinds} title={limitTitle} />
+          </InfoPopover>
+        </div>
+        <p
+          className="m-0 min-w-0 truncate text-right text-sm text-muted-foreground"
+          title={selected}
+        >
+          {selected}
+        </p>
+      </div>
+      <div className="relative">
+        <FilePicker
+          {...props}
+          aria-describedby={descriptionIds || undefined}
+          aria-invalid={error ? true : undefined}
+          aria-labelledby={labelId}
+          aria-required="true"
+          className={cn(
+            "py-3 focus-within:ring-2 focus-within:ring-ring",
+            !hasSelection && "md:grid md:min-h-36 md:place-items-center",
+            className
+          )}
+          id={id}
+        />
+        {uploadBar}
+      </div>
+      {error && (
+        <p className="m-0 text-sm font-medium text-destructive" id={errorId}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
 
 const ConfiguredUploadPicker = (props: UploadPickerProps) => {
   const { directUploads } = useAppConfig();
   const { t } = useAppIntl();
-  const id = useId();
-
-  return (
-    <>
-      <p id={id} className="m-0 text-sm font-normal text-muted-foreground">
-        {t(
-          directUploads
-            ? "upload.selectionStartsUpload"
-            : "upload.submitStartsUpload"
-        )}
-      </p>
-      <FilePicker {...props} aria-describedby={id} />
-    </>
+  const notice = t(
+    directUploads ? "upload.selectionStartsUpload" : "upload.submitStartsUpload"
   );
+
+  return <UploadPickerContent {...props} notice={notice} />;
 };
 
 export const UploadPicker = (props: UploadPickerProps) => (
-  <Suspense
-    fallback={
-      <>
-        <Skeleton className="h-5 w-full" />
-        <FilePicker {...props} disabled />
-      </>
-    }
-  >
+  <Suspense fallback={<UploadPickerContent {...props} disabled />}>
     <ConfiguredUploadPicker {...props} />
   </Suspense>
 );
