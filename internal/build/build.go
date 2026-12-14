@@ -463,16 +463,21 @@ func buildBackground(background string) color.Color {
 	return color.RGBA{R: uint8(rgb >> 16), G: uint8(rgb >> 8), B: uint8(rgb), A: 255}
 }
 
-func buildPlacement(override string, bodyCount int, spread string) string {
-	if override == "" || override == "auto" {
-		return calculatePageSpread(bodyCount, spread)
+func buildPlacement(override, previous, spread, nextSplitSide string) string {
+	if override != "" && override != "auto" {
+		return override
 	}
-	return override
+	placement := calculatePageSpread(previous, spread)
+	if placement == nextSplitSide {
+		// Give the preceding page its own spread so the split halves can pair.
+		return "center"
+	}
+	return placement
 }
 
 func planBuildPages(sources []buildImageInfo, spread string, req Options) ([]buildImagePlan, int, error) {
 	plan := make([]buildImagePlan, 0, len(sources)+len(req.BlankPages))
-	bodyCount := 0
+	pageCount := len(sources) + len(req.BlankPages)
 	coverIndex := 0
 	if req.CoverIndex != nil {
 		coverIndex = *req.CoverIndex
@@ -483,9 +488,8 @@ func planBuildPages(sources []buildImageInfo, spread string, req Options) ([]bui
 			blank := blanks[0]
 			plan = append(plan, buildImagePlan{
 				blank: true, background: buildBackground(blank.Background),
-				pages: []buildPage{{spread: buildPlacement(blank.Placement, bodyCount, spread)}},
+				pages: []buildPage{{spread: blank.Placement}},
 			})
-			bodyCount++
 			blanks = blanks[1:]
 		}
 		if i == len(sources) {
@@ -516,17 +520,34 @@ func planBuildPages(sources []buildImageInfo, spread string, req Options) ([]bui
 			if req.Direction != "ltr" {
 				entry.pages[0], entry.pages[1] = entry.pages[1], entry.pages[0]
 			}
-			bodyCount += 2
+			pageCount++
 		default:
-			entry.pages = []buildPage{{size, buildPlacement(override.Placement, bodyCount, spread)}}
-			bodyCount++
+			entry.pages = []buildPage{{size, override.Placement}}
 		}
 		plan = append(plan, entry)
 	}
-	if req.Cover {
-		bodyCount++
+	assignBuildSpreads(plan, spread)
+	return plan, pageCount, nil
+}
+
+func assignBuildSpreads(plan []buildImagePlan, spread string) {
+	previous := ""
+	for i, entry := range plan {
+		if entry.cover {
+			continue
+		}
+		if len(entry.pages) == 2 {
+			previous = entry.pages[1].spread
+			continue
+		}
+		nextSplitSide := ""
+		if i+1 < len(plan) && len(plan[i+1].pages) == 2 {
+			nextSplitSide = plan[i+1].pages[0].spread
+		}
+		page := &entry.pages[0]
+		page.spread = buildPlacement(page.spread, previous, spread, nextSplitSide)
+		previous = page.spread
 	}
-	return plan, bodyCount, nil
 }
 
 func shouldSplitBuildImage(size image.Point, policy, override string) bool {
@@ -764,23 +785,17 @@ func normalizeAndValidateBuildOptions(layout string, spread string) (epub.Layout
 	}
 }
 
-func calculatePageSpread(index int, spread string) string {
-	if index == 0 {
+func calculatePageSpread(previous, spread string) string {
+	if previous == "" || spread == "center" {
 		return "center"
 	}
 
-	switch spread {
+	switch previous {
 	case "right":
-		if index%2 == 1 {
-			return "right"
-		}
 		return "left"
 	case "left":
-		if index%2 == 1 {
-			return "left"
-		}
 		return "right"
 	default:
-		return "center"
+		return spread
 	}
 }

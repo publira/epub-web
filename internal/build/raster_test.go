@@ -112,7 +112,11 @@ func TestBuildRasterSpine(t *testing.T) {
 				firstSide, secondSide = secondSide, firstSide
 				firstColor, secondColor = secondColor, firstColor
 			}
-			assertPageSpreads(t, decoded, []string{"center", "center", "right", firstSide, secondSide, "left"})
+			beforeSplit := "right"
+			if direction == "rtl" {
+				beforeSplit = "center"
+			}
+			assertPageSpreads(t, decoded, []string{"center", "center", beforeSplit, firstSide, secondSide, firstSide})
 			for i, ref := range refs {
 				data := readBuildAsset(t, ref.Asset)
 				img, format, err := image.Decode(bytes.NewReader(data))
@@ -334,9 +338,11 @@ func TestEditedBuildPages(t *testing.T) {
 			if cover := pages[1]; cover.Page.Type != epub.PageTypeCover || cover.Asset.ID != doc.Metadata.CoverAssetID {
 				t.Fatalf("edited cover did not retain its selected position and asset: %v", cover.Page)
 			}
-			if got := pages[5].Page.Spread; got != "right" {
-				t.Errorf("page after second blank = %q, want right", got)
+			firstSide, secondSide := "left", "right"
+			if tc.direction == "rtl" {
+				firstSide, secondSide = secondSide, firstSide
 			}
+			assertPageSpreads(t, doc, []string{"center", "center", firstSide, secondSide, firstSide, secondSide})
 			common := image.Pt(2, 3)
 			if tc.normalize {
 				common = image.Pt(4, 6)
