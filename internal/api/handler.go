@@ -13,6 +13,7 @@ import (
 
 	"github.com/publira/epub-web/internal/build"
 	"github.com/publira/epub-web/internal/extract"
+	"github.com/publira/epub-web/internal/logging"
 	"github.com/publira/epub-web/internal/publication"
 	"github.com/publira/epub-web/internal/upload"
 )
@@ -53,7 +54,8 @@ type BuildRequest struct {
 func handleExtract(w http.ResponseWriter, r *http.Request) {
 	file, header, err := r.FormFile("epub")
 	if err != nil {
-		slog.Warn("extract: missing epub file")
+		slog.Warn("extract: missing epub file", "operation", "open_epub_upload",
+			"error_class", logging.ErrorClass(err, "invalid_multipart"))
 		writeJSONError(w, http.StatusBadRequest, "missing_epub_file", "Failed to get EPUB file.")
 		return
 	}
@@ -70,7 +72,7 @@ func writeExtract(w http.ResponseWriter, r *http.Request, file extract.Input, na
 		if writeHandledRequestError(w, extractRequestError(err)) {
 			return
 		}
-		slog.Error("extract: unexpected failure")
+		slog.LogAttrs(r.Context(), slog.LevelError, "extract: unexpected failure", operationErrorAttrs("open_epub", "extract_failure", err)...)
 		writeJSONError(w, http.StatusInternalServerError, "extract_images_failed", "Failed to extract images.")
 		return
 	}
@@ -156,7 +158,7 @@ func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images
 		if writeHandledRequestError(w, buildRequestError(err)) {
 			return
 		}
-		slog.Error("build: unexpected failure")
+		slog.LogAttrs(r.Context(), slog.LevelError, "build: unexpected failure", operationErrorAttrs("prepare_epub", "build_failure", err)...)
 		writeJSONError(w, http.StatusInternalServerError, "invalid_image", "Failed to add image.")
 		return
 	}
@@ -179,7 +181,7 @@ func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images
 	}
 
 	if err := publish(book); err != nil {
-		slog.Error("build: output failed")
+		slog.LogAttrs(r.Context(), slog.LevelError, "build: output failed", operationErrorAttrs("publish_epub", "output_failure", err)...)
 		return
 	}
 

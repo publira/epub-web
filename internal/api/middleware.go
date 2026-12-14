@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/publira/epub-web/internal/config"
+	"github.com/publira/epub-web/internal/logging"
 )
 
 type responseStatusWriter struct {
@@ -57,7 +58,8 @@ func withLimit(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if err := r.ParseMultipartForm(10 << 20); err != nil {
-			slog.Warn("request too large")
+			slog.Warn("request too large", "operation", "parse_multipart",
+				"error_class", logging.ErrorClass(err, "invalid_multipart"))
 			writeJSONError(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request too large.")
 			return
 		}

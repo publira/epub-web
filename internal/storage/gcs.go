@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -296,22 +295,12 @@ func gcsStatus(err error) int {
 }
 
 func gcsError(ctx context.Context, operation string, err error) error {
-	switch {
-	case err == nil:
+	if err == nil {
 		return nil
-	case ctx.Err() != nil:
-		return fmt.Errorf("%s: %w", operation, ctx.Err())
-	case errors.Is(err, gcs.ErrObjectNotExist):
-		return fmt.Errorf("%s: %w", operation, ErrNotFound)
 	}
-	switch status := gcsStatus(err); status {
-	case http.StatusNotFound:
-		return fmt.Errorf("%s: %w", operation, ErrNotFound)
-	case http.StatusPreconditionFailed:
-		return fmt.Errorf("%s: %w", operation, ErrAlreadyExists)
-	case 0:
-		return fmt.Errorf("%s failed", operation)
-	default:
-		return fmt.Errorf("%s: Cloud Storage returned HTTP %d", operation, status)
+	status := gcsStatus(err)
+	if errors.Is(err, gcs.ErrObjectNotExist) {
+		status = http.StatusNotFound
 	}
+	return providerError(ctx, "gcs", "Cloud Storage", operation, err, status)
 }

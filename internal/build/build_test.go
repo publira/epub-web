@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +24,26 @@ func buildTestDocument(t *testing.T, req Options, images []Image) (*epub.Documen
 	}
 	t.Cleanup(book.Close)
 	return book.doc, nil
+}
+
+func TestBuildLogsImageFailureWithoutFilename(t *testing.T) {
+	var logs strings.Builder
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	const filename = "private-title.png"
+	data := testPNGWithSize(t, 3, 2)
+	// Preserve the image dimensions while truncating the encoded pixels.
+	truncated := data[:bytes.Index(data, []byte("IDAT"))+len("IDAT")]
+	inputs := []Image{testImage("first.png", data), testImage(filename, truncated)}
+	req := Options{ImageOptions: []ImageOptions{{}, {Rotation: 90}}}
+	if _, err := buildTestDocument(t, req, inputs); !errors.Is(err, ErrAddImage) {
+		t.Fatalf("expected a failure adding the image, got %v", err)
+	}
+	if !strings.Contains(logs.String(), "operation=add_image input_index=1 error_class=truncated_input") || strings.Contains(logs.String(), filename) {
+		t.Fatalf("unexpected build failure log: %s", logs.String())
+	}
 }
 
 func TestBuildViewport(t *testing.T) {

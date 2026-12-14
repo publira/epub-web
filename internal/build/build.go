@@ -20,6 +20,7 @@ import (
 
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/config"
+	"github.com/publira/epub-web/internal/logging"
 	"github.com/publira/epub-web/internal/publication"
 	_ "golang.org/x/image/webp"
 	"golang.org/x/sync/errgroup"
@@ -299,11 +300,35 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			var fallback string
 			var pathErr *os.PathError
-			if errors.Is(err, ErrAssetSize) || errors.Is(err, ErrScratchLimit) || errors.Is(err, ErrImagePixels) || errors.Is(err, ErrImageLongEdge) || errors.As(err, &pathErr) {
+			switch {
+			case errors.Is(err, ErrAssetSize):
+				fallback = "asset_size_limit_exceeded"
+			case errors.Is(err, ErrScratchLimit):
+				fallback = "scratch_limit_exceeded"
+			case errors.Is(err, ErrImagePixels):
+				fallback = "image_pixel_limit_exceeded"
+			case errors.Is(err, ErrImageLongEdge):
+				fallback = "image_long_edge_limit_exceeded"
+			case errors.As(err, &pathErr):
+				fallback = "file_operation_failure"
+			}
+			preserveError := fallback != ""
+			if !preserveError {
+				fallback = "page_processing_failure"
+			}
+			errorClass := logging.ErrorClass(err, fallback)
+			if entry.blank {
+				slog.Warn("build: failed to add blank page", "operation", "add_blank_page", "page_index", firstPage,
+					"error_class", errorClass)
+			} else {
+				slog.Warn("build: failed to add image", "operation", "add_image", "input_index", entry.imageIndex,
+					"error_class", errorClass)
+			}
+			if preserveError {
 				return nil, err
 			}
-			slog.Warn("build: failed to add image")
 			return nil, fmt.Errorf("%w: %w", ErrAddImage, err)
 		}
 		if firstPages != nil && !entry.blank {
@@ -383,11 +408,14 @@ func validateBuildImages(ctx context.Context, images []Image, limits buildDimens
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			errorClass := "image_config_failure"
 			if err == nil && (cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > math.MaxInt32 || cfg.Height > math.MaxInt32) {
 				err = fmt.Errorf("unsupported image dimensions: %d × %d", cfg.Width, cfg.Height)
+				errorClass = "unsupported_dimensions"
 			}
 			if err != nil {
-				slog.Warn("build: failed to decode image dimensions")
+				slog.Warn("build: failed to decode image dimensions", "operation", "decode_image_config", "input_index", i,
+					"error_class", logging.ErrorClass(err, errorClass))
 				return fmt.Errorf("%w: %w", ErrImageDimensions, err)
 			}
 			size := image.Pt(cfg.Width, cfg.Height)

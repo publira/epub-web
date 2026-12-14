@@ -16,7 +16,9 @@ import (
 	"github.com/publira/epub-web/internal/build"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/extract"
+	"github.com/publira/epub-web/internal/logging"
 	"github.com/publira/epub-web/internal/publication"
+	"github.com/publira/epub-web/internal/storage"
 )
 
 type requestError struct {
@@ -222,7 +224,18 @@ func writeJSONError(w http.ResponseWriter, status int, code string, message stri
 		Code:    code,
 		Message: message,
 	}); err != nil {
-		slog.Error("failed to encode error response")
+		slog.Error("failed to encode error response", "operation", "write_error_response",
+			"error_class", logging.ErrorClass(err, "response_write_failure"), "status", status, "code", code)
+	}
+}
+
+func operationErrorAttrs(operation, fallback string, err error) []slog.Attr {
+	if failure, ok := errors.AsType[*storage.OperationError](err); ok {
+		return failure.LogAttrs()
+	}
+	return []slog.Attr{
+		slog.String("operation", operation),
+		slog.String("error_class", logging.ErrorClass(err, fallback)),
 	}
 }
 
