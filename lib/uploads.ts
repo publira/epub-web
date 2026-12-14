@@ -49,6 +49,7 @@ export interface UploadProgress {
   canDiscard: boolean;
   deleting: boolean;
   deletionFailed: boolean;
+  deletionError?: unknown;
   complete: number;
   percent: number;
   failed: number;
@@ -164,7 +165,10 @@ export class UploadQueue {
   private readonly listeners = new Set<() => void>();
   private readonly discards = new Map<string, string[]>();
   private readonly retainedProjects = new Set<string>();
-  private readonly projectDeletions = new Map<string, "deleting" | "failed">();
+  private readonly projectDeletions = new Map<
+    string,
+    { error: unknown } | null
+  >();
   private entries: Entry[] = [];
   private project?: string;
   private projectUsed = false;
@@ -244,12 +248,14 @@ export class UploadQueue {
         status: entry.status,
       };
     });
-    const deletions = new Set(this.projectDeletions.values());
+    const deletions = [...this.projectDeletions.values()];
+    const failedDeletion = deletions.find((deletion) => deletion !== null);
     this.progress = {
       canDiscard: this.project !== undefined || this.retainedProjects.size > 0,
       complete,
-      deleting: deletions.has("deleting"),
-      deletionFailed: deletions.has("failed"),
+      deleting: deletions.includes(null),
+      deletionFailed: failedDeletion !== undefined,
+      deletionError: failedDeletion?.error,
       count: this.entries.length,
       error,
       failed,
@@ -316,7 +322,7 @@ export class UploadQueue {
     }
     if (this.projectUsed) {
       if (discard) {
-        this.deleteProject(project);
+        void this.deleteProject(project);
       } else {
         this.retainedProjects.add(project);
       }
@@ -334,7 +340,7 @@ export class UploadQueue {
   discardAll = () => {
     this.reset();
     for (const project of this.retainedProjects) {
-      this.deleteProject(project);
+      void this.deleteProject(project);
     }
     this.retainedProjects.clear();
     this.publish();
@@ -342,19 +348,23 @@ export class UploadQueue {
 
   retryDeletion = () => {
     for (const [project, state] of this.projectDeletions) {
-      if (state === "failed") {
-        this.deleteProject(project);
+      if (state !== null) {
+        void this.deleteProject(project);
       }
     }
     this.publish();
   };
 
-  private deleteProject(project: string) {
-    this.projectDeletions.set(project, "deleting");
-    void post("/discard", { assets: [], project })
-      .then(() => this.projectDeletions.delete(project))
-      .catch(() => this.projectDeletions.set(project, "failed"))
-      .finally(() => this.publish());
+  private async deleteProject(project: string) {
+    this.projectDeletions.set(project, null);
+    try {
+      await post("/discard", { assets: [], project });
+      this.projectDeletions.delete(project);
+    } catch (error) {
+      this.projectDeletions.set(project, { error });
+    } finally {
+      this.publish();
+    }
   }
 
   retry = (id?: string) => {

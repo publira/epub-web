@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,30 @@ import (
 
 	"github.com/publira/epub-web/internal/upload"
 )
+
+func TestUploadAllowanceErrorsHaveDistinctCodes(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{upload.ErrProjects, http.StatusRequestEntityTooLarge, "upload_project_limit"},
+		{upload.ErrRequests, http.StatusTooManyRequests, "upload_request_limit"},
+		{upload.ErrRate, http.StatusTooManyRequests, "upload_rate_limit"},
+	} {
+		w := httptest.NewRecorder()
+		writeUploadError(w, tc.err)
+		var body struct {
+			Code string
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Code != tc.code || w.Code != tc.status {
+			t.Errorf("%v returned code %q, status %d", tc.err, body.Code, w.Code)
+		}
+	}
+}
 
 func TestUploadJSONRequiresBoundedJSON(t *testing.T) {
 	for _, body := range []string{

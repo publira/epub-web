@@ -432,6 +432,37 @@ describe.runIf(gcs || Boolean(process.env.EPUB_WEB_S3_BUCKET))(
       expect(bytes.byteLength).toBe(0);
     });
 
+    it("reuses a project slot after discarding at the session project limit", async () => {
+      const [session] = cookieHeader(await visit()).split(";");
+      const image = png(40, 50);
+      const project = randomUUID();
+      const signProject = (id: string) =>
+        post(
+          "/v1/uploads",
+          { files: [fileFor("page.png", image)], mode: "build", project: id },
+          session
+        );
+      const initial = await requireSuccess(signProject(project));
+      const [grant] = (await initial.json()) as Grant[];
+      for (let i = 1; i < 24; i += 1) {
+        await requireSuccess(signProject(randomUUID())); // oxlint-disable-line eslint/no-await-in-loop -- fill the shared allowance without contending on the manifest
+      }
+
+      const next = randomUUID();
+      await expect(
+        signProject(next).then(readJSONError)
+      ).resolves.toMatchObject({
+        body: { code: "upload_project_limit" },
+        status: 413,
+      });
+      await expect(
+        status(post("/v1/uploads/discard", { assets: [], project }, session))
+      ).resolves.toBe(204);
+      await expect(status(signProject(next))).resolves.toBe(200);
+      await expect(status(signProject(project))).resolves.toBe(404);
+      await expect(status(put(grant, image))).resolves.toBe(412);
+    });
+
     it("inspects a confirmed EPUB only in its own session and reuses it for extraction", async () => {
       const form = new FormData();
       form.set("title", "Inspection sample");

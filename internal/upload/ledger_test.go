@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"sync"
 	"testing"
@@ -142,5 +144,61 @@ func TestExpiredSessionCannotUseExistingManifest(t *testing.T) {
 	service.now = func() time.Time { return service.session.Expires }
 	if _, err := service.Renew(t.Context(), projectID, []uuid.UUID{assetID}); !errors.Is(err, ErrSession) {
 		t.Fatalf("expected expired session, got %v", err)
+	}
+}
+
+func TestSessionRequestLimitAllowsDraftSavesAndResetsWithNewSession(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	service := testSession(store)
+	now := service.now().Truncate(time.Minute)
+	service.now = func() time.Time { return now }
+	secret := []byte("test session secret")
+	visit := func(previous *http.Cookie) *http.Cookie {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		if previous != nil {
+			req.AddCookie(previous)
+		}
+		rec := httptest.NewRecorder()
+		ensureCookie(rec, req, secret, now, time.Hour)
+		response := rec.Result()
+		defer func() { _ = response.Body.Close() }()
+		cookies := response.Cookies()
+		if len(cookies) != 1 {
+			t.Fatal("expected a new upload session cookie")
+		}
+		req = httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(cookies[0])
+		session, err := readSession(req, secret, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service.session = session
+		return cookies[0]
+	}
+	cookie := visit(nil)
+	for i := range maxRequests {
+		if i > 0 && i%maxPerMinute == 0 {
+			now = now.Add(time.Minute)
+		}
+		if err := service.access(ctx, true); err != nil {
+			t.Fatalf("request %d: %v", i+1, err)
+		}
+	}
+
+	now = now.Add(time.Minute)
+	project, file := uuid.New(), File{ID: uuid.New(), Name: "page.png", Size: 1}
+	if _, err := service.Sign(ctx, project, Build, []File{file}); !errors.Is(err, ErrRequests) {
+		t.Fatalf("sign at session request limit = %v", err)
+	}
+	if _, err := service.SaveDraft(ctx, DraftSave{DraftVersion: DraftVersion{Scope: service.draftScope()}}); err != nil {
+		t.Fatalf("draft save at session request limit: %v", err)
+	}
+
+	now = service.session.Expires
+	visit(cookie)
+	if _, err := service.Sign(ctx, project, Build, []File{file}); err != nil {
+		t.Fatalf("sign with a fresh session: %v", err)
 	}
 }

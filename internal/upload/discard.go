@@ -15,17 +15,13 @@ func (s Service) Discard(ctx context.Context, projectID uuid.UUID, ids []uuid.UU
 	if projectID == uuid.Nil || (len(ids) != 0 && !validIDs(ids, MaxBatch)) {
 		return ErrInvalid
 	}
-	if err := s.chargeAccess(ctx, true, true); err != nil {
+	if err := s.chargeAccess(ctx, true, cleanupAccess); err != nil {
 		return err
 	}
 	var cleanup project
 	if err := s.edit(ctx, func(state *ledger, _ bool) error {
 		p := state.Projects[projectID]
 		if p == nil {
-			if len(state.Projects) >= maxProjects {
-				cleanup.Cleaned = true
-				return nil
-			}
 			p = &project{Assets: make(map[uuid.UUID]asset)}
 			state.Projects[projectID] = p
 		}
@@ -84,7 +80,8 @@ func (s Service) Discard(ctx context.Context, projectID uuid.UUID, ids []uuid.UU
 	}
 	if cleanup.Discarded {
 		return s.edit(ctx, func(state *ledger, _ bool) error {
-			state.Projects[projectID].Cleaned = true
+			// Keep a tombstone so a delayed sign cannot recreate this ID.
+			state.Projects[projectID] = &project{Discarded: true, Cleaned: true}
 			return nil
 		})
 	}
@@ -122,6 +119,9 @@ func (s Service) sealObjects(ctx context.Context, projectID uuid.UUID, targets [
 		cleanupErr = errors.Join(cleanupErr, errors.Join(results...))
 		if err := s.edit(ctx, func(state *ledger, _ bool) error {
 			p := state.Projects[projectID]
+			if p.Cleaned {
+				return nil
+			}
 			for i, target := range batch {
 				if results[i] != nil {
 					continue

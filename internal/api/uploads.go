@@ -143,8 +143,12 @@ func writeUploadError(w http.ResponseWriter, err error) {
 		writeJSONError(w, http.StatusConflict, "draft_conflict", "The saved draft has changed.")
 	case errors.Is(err, upload.ErrBusy):
 		writeJSONError(w, http.StatusConflict, "upload_busy", "The upload project is busy. Try again.")
+	case errors.Is(err, upload.ErrRequests):
+		writeJSONError(w, http.StatusTooManyRequests, "upload_request_limit", "The upload session request limit has been reached.")
 	case errors.Is(err, upload.ErrRate):
 		writeJSONError(w, http.StatusTooManyRequests, "upload_rate_limit", "Too many upload requests.")
+	case errors.Is(err, upload.ErrProjects):
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "upload_project_limit", "The upload session project limit has been reached.")
 	case errors.Is(err, upload.ErrQuota):
 		writeJSONError(w, http.StatusRequestEntityTooLarge, "upload_quota_exceeded", "The temporary upload allowance has been exhausted.")
 	case errors.Is(err, upload.ErrTotalSize):

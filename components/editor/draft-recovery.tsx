@@ -22,6 +22,7 @@ interface RecoveryNoticeProps {
 }
 
 const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
+  const tError = useTranslations();
   const t = useTranslations("draft");
   const { busy, error, status } = view;
   const handleResume = recovery.resume;
@@ -35,7 +36,7 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
       <p className="m-0 text-sm">{t("expires", { time: expires })}</p>
       {error && (
         <p role="alert" className="m-0 text-sm text-destructive">
-          {t(error)}
+          {tError(error)}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
@@ -56,7 +57,7 @@ const DraftSaveIssues = ({
   recovery,
   view,
 }: Pick<RecoveryNoticeProps, "recovery" | "view">) => {
-  const t = useTranslations("draft");
+  const t = useTranslations();
   const format = useFormatter();
   const { error, missing } = view;
   const handleRetrySave = recovery.retrySave;
@@ -73,17 +74,19 @@ const DraftSaveIssues = ({
           </p>
           <div>
             <Button onClick={handleRetrySave} size="sm" variant="outline">
-              {t("retry")}
+              {t("draft.retry")}
             </Button>
           </div>
         </>
       )}
       {!!missing?.missingFiles.length && (
         <output>
-          {t("reselect", { files: format.list(missing.missingFiles) })}
+          {t("draft.reselect", { files: format.list(missing.missingFiles) })}
         </output>
       )}
-      {!!missing?.missingOutputs && <output>{t("missingOutputs")}</output>}
+      {!!missing?.missingOutputs && (
+        <output>{t("draft.missingOutputs")}</output>
+      )}
     </Card>
   );
 };

@@ -3,10 +3,85 @@ package upload
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/storage"
 )
+
+func TestDiscardRecoversProjectSlotWithoutReusingTheProjectID(t *testing.T) {
+	for _, expire := range []bool{false, true} {
+		name := "cleanup"
+		if expire {
+			name = "grant expiry"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			store := newTestStore(t)
+			service := testSession(store)
+			now := service.now()
+			service.now = func() time.Time { return now }
+			projects := make([]uuid.UUID, maxProjects)
+			file := File{ID: uuid.New(), Name: "page.png", Size: 1}
+			sign := func(project uuid.UUID) error {
+				_, err := service.Sign(ctx, project, Build, []File{file})
+				return err
+			}
+			for i := range projects {
+				projects[i] = uuid.New()
+				if err := sign(projects[i]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			discarded := projects[0]
+			next, discardBeforeSign := uuid.New(), uuid.New()
+			if err := sign(next); !errors.Is(err, ErrProjects) {
+				t.Fatalf("sign at project limit = %v", err)
+			}
+			if err := service.Discard(ctx, discardBeforeSign, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			failure := errors.New("storage unavailable")
+			store.sealError = failure
+			now = now.Add(time.Minute)
+			if _, err := service.Renew(ctx, discarded, []uuid.UUID{file.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.Discard(ctx, discarded, nil); !errors.Is(err, failure) {
+				t.Fatalf("discard with unavailable storage = %v", err)
+			}
+			now = now.Add(store.PresignTTL())
+			if err := sign(next); !errors.Is(err, ErrProjects) {
+				t.Fatalf("sign while a renewed grant could still be valid = %v", err)
+			}
+
+			if expire {
+				now = now.Add(time.Minute)
+			} else {
+				store.sealError = nil
+				if err := service.Discard(ctx, discarded, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := sign(next); err != nil {
+				t.Fatalf("sign after a project slot is freed: %v", err)
+			}
+			for _, id := range []uuid.UUID{discarded, discardBeforeSign} {
+				if err := sign(id); !errors.Is(err, ErrMissing) {
+					t.Fatalf("sign with a discarded ID = %v", err)
+				}
+			}
+			state, err := service.snapshot(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Assets != maxProjects+1 || state.Bytes != int64(maxProjects+1)*file.Size {
+				t.Fatal("reclaiming a project slot changed the session's file or byte reservations")
+			}
+		})
+	}
+}
 
 func TestDiscardRevokesAccessBeforeCleanupAndRetries(t *testing.T) {
 	store := newTestStore(t)

@@ -234,6 +234,25 @@ describe("mutations", () => {
     expect(message(ja)).toBe("1リクエストあたり最大 8 MiB です。");
   }, 1000);
 
+  it.each([
+    [
+      "upload_project_limit",
+      /project limit.*Discard/u,
+      /プロジェクト数.*破棄/u,
+    ],
+    [
+      "upload_request_limit",
+      /request limit.*reload/u,
+      /リクエスト回数.*再読み込み/u,
+    ],
+  ])("gives recovery instructions for %s", (code, english, japanese) => {
+    const message = getApiErrorMessage(new ApiError(code, "Limit reached."), {
+      defaultMessageKey: "error.buildFailed",
+    });
+    expect(message(en)).toMatch(english);
+    expect(message(ja)).toMatch(japanese);
+  });
+
   it("getApiErrorMessage maps build option validation codes", () => {
     expect(
       getApiErrorMessage(new ApiError("invalid_layout", "Invalid layout."), {
