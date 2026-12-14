@@ -6,6 +6,10 @@ services:
     # address for the S3 API, including the host in presigned PUT URLs.
     network_mode: service:rustfs
     env_file: rustfs.env
+    environment:
+      # The docker-in-docker feature mounts a tmpfs on /tmp, so Go's work
+      # directories would otherwise hold every test binary in memory.
+      GOTMPDIR: /home/vscode/.cache/go-tmp
     volumes:
       - ..:/workspaces/epub-web
 

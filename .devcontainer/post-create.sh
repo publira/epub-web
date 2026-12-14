@@ -9,6 +9,9 @@ sudo chown -R vscode:vscode \
   /home/vscode/.gemini \
   /home/vscode/.grok
 
+# Go refuses a GOTMPDIR that does not exist.
+mkdir -p "${GOTMPDIR}"
+
 # go.mod resolves nextjs.org/go from node_modules/next/go, so install first.
 pnpm install --frozen-lockfile
 go mod download
