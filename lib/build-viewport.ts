@@ -54,13 +54,19 @@ export interface BuildPageSettings {
 }
 
 const getAutomaticPlacement = (
-  index: number,
+  previous: BuildPlacement | undefined,
   spread: string
 ): BuildPlacement => {
-  if (index === 0 || spread === "center") {
+  if (!previous || spread === "center") {
     return "center";
   }
-  return (index % 2 === 1) === (spread === "left") ? "left" : "right";
+  if (previous === "left") {
+    return "right";
+  }
+  if (previous === "right") {
+    return "left";
+  }
+  return spread === "left" ? "left" : "right";
 };
 
 export const getRotatedDimensions = (
@@ -79,56 +85,75 @@ export const getBuildPagePreviews = (
   }[],
   { cover, coverIndex = 0, direction, spread, splitPolicy }: BuildPageSettings
 ): (BuildPagePreview[] | null)[] => {
-  let bodyCount = 0;
-  return images.map(({ blank, dimensions, options }, index) => {
-    const isCover = cover && index === coverIndex && !blank;
-    const placement =
-      options.placement && options.placement !== "auto"
-        ? options.placement
-        : getAutomaticPlacement(bodyCount, spread);
-    if (blank) {
-      bodyCount += 1;
-      // The blank takes its dimensions from the book after image sizes are known.
-      return [{ blank: true, width: 0, height: 0, offset: 0, placement }];
-    }
-    if (!dimensions) {
-      bodyCount += isCover ? 0 : 1;
-      return null;
-    }
-    const { height, width } = getRotatedDimensions(
-      dimensions,
-      options.rotation
-    );
-    if (isCover) {
-      return [{ height, offset: 0, placement: "center", width }];
-    }
-    const split =
-      options.split === "split" ||
-      (options.split !== "keep" && splitPolicy === "auto" && width > height);
-    if (split) {
-      if (width < 2) {
-        bodyCount += 1;
+  const previews: (BuildPagePreview[] | null)[] = images.map(
+    ({ blank, dimensions, options }, index) => {
+      const isCover = cover && index === coverIndex && !blank;
+      if (blank) {
+        // The blank takes its dimensions from the book after image sizes are known.
+        return [
+          { blank: true, width: 0, height: 0, offset: 0, placement: "center" },
+        ];
+      }
+      if (!dimensions) {
         return null;
       }
-      const leftWidth = Math.floor(width / 2);
-      const left = {
-        height,
-        offset: 0,
-        placement: "left",
-        width: leftWidth,
-      } as const;
-      const right = {
-        height,
-        offset: leftWidth,
-        placement: "right",
-        width: width - leftWidth,
-      } as const;
-      bodyCount += 2;
-      return direction === "ltr" ? [left, right] : [right, left];
+      const { height, width } = getRotatedDimensions(
+        dimensions,
+        options.rotation
+      );
+      if (isCover) {
+        return [{ height, offset: 0, placement: "center", width }];
+      }
+      const split =
+        options.split === "split" ||
+        (options.split !== "keep" && splitPolicy === "auto" && width > height);
+      if (split) {
+        if (width < 2) {
+          return null;
+        }
+        const leftWidth = Math.floor(width / 2);
+        const left = {
+          height,
+          offset: 0,
+          placement: "left",
+          width: leftWidth,
+        } as const;
+        const right = {
+          height,
+          offset: leftWidth,
+          placement: "right",
+          width: width - leftWidth,
+        } as const;
+        return direction === "ltr" ? [left, right] : [right, left];
+      }
+      return [{ height, offset: 0, placement: "center", width }];
     }
-    bodyCount += 1;
-    return [{ height, offset: 0, placement, width }];
-  });
+  );
+  let previous: BuildPlacement | undefined;
+  for (const [index, { blank, options }] of images.entries()) {
+    if (cover && index === coverIndex && !blank) {
+      continue;
+    }
+    const pages = previews[index];
+    if (pages?.length === 2) {
+      previous = pages[1].placement;
+      continue;
+    }
+
+    let { placement } = options;
+    if (!placement || placement === "auto") {
+      placement = getAutomaticPlacement(previous, spread);
+      const next = previews[index + 1];
+      if (next?.length === 2 && placement === next[0].placement) {
+        placement = "center";
+      }
+    }
+    if (pages) {
+      pages[0].placement = placement;
+    }
+    previous = placement;
+  }
+  return previews;
 };
 
 export const getAutomaticViewport = (

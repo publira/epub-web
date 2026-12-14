@@ -237,17 +237,12 @@ func TestBuildDocument_LandscapeAutoDetect(t *testing.T) {
 		testPNGWithSize(t, 40, 40),
 		testPNGWithSize(t, 50, 50),
 	)
-	// index 0: portrait (10x10) → logicalPage=0 → center, logicalPage becomes 1
-	// index 1: portrait (20x20) → logicalPage=1 → right, logicalPage becomes 2
-	// index 2: landscape (60x30) → split right half (right), left half (left), logicalPage becomes 4
-	// index 3: portrait (40x40) → logicalPage=4 → left (even), logicalPage becomes 5
-	// index 4: portrait (50x50) → logicalPage=5 → right (odd), logicalPage becomes 6
 	doc, err := buildTestDocument(t, Options{Title: "landscape-auto", Direction: "rtl", Spread: "right", Cover: false}, inputs)
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
 
-	assertPageSpreads(t, doc, []string{"center", "right", "right", "left", "left", "right"})
+	assertPageSpreads(t, doc, []string{"center", "center", "right", "left", "right", "left"})
 }
 
 func TestBuildDocument_LandscapeAtStart(t *testing.T) {
@@ -256,15 +251,12 @@ func TestBuildDocument_LandscapeAtStart(t *testing.T) {
 		testPNGWithSize(t, 20, 20),
 		testPNGWithSize(t, 30, 30),
 	)
-	// index 0: landscape → split right half (right), left half (left), logicalPage becomes 2
-	// index 1: portrait → logicalPage=2 → left (even), logicalPage becomes 3
-	// index 2: portrait → logicalPage=3 → right (odd), logicalPage becomes 4
 	doc, err := buildTestDocument(t, Options{Title: "landscape-start", Direction: "rtl", Spread: "right", Cover: false}, inputs)
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
 
-	assertPageSpreads(t, doc, []string{"right", "left", "left", "right"})
+	assertPageSpreads(t, doc, []string{"right", "left", "right", "left"})
 }
 
 func TestBuildDocument_MultipleLandscape(t *testing.T) {
@@ -275,17 +267,12 @@ func TestBuildDocument_MultipleLandscape(t *testing.T) {
 		testPNGWithSize(t, 60, 30), // landscape
 		testPNGWithSize(t, 50, 50),
 	)
-	// index 0: portrait (10x10) → logicalPage=0 → center, logicalPage becomes 1
-	// index 1: landscape (40x20) → split right half (right), left half (left), logicalPage becomes 3
-	// index 2: portrait (30x30) → logicalPage=3 → right (odd), logicalPage becomes 4
-	// index 3: landscape (60x30) → split right half (right), left half (left), logicalPage becomes 6
-	// index 4: portrait (50x50) → logicalPage=6 → left (even), logicalPage becomes 7
 	doc, err := buildTestDocument(t, Options{Title: "multi-landscape", Direction: "rtl", Spread: "right", Cover: false}, inputs)
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
 	}
 
-	assertPageSpreads(t, doc, []string{"center", "right", "left", "right", "right", "left", "left"})
+	assertPageSpreads(t, doc, []string{"center", "right", "left", "center", "right", "left", "right"})
 }
 
 func TestBuildDocument_LandscapeWithCover(t *testing.T) {
@@ -295,10 +282,6 @@ func TestBuildDocument_LandscapeWithCover(t *testing.T) {
 		testPNGWithSize(t, 60, 30), // landscape
 		testPNGWithSize(t, 40, 40),
 	)
-	// index 0: cover (skipped)
-	// index 1: portrait (20x20) → logicalPage=0 → center, logicalPage becomes 1
-	// index 2: landscape (60x30) → split right half (right), left half (left), logicalPage becomes 3
-	// index 3: portrait (40x40) → logicalPage=3 → right (odd), logicalPage becomes 4
 	doc, err := buildTestDocument(t, Options{Title: "landscape-cover", Direction: "rtl", Spread: "right", Cover: true}, inputs)
 	if err != nil {
 		t.Fatalf("buildDocument failed: %v", err)
@@ -315,23 +298,22 @@ func TestBuildDocument_LandscapeWithCover(t *testing.T) {
 
 func TestCalculatePageSpread(t *testing.T) {
 	tests := []struct {
-		name   string
-		index  int
-		spread string
-		want   string
+		name     string
+		previous string
+		spread   string
+		want     string
 	}{
-		{name: "first page is always center", index: 0, spread: "right", want: "center"},
-		{name: "right start odd index", index: 1, spread: "right", want: "right"},
-		{name: "right start even index", index: 2, spread: "right", want: "left"},
-		{name: "left start odd index", index: 1, spread: "left", want: "left"},
-		{name: "left start even index", index: 2, spread: "left", want: "right"},
-		{name: "center start odd index", index: 1, spread: "center", want: "center"},
-		{name: "center start even index", index: 2, spread: "center", want: "center"},
+		{name: "first page is centered", spread: "right", want: "center"},
+		{name: "centered page restarts on the chosen right side", previous: "center", spread: "right", want: "right"},
+		{name: "centered page restarts on the chosen left side", previous: "center", spread: "left", want: "left"},
+		{name: "right page is followed by left", previous: "right", spread: "right", want: "left"},
+		{name: "left page is followed by right", previous: "left", spread: "left", want: "right"},
+		{name: "center setting keeps automatic pages centered", previous: "left", spread: "center", want: "center"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := calculatePageSpread(tt.index, tt.spread)
+			got := calculatePageSpread(tt.previous, tt.spread)
 			if got != tt.want {
 				t.Fatalf("expected spread %q, got %q", tt.want, got)
 			}

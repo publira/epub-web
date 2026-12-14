@@ -429,7 +429,7 @@ describe("the API", () => {
         { split: "split", placement: "left" },
         { split: "keep", placement: "center" },
         { split: "split" },
-        { placement: "right" },
+        { placement: "auto" },
         { placement: "left" },
       ];
       const build = buildForm(0);
@@ -446,7 +446,7 @@ describe("the API", () => {
       }
       const blank = {
         before_image: 2,
-        placement: "left" as const,
+        placement: "auto" as const,
         background: "#334455",
       };
       build.set("blank_pages", JSON.stringify([blank]));
@@ -486,7 +486,17 @@ describe("the API", () => {
             /properties="(?:rendition:)?page-spread-(?<side>left|right|center)"/gu
           ),
       ].map(({ groups }) => groups?.side);
-      expect(placements).toStrictEqual(pages.map(({ placement }) => placement));
+      const expectedPlacements =
+        direction === "rtl"
+          ? ["center", "center", "center", "right", "left", "right", "left"]
+          : ["center", "center", "right", "left", "right", "left", "left"];
+      expect({
+        epub: placements,
+        preview: pages.map(({ placement }) => placement),
+      }).toStrictEqual({
+        epub: expectedPlacements,
+        preview: expectedPlacements,
+      });
       const xhtml = Object.entries(entries).filter(([name]) =>
         name.startsWith("item/xhtml/")
       );
