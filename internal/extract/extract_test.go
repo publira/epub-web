@@ -3,10 +3,12 @@ package extract
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/publira/epub"
@@ -59,7 +61,7 @@ func TestValidateExtractRefs_RejectsImagePixelsLimit(t *testing.T) {
 	}
 	refs := []epub.SpineImageReference{{Href: "item/image/p-001.png", Asset: asset}}
 
-	err := validateExtractRefs(t.Context(), refs)
+	_, err := validateExtractRefs(t.Context(), refs)
 	if err == nil {
 		t.Fatal("expected error for image pixel limit")
 	}
@@ -82,13 +84,63 @@ func TestValidateExtractRefs_RejectsImageLongEdgeLimit(t *testing.T) {
 	}
 	refs := []epub.SpineImageReference{{Href: "item/image/p-001.png", Asset: asset}}
 
-	err := validateExtractRefs(t.Context(), refs)
+	_, err := validateExtractRefs(t.Context(), refs)
 	if err == nil {
 		t.Fatal("expected error for image long edge limit")
 	}
 
 	if !errors.Is(err, ErrImageLongEdge) {
 		t.Fatalf("expected ErrImageLongEdge, got %v", err)
+	}
+}
+
+func TestValidateExtractRefsIdentifiesContentType(t *testing.T) {
+	asset := func(mimeType string, data []byte) *epub.Asset {
+		return &epub.Asset{
+			MimeType: mimeType,
+			Size:     uint64(len(data)),
+			Open: func() (io.ReadCloser, error) {
+				return io.NopCloser(bytes.NewReader(data)), nil
+			},
+		}
+	}
+	pngData := testPNGWithSize(t, 1, 1)
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
+	html := []byte(`<!DOCTYPE html><script>alert(1)</script>`)
+
+	for _, unlimited := range []bool{false, true} {
+		t.Run(fmt.Sprintf("unlimited=%t", unlimited), func(t *testing.T) {
+			if unlimited {
+				t.Setenv("EPUB_WEB_MAX_IMAGE_PIXELS", "0")
+				t.Setenv("EPUB_WEB_MAX_IMAGE_LONG_EDGE", "0")
+			}
+			refs := []epub.SpineImageReference{
+				{Href: "a.svg", Asset: asset("image/svg+xml", pngData)},
+				{Href: "b.jpg", Asset: asset("image/jpeg", pngData)},
+				{Href: "c.png", Asset: asset("image/png; charset=utf-8", pngData)},
+			}
+			got, err := validateExtractRefs(t.Context(), refs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{"image/png", "image/png", "image/png"}; !slices.Equal(got, want) {
+				t.Fatalf("content types = %q, want %q", got, want)
+			}
+
+			for _, tc := range []struct {
+				name     string
+				mimeType string
+				data     []byte
+			}{
+				{"SVG", "image/svg+xml", svg},
+				{"HTML declared as PNG", "image/png", html},
+			} {
+				refs := []epub.SpineImageReference{{Href: "page", Asset: asset(tc.mimeType, tc.data)}}
+				if _, err := validateExtractRefs(t.Context(), refs); !errors.Is(err, ErrImageFormat) {
+					t.Fatalf("%s: expected ErrImageFormat, got %v", tc.name, err)
+				}
+			}
+		})
 	}
 }
 

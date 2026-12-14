@@ -35,11 +35,28 @@ var (
 	ErrImagePixels     = errors.New("image pixel limit exceeded")
 	ErrImageLongEdge   = errors.New("image long edge limit exceeded")
 	ErrImageDimensions = errors.New("failed to parse image dimensions")
+	ErrImageFormat     = errors.New("unsupported image format")
 )
+
+// imageTypes maps the formats image.DecodeConfig identifies to the content
+// types extracted images are stored and reported with. The type an EPUB
+// declares is never used: it could name any media type, such as text/html or
+// image/svg+xml, and storage would serve the image as that type.
+var imageTypes = map[string]string{
+	"gif":  "image/gif",
+	"jpeg": "image/jpeg",
+	"png":  "image/png",
+	"webp": "image/webp",
+}
 
 type imageMetrics struct {
 	pixels   int64
 	longEdge int64
+}
+
+type imageInfo struct {
+	imageMetrics
+	mimeType string
 }
 
 type Metadata struct {
@@ -72,7 +89,9 @@ type Book struct {
 
 type Image struct {
 	PageSettings
-	Href     string
+	Href string
+	// MIMEType is identified from the image content, never taken from the
+	// EPUB, and is always one of the supported raster formats.
 	MIMEType string
 	Size     int64
 	open     func() (io.ReadCloser, error)
@@ -132,7 +151,8 @@ func Open(ctx context.Context, file Input) (*Book, error) {
 		return nil, fmt.Errorf("%w: %w", ErrSpineImages, err)
 	}
 
-	if err := validateExtractRefs(ctx, refs); err != nil {
+	mimeTypes, err := validateExtractRefs(ctx, refs)
+	if err != nil {
 		return nil, err
 	}
 
@@ -149,7 +169,7 @@ func Open(ctx context.Context, file Input) (*Book, error) {
 	}
 	for i, ref := range refs {
 		images[i] = Image{
-			Href: ref.Href, MIMEType: ref.Asset.MimeType, Size: int64(ref.Asset.Size), open: ref.Asset.Open,
+			Href: ref.Href, MIMEType: mimeTypes[i], Size: int64(ref.Asset.Size), open: ref.Asset.Open,
 		}
 		// A source page containing several images has no single output page
 		// to which its placement can apply.
@@ -234,11 +254,14 @@ func findSpreadStartIndex(refs []epub.SpineImageReference, direction string) int
 	return 0
 }
 
-func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) error {
+// validateExtractRefs checks every image against the limits and returns the
+// content type identified from each one, in the order of refs.
+func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) ([]string, error) {
 	maxAssetSize := config.MaxAssetBytes()
 	maxImagePixels := config.MaxImagePixels()
 	maxImageLongEdge := config.MaxImageLongEdge()
-	var metricsCache sync.Map
+	var infoCache sync.Map
+	mimeTypes := make([]string, len(refs))
 
 	var eg errgroup.Group
 	eg.SetLimit(config.Workers())
@@ -255,43 +278,44 @@ func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) e
 				return fmt.Errorf("%w: %s", ErrAssetSize, ref.Href)
 			}
 
-			if maxImagePixels > 0 || maxImageLongEdge > 0 {
-				var metrics imageMetrics
-
-				if cached, ok := metricsCache.Load(ref.Href); ok {
-					metrics = cached.(imageMetrics)
-				} else {
-					decodedMetrics, pixelErr := getAssetImageMetrics(ref.Asset)
-					if pixelErr != nil {
-						slog.Warn("extract: failed to decode image dimensions", "operation", "decode_image_config", "input_index", i,
-							"error_class", logging.ErrorClass(pixelErr, "image_config_failure"))
-						return fmt.Errorf("%w: %w", ErrImageDimensions, pixelErr)
+			var info imageInfo
+			if cached, ok := infoCache.Load(ref.Href); ok {
+				info = cached.(imageInfo)
+			} else {
+				decodedInfo, err := getAssetImageInfo(ref.Asset)
+				if err != nil {
+					if errors.Is(err, ErrImageFormat) {
+						slog.Warn("extract: unsupported image format", "operation", "decode_image_config", "input_index", i)
+						return fmt.Errorf("%w: %s", err, ref.Href)
 					}
-
-					metrics = decodedMetrics
-					metricsCache.Store(ref.Href, metrics)
+					slog.Warn("extract: failed to decode image dimensions", "operation", "decode_image_config", "input_index", i,
+						"error_class", logging.ErrorClass(err, "image_config_failure"))
+					return fmt.Errorf("%w: %w", ErrImageDimensions, err)
 				}
 
-				if maxImagePixels > 0 && metrics.pixels > maxImagePixels {
-					slog.Warn("extract: image pixels limit exceeded", "pixels", metrics.pixels, "maxPixels", maxImagePixels)
-					return fmt.Errorf("%w: %s", ErrImagePixels, ref.Href)
-				}
+				info = decodedInfo
+				infoCache.Store(ref.Href, info)
+			}
+			mimeTypes[i] = info.mimeType
 
-				if maxImageLongEdge > 0 && metrics.longEdge > maxImageLongEdge {
-					slog.Warn("extract: image long edge limit exceeded", "longEdge", metrics.longEdge, "maxLongEdge", maxImageLongEdge)
-					return fmt.Errorf("%w: %s", ErrImageLongEdge, ref.Href)
-				}
+			if maxImagePixels > 0 && info.pixels > maxImagePixels {
+				slog.Warn("extract: image pixels limit exceeded", "pixels", info.pixels, "maxPixels", maxImagePixels)
+				return fmt.Errorf("%w: %s", ErrImagePixels, ref.Href)
 			}
 
-			if err := ctx.Err(); err != nil {
-				return err
+			if maxImageLongEdge > 0 && info.longEdge > maxImageLongEdge {
+				slog.Warn("extract: image long edge limit exceeded", "longEdge", info.longEdge, "maxLongEdge", maxImageLongEdge)
+				return fmt.Errorf("%w: %s", ErrImageLongEdge, ref.Href)
 			}
 
-			return nil
+			return ctx.Err()
 		})
 	}
 
-	return eg.Wait()
+	if err := eg.Wait(); err != nil {
+		return nil, err
+	}
+	return mimeTypes, nil
 }
 
 // WriteZIP writes the images in spine order with their EPUB paths.
@@ -423,27 +447,32 @@ func getFileSize(file io.Seeker) (int64, error) {
 	return endPos, nil
 }
 
-func getAssetImageMetrics(asset *epub.Asset) (imageMetrics, error) {
+// getAssetImageInfo reads the image header for its dimensions and identifies
+// its format from the content, whatever type the EPUB declares.
+func getAssetImageInfo(asset *epub.Asset) (imageInfo, error) {
 	if asset == nil {
-		return imageMetrics{}, fmt.Errorf("asset is nil")
-	}
-
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(asset.MimeType)), "image/") {
-		return imageMetrics{}, nil
+		return imageInfo{}, fmt.Errorf("asset is nil")
 	}
 
 	rc, err := asset.Open()
 	if err != nil {
-		return imageMetrics{}, err
+		return imageInfo{}, err
 	}
 	defer func() { _ = rc.Close() }()
 
-	config, _, err := image.DecodeConfig(rc)
+	config, format, err := image.DecodeConfig(rc)
+	if errors.Is(err, image.ErrFormat) {
+		return imageInfo{}, fmt.Errorf("%w: %w", ErrImageFormat, err)
+	}
 	if err != nil {
-		return imageMetrics{}, err
+		return imageInfo{}, err
+	}
+	mimeType, ok := imageTypes[format]
+	if !ok {
+		return imageInfo{}, fmt.Errorf("%w: %s", ErrImageFormat, format)
 	}
 
-	return toImageMetrics(config), nil
+	return imageInfo{toImageMetrics(config), mimeType}, nil
 }
 
 func toImageMetrics(config image.Config) imageMetrics {
