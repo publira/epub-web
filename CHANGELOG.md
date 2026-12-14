@@ -1,0 +1,34 @@
+# Changelog
+
+## [2.1.0](https://github.com/publira/epub-web/compare/v2.0.0...v2.1.0) (2026-12-14)
+
+
+### Features
+
+* **build:** add chapter navigation to EPUBs ([#656](https://github.com/publira/epub-web/issues/656)) ([90c141b](https://github.com/publira/epub-web/commit/90c141b6641456e64e0322acf46616c24203c8ab))
+* **build:** add image resolution and compression presets ([#646](https://github.com/publira/epub-web/issues/646)) ([71491d9](https://github.com/publira/epub-web/commit/71491d9c284bd493ba91a3ec824272cbe13cbfdc))
+* **build:** add image spread and placement overrides ([#645](https://github.com/publira/epub-web/issues/645)) ([742b424](https://github.com/publira/epub-web/commit/742b42453f39366ea0fe9758d9f19f83682b3777))
+* **build:** add non-destructive page editing ([#657](https://github.com/publira/epub-web/issues/657)) ([b62fb8a](https://github.com/publira/epub-web/commit/b62fb8a693d3705647e9855170d7c5356436f409))
+* **build:** add optional raster normalization for fixed-layout EPUBs ([#642](https://github.com/publira/epub-web/issues/642)) ([c1c0c0b](https://github.com/publira/epub-web/commit/c1c0c0b47bf27cd736e9da98ddea4ff21aa78b00))
+* **build:** download generated EPUBs from object storage ([#637](https://github.com/publira/epub-web/issues/637)) ([e54aa7e](https://github.com/publira/epub-web/commit/e54aa7ebeae8e4241ccea5213ec063599c318fee))
+* **build:** normalize fixed-layout page viewports ([#633](https://github.com/publira/epub-web/issues/633)) ([4f6c95d](https://github.com/publira/epub-web/commit/4f6c95d28ecc98121ceeeac9ca47c3ca5e54e7a7))
+* **build:** save reusable settings presets ([#664](https://github.com/publira/epub-web/issues/664)) ([4d03e0e](https://github.com/publira/epub-web/commit/4d03e0ec0f2c5732a10f17bbcc2cc6ec02da4ac6))
+* **build:** validate publication profiles ([#661](https://github.com/publira/epub-web/issues/661)) ([884bab5](https://github.com/publira/epub-web/commit/884bab52f34b38cf5f644d66ecfb1c075e4acbe0))
+* **editor:** recover temporary editing drafts ([#653](https://github.com/publira/epub-web/issues/653)) ([304c8fe](https://github.com/publira/epub-web/commit/304c8fec8c8a0c5a6b1198c141946cc205c74d8a))
+* **editor:** streamline the EPUB conversion interface ([#671](https://github.com/publira/epub-web/issues/671)) ([8c5dbf4](https://github.com/publira/epub-web/commit/8c5dbf45781dfe8713c199e4ddb8e2c5e4d58f6e))
+* **epub:** inspect structure and reader compatibility ([#652](https://github.com/publira/epub-web/issues/652)) ([f5908a5](https://github.com/publira/epub-web/commit/f5908a5c43c0f4dc22cbc2e6bc895a246dd5146c))
+* **epub:** preserve metadata when rebuilding extracted books ([#648](https://github.com/publira/epub-web/issues/648)) ([e2338f2](https://github.com/publira/epub-web/commit/e2338f2b87960062d47b2a01ce6f34732d1f108b))
+* **extract:** deliver extracted images from object storage ([#638](https://github.com/publira/epub-web/issues/638)) ([b4497bf](https://github.com/publira/epub-web/commit/b4497bfe8bb150c149cd3ec2b703cf2ab08b10d3))
+* **storage:** add temporary S3 object storage ([#632](https://github.com/publira/epub-web/issues/632)) ([da4e7b6](https://github.com/publira/epub-web/commit/da4e7b6574c42fb867999efef8f24fbbbfcf3ef6))
+* **storage:** support Google Cloud Storage for temporary uploads ([#659](https://github.com/publira/epub-web/issues/659)) ([4753925](https://github.com/publira/epub-web/commit/4753925898a9257b6cddb6b3222e5d0e59af5ee1))
+* **upload:** add anonymous direct upload sessions ([#635](https://github.com/publira/epub-web/issues/635)) ([000b0b2](https://github.com/publira/epub-web/commit/000b0b2bd2951e59e364b055fe49180b8b835653))
+* **upload:** disclose and delete temporary projects ([#639](https://github.com/publira/epub-web/issues/639)) ([cbea554](https://github.com/publira/epub-web/commit/cbea554e18220f925d8d37524a67956ca3378000))
+
+
+### Bug Fixes
+
+* **build:** cache thumbnail-sized page previews ([#649](https://github.com/publira/epub-web/issues/649)) ([6499304](https://github.com/publira/epub-web/commit/64993040bb8a0e070a9e7cf38050ddf3c55c758e))
+* **deps:** update module cloud.google.com/go/auth to v0.24.6 ([#662](https://github.com/publira/epub-web/issues/662)) ([ae9236d](https://github.com/publira/epub-web/commit/ae9236d23c54fe0dbe6ff5b608d443cca44d86ae))
+* **deps:** update module github.com/aws/smithy-go to v1.30.0 ([#640](https://github.com/publira/epub-web/issues/640)) ([453b5d9](https://github.com/publira/epub-web/commit/453b5d908a8ede1511eafe9425b192eb84dc3f9e))
+* **deps:** update module google.golang.org/api to v0.318.0 ([#663](https://github.com/publira/epub-web/issues/663)) ([3dcbf5e](https://github.com/publira/epub-web/commit/3dcbf5e9e0ea11cbadc889c4044655af15cfe756))
+* **editor:** restore mode tab spacing and selection styling ([#660](https://github.com/publira/epub-web/issues/660)) ([ca76748](https://github.com/publira/epub-web/commit/ca76748463756da03aaf1bfa83aa3a6d4160c4ad))
