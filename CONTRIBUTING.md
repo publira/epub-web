@@ -79,3 +79,5 @@ go mod tidy
 Release Please opens or updates a release pull request from Conventional Commits on `main`. The pull request updates `package.json`, `.release-please-manifest.json`, and `CHANGELOG.md`. A maintainer may need to approve the CI runs for the pull request created by GitHub Actions. After the pull request merges, Release Please publishes the `vX.Y.Z` tag and GitHub release.
 
 The Release Please workflow then builds and publishes the matching `ghcr.io/publira/epub-web` image for amd64 and arm64. Match a release to its image with the tag `X.Y.Z`. Stable releases also update `latest`.
+
+If a published release is missing its image, run the **Release** workflow manually with that release tag. For example, run `gh workflow run release.yml -f tag_name=v2.1.0`. A manual run updates `latest` only when the tag is the latest GitHub release.

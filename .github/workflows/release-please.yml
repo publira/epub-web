@@ -27,7 +27,7 @@ jobs:
 
   publish-image:
     # Releases created with GITHUB_TOKEN do not trigger the release event workflow.
-    if: needs.release.outputs.release_created == 'true'
+    if: ${{ !cancelled() && needs.release.outputs.release_created == 'true' }}
     needs: release
     permissions:
       contents: read
