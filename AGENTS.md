@@ -28,11 +28,24 @@ Answer the user in the language of their own prose — quoted logs or UI strings
 
 `internal/config` reads the environment through getters, never `os.Getenv` at the call site. Every knob is `EPUB_WEB_*`, apart from the `HOSTNAME` and `PORT` the Next.js server binds; a getter falls back to its `Default*` constant on a missing or malformed value, and `0` means unlimited. The page reads the knobs it validates against again in `lib/config.ts`, which parses them exactly as Go does; `internal/config/testdata/cases.json` holds the cases both are tested against. A new knob needs the Go getter, the `lib/config.ts` getter and `AppConfig` field when the client validates against it, the cases, and the README table row. Do not add a shared configuration file, code generation, or build-time values.
 
+### Fixed upload limits
+
+- The 32 upload slots in `internal/api/uploads.go` cap concurrent upload management and download-link requests per process. The 30-second context deadline on management requests bounds storage work and how long these requests can occupy a slot, even when the configurable request timeout is longer or disabled.
+- `upload.ConversionTimeout` caps object-backed conversions at two minutes. The project lease lasts ten seconds longer so an interrupted conversion has time to release it before another request can acquire it. A shorter configured request timeout still takes precedence.
+- The fixed ledger allowances bound the storage, object count, and request work each session can consume. Batch, asset, project, and output limits also bound the size of a manifest containing a draft, extracted image records, and discarded entries. Change those limits together with the manifest capacity test in `internal/upload/ledger_test.go`. Request and retry allowances bound repetitive storage calls, with a separate allowance for cleanup so a session can still discard its data after exhausting its regular requests.
+
 ### Routing and middleware
 
 Use a major version in new public API paths (`/api/v{major}/...`). Use `v1` for the first version. Keep backward-compatible changes in the same major version and increment the version for breaking changes.
 
-Upload handlers in `internal/api/handler.go` get `withLog(withFetchSiteCheck(withTimeout(withLimit(...))))`; give a new upload endpoint the same chain. The matcher in `proxy.go` leaves out the API, so uploads never pass through the proxy; keep it that way. The public URLs keep the language and the mode in `?lang=` and `?mode=`; the proxy rewrites them to the prerendered `app/[locale]` pages, which read the language with `next/root-params`, and redirects a request for an internal path to its public URL.
+Use the middleware for the request transport.
+
+- Multipart build and extract use `withLog(withFetchSiteCheck(withConversionLimit(...)))`. The multipart branch runs `withTimeout(withLimit(...))` to cap and parse the multipart body and remove temporary files. The JSON branch uses `withObjectConversionLimit` for the Origin check, conversion slots, and context deadline, and limits the body in its JSON decoder.
+- JSON upload and draft management use `uploadHandler` in `internal/api/uploads.go`, which wraps the handler in `withLog(withFetchSiteCheck(withTimeout(...)))` and adds the Origin check, upload slots, and the management deadline. Each decoder applies its own `http.MaxBytesReader` limit, including limits on both compressed and decompressed draft saves.
+- `POST /api/v1/uploads/download` (`ExtractSelection`) uses the object conversion middleware and the bounded JSON decoder. The middleware applies the shorter of the fixed conversion ceiling and the configured request timeout when configured.
+- `GET /api/v1/uploads/download` (`ExtractDownload`) uses logging and the configured timeout, with the Origin check and upload slots in the handler. The handler rejects `cross-site` and `same-site` Fetch Metadata values because the outer fetch-site middleware checks only write methods. This GET reads query parameters and redirects to a signed URL.
+
+The matcher in `proxy.go` leaves out the API, so uploads never pass through the proxy. The public URLs keep the language and the mode in `?lang=` and `?mode=`. The proxy rewrites them to the prerendered `app/[locale]` pages, which read the language with `next/root-params`, and redirects a request for an internal path to its public URL.
 
 ### Errors and logging
 
