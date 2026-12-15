@@ -1,5 +1,3 @@
-import type { Drafts } from "#components/editor/editor-state";
-
 import {
   discardEditorDraft,
   encodeEditorDraft,
@@ -9,6 +7,7 @@ import {
 } from "./editor-draft";
 import type { DraftStatus } from "./editor-draft";
 import { captureDraft, restoreDraft } from "./editor-draft-values";
+import type { Drafts } from "./editor-drafts";
 import { ApiError } from "./mutations";
 import type { UploadQueue } from "./uploads";
 

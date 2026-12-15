@@ -5,8 +5,6 @@ import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
 import { useEffect, useEffectEvent, useId, useRef } from "react";
 
-import type { BuildImport } from "#components/build/build-draft";
-import { getEmptyBuildValues } from "#components/build/build-draft";
 import {
   ConversionControls,
   ConversionSubmit,
@@ -20,6 +18,8 @@ import {
 } from "#components/editor/upload-status";
 import { createBuildAsset, isBuildAsset } from "#lib/build";
 import { importChapterMarkers } from "#lib/build-chapters";
+import type { BuildImport } from "#lib/build-draft";
+import { getEmptyBuildValues } from "#lib/build-draft";
 import { formatSizeLabel } from "#lib/format";
 import { useAppConfigPromise, useAppIntl, useDrop } from "#lib/hooks";
 import { localized } from "#lib/i18n";

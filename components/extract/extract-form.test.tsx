@@ -12,9 +12,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 import type { AppConfig } from "#lib/config";
+import { createDrafts } from "#lib/editor-drafts";
 import { AppConfigContext } from "#lib/hooks";
 
-import { createDrafts, EditorStateProvider } from "../editor/editor-state";
+import { EditorStateProvider } from "../editor/editor-state";
 import { ExtractForm } from "./extract-form";
 
 vi.mock(import("next/navigation"), async (importOriginal) => ({

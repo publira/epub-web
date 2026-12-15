@@ -14,17 +14,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 import { createBuildAsset } from "#lib/build";
+import type { BuildImport } from "#lib/build-draft";
+import { getEmptyBuildValues } from "#lib/build-draft";
 import { buildPresetsKey } from "#lib/build-presets";
 import type { BuildSettings } from "#lib/build-settings";
 import { getBuildThumbnail } from "#lib/build-thumbnail";
 import type { AppConfig } from "#lib/config";
+import { createDrafts } from "#lib/editor-drafts";
+import type { Drafts } from "#lib/editor-drafts";
 import { AppConfigContext } from "#lib/hooks";
 import { localeCookieName } from "#lib/i18n";
 
-import { createDrafts, EditorStateProvider } from "../editor/editor-state";
-import type { Drafts } from "../editor/editor-state";
-import type { BuildImport } from "./build-draft";
-import { getEmptyBuildValues } from "./build-draft";
+import { EditorStateProvider } from "../editor/editor-state";
 import { BuildForm } from "./build-form";
 
 vi.mock(import("next/navigation"), async (importOriginal) => ({
@@ -176,6 +177,14 @@ describe("build form EPUB language", () => {
     ).toBeTruthy();
   });
 
+  it("localizes the untitled placeholder when the interface language changes", async () => {
+    const switchLocale = await renderBuildForm("en");
+    expect(screen.getByPlaceholderText("Untitled")).toBeTruthy();
+
+    await switchLocale("ja");
+    expect(screen.getByPlaceholderText("無題")).toBeTruthy();
+  });
+
   it("defaults to the first supported language when the interface language is not offered", async () => {
     await renderBuildForm("en", ["ja", "fr"]);
     openDisclosure("Publication details");
@@ -219,7 +228,9 @@ describe("build form EPUB language", () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
     const fetcher = vi.spyOn(globalThis, "fetch");
-    render(buildFormTree("en", limits.promise, createDrafts()));
+    await act(() => {
+      render(buildFormTree("en", limits.promise, createDrafts()));
+    });
 
     const file = new File(["1"], "1.png", { type: "image/png" });
     expect(getImagePicker().disabled).toBeTruthy();
@@ -681,6 +692,29 @@ describe("build form EPUB language", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove blank page" }));
     expect(screen.queryByText("Blank page")).toBeNull();
+  });
+
+  it("keeps the same input focused when an earlier metadata row is removed", async () => {
+    await renderBuildForm("en");
+    const details = openDisclosure("Publication details");
+    const add = details.getByRole("button", {
+      name: "Add entry for Publishers",
+    });
+    fireEvent.click(add);
+    fireEvent.click(add);
+
+    const second = details.getByRole("textbox", {
+      name: "Publishers, entry 2",
+    });
+    second.focus();
+    fireEvent.click(
+      details.getByRole("button", { name: "Remove Publishers, entry 1" })
+    );
+
+    expect(details.getByRole("textbox", { name: "Publishers, entry 1" })).toBe(
+      second
+    );
+    expect(document.activeElement).toBe(second);
   });
 
   it("keeps draft metadata until the import is applied and allows explicit identifier reuse", async () => {

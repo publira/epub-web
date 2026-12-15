@@ -1,8 +1,5 @@
 import * as z from "zod";
 
-import { getEmptyBuildValues } from "#components/build/build-draft";
-import type { Drafts } from "#components/editor/editor-state";
-
 import type { BuildAsset, BuildBlank } from "./build";
 import { buildBackgroundPattern, buildRotations, isBuildAsset } from "./build";
 import {
@@ -10,10 +7,16 @@ import {
   getChapterRows,
   maxChapterTitleBytes,
 } from "./build-chapters";
+import {
+  editBuildMetadata,
+  getEmptyBuildValues,
+  serializeBuildMetadata,
+} from "./build-draft";
 import { buildProfileSchema } from "./build-profile";
 import { buildSettingsSchema, viewportValuesSchema } from "./build-settings";
 import { draftRefKey, draftRefSchema } from "./editor-draft";
 import type { DraftRef } from "./editor-draft";
+import type { Drafts } from "./editor-drafts";
 import { extractedAssetURL, storageAssetURL } from "./mutations";
 import type { ExtractResult } from "./mutations";
 import { extractMetadataSchema, extractedPageSchema } from "./publication";
@@ -290,6 +293,7 @@ export const captureDraft = (drafts: Drafts) => {
         : entry
     ),
     language: languagePicked ? values.language : "",
+    metadata: serializeBuildMetadata(values.metadata),
   };
 
   const extractResult = saveExtraction(result, addRef);
@@ -472,6 +476,7 @@ export const restoreDraft = (
     )
       ? editor.build.coverAssetId
       : "",
+    metadata: editBuildMetadata(editor.build.metadata),
   });
   drafts.set("build.import", editor.buildImport ?? null);
   drafts.set("build.result", validBuildOutput ? buildOutput : null);
