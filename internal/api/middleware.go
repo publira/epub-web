@@ -22,6 +22,11 @@ func (rw *responseStatusWriter) WriteHeader(status int) {
 	rw.ResponseWriter.WriteHeader(status)
 }
 
+// Unwrap lets http.ResponseController reach the server's writer.
+func (rw *responseStatusWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
+}
+
 func withLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -119,6 +124,10 @@ func withTimeout(next http.HandlerFunc) http.HandlerFunc {
 
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
+		// A body still arriving at the deadline fails to read rather than
+		// keeping the handler, and the connection, waiting on the client.
+		deadline, _ := ctx.Deadline()
+		setReadDeadline(w, deadline)
 
 		bw := newBufferedResponseWriter()
 		done := make(chan struct{})

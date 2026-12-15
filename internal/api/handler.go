@@ -22,7 +22,7 @@ import (
 var Build http.Handler = withLog(withFetchSiteCheck(withConversionLimit(handleBuild, handleObjectBuild)))
 
 // Extract is POST /api/extract: an EPUB in, its spine images as a ZIP out.
-var Extract http.Handler = withLog(withFetchSiteCheck(withConversionLimit(handleExtract, handleObjectExtract)))
+var Extract http.Handler = withLog(withFetchSiteCheck(withConversionLimit(withConversionSlot(handleExtract), handleObjectExtract)))
 
 type ErrorResponse struct {
 	Code    string `json:"code"`
@@ -124,13 +124,11 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	select {
-	case conversionSlots <- struct{}{}:
-		defer func() { <-conversionSlots }()
-	default:
-		writeUploadError(w, upload.ErrBusy)
+	release, ok := acquireConversionSlot(w, r)
+	if !ok {
 		return
 	}
+	defer release()
 
 	images, closeImages, err := openMultipartBuildImages(files)
 	if err != nil {

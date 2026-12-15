@@ -142,6 +142,9 @@ func writeUploadError(w http.ResponseWriter, err error) {
 		writeJSONError(w, http.StatusConflict, "upload_incomplete", "One or more uploads could not be verified.")
 	case errors.Is(err, upload.ErrDraftConflict):
 		writeJSONError(w, http.StatusConflict, "draft_conflict", "The saved draft has changed.")
+	case errors.Is(err, errConversionBusy):
+		w.Header().Set("Retry-After", conversionRetryAfter)
+		writeJSONError(w, http.StatusServiceUnavailable, "conversion_busy", "The server is busy with other conversions. Try again.")
 	case errors.Is(err, upload.ErrBusy):
 		writeJSONError(w, http.StatusConflict, "upload_busy", "The upload project is busy. Try again.")
 	case errors.Is(err, upload.ErrRequests):

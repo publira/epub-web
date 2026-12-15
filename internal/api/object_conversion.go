@@ -1,11 +1,15 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,11 +19,54 @@ import (
 	"github.com/publira/epub-web/internal/upload"
 )
 
+// conversionSlots bounds conversions across every transport. A slot is taken
+// only once the request body has been read and bounded, so a client that
+// trickles its body cannot hold one.
 var conversionSlots = make(chan struct{}, 4)
+
+// conversionRetryAfter is the Retry-After value, in seconds, sent when every
+// conversion slot is taken.
+const conversionRetryAfter = "5"
+
+// maxObjectConversionJSON is the largest JSON body any storage-backed
+// conversion accepts; each handler applies its own, tighter limit.
+const maxObjectConversionJSON = (80 << 10) + publication.MaxChapterJSON
+
+var errConversionBusy = errors.New("every conversion slot is in use")
 
 type objectInput struct {
 	reader *io.SectionReader
 	info   upload.Input
+}
+
+// acquireConversionSlot takes a conversion slot without waiting. When none is
+// free it answers 503 with Retry-After and reports false. A request whose
+// deadline passed while its body was read gets no slot.
+func acquireConversionSlot(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+	if err := r.Context().Err(); err != nil {
+		_ = writeHandledRequestError(w, newRequestTimeoutError(err))
+		return nil, false
+	}
+	select {
+	case conversionSlots <- struct{}{}:
+		return func() { <-conversionSlots }, true
+	default:
+		writeUploadError(w, errConversionBusy)
+		return nil, false
+	}
+}
+
+// withConversionSlot holds a conversion slot while next runs. Place it after
+// the middleware that reads the request body.
+func withConversionSlot(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		release, ok := acquireConversionSlot(w, r)
+		if !ok {
+			return
+		}
+		defer release()
+		next(w, r)
+	}
 }
 
 func withConversionLimit(multipart, object http.HandlerFunc) http.HandlerFunc {
@@ -41,11 +88,8 @@ func withObjectConversionLimit(object http.HandlerFunc) http.HandlerFunc {
 		if !directRequest(w, r) {
 			return
 		}
-		select {
-		case conversionSlots <- struct{}{}:
-			defer func() { <-conversionSlots }()
-		default:
-			writeUploadError(w, upload.ErrBusy)
+		if !isJSON(r) {
+			writeUploadError(w, upload.ErrInvalid)
 			return
 		}
 		timeout := upload.ConversionTimeout
@@ -54,7 +98,59 @@ func withObjectConversionLimit(object http.HandlerFunc) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
-		object(w, r.WithContext(ctx))
+		// Read the whole body before taking a slot: the deadline bounds a
+		// slow client, and the conversion then reads it from memory.
+		deadline, _ := ctx.Deadline()
+		setReadDeadline(w, deadline)
+		body, err := readBodyBefore(ctx, r.Body, maxObjectConversionJSON)
+		if err != nil {
+			writeUploadError(w, err)
+			return
+		}
+		setReadDeadline(w, time.Time{})
+		r = r.WithContext(ctx)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		release, ok := acquireConversionSlot(w, r)
+		if !ok {
+			return
+		}
+		defer release()
+		object(w, r)
+	}
+}
+
+// setReadDeadline makes a stalled request body read fail at deadline, or
+// clears the deadline when it is zero, where the server supports it. Where it
+// does not, the request context still bounds the wait.
+func setReadDeadline(w http.ResponseWriter, deadline time.Time) {
+	_ = http.NewResponseController(w).SetReadDeadline(deadline)
+}
+
+// readBodyBefore reads up to limit bytes of body, giving up when ctx is done.
+// A read the deadline interrupts ends once the server closes the body after
+// the handler returns, and it holds no conversion slot meanwhile. It does not
+// touch the ResponseWriter, which may be gone by then.
+func readBodyBefore(ctx context.Context, body io.Reader, limit int64) ([]byte, error) {
+	type result struct {
+		data []byte
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		data, err := io.ReadAll(io.LimitReader(body, limit+1))
+		done <- result{data, err}
+	}()
+	select {
+	case res := <-done:
+		if res.err != nil {
+			return nil, fmt.Errorf("%w: %w", upload.ErrInvalid, res.err)
+		}
+		if int64(len(res.data)) > limit {
+			return nil, fmt.Errorf("%w: body exceeds %d bytes", upload.ErrInvalid, limit)
+		}
+		return res.data, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 

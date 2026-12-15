@@ -9,19 +9,12 @@ import (
 
 // Inspect is POST /api/v1/inspect, accepting multipart or confirmed upload references.
 var Inspect http.Handler = withLog(withFetchSiteCheck(withConversionTransport(
-	withTimeout(inspectMultipartLimit(withLimit(handleInspect))),
+	withTimeout(inspectMultipartLimit(withLimit(withConversionSlot(handleInspect)))),
 	withObjectConversionLimit(handleObjectInspect),
 )))
 
 func inspectMultipartLimit(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case conversionSlots <- struct{}{}:
-			defer func() { <-conversionSlots }()
-		default:
-			writeUploadError(w, upload.ErrBusy)
-			return
-		}
 		// Apply an absolute cap even when the configured upload limit is unlimited.
 		r.Body = http.MaxBytesReader(w, r.Body, 256<<20)
 		next(w, r)

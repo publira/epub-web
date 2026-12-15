@@ -160,6 +160,7 @@ const apiErrorMessageResolvers: Record<
         })
       : intl.t("error.assetSizeLimit.unknown"),
   build_failed: (intl) => intl.t("error.buildFailed"),
+  conversion_busy: (intl) => intl.t("error.conversionBusy"),
   extract_failed: (intl) => intl.t("error.extractFailed"),
   inspect_failed: (intl) => intl.t("inspection.failed"),
   extract_images_failed: (intl) => intl.t("error.extractFailed"),

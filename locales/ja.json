@@ -278,6 +278,7 @@
       "unknown": "画像ファイルのサイズ上限を超えています。"
     },
     "buildFailed": "EPUBの生成に失敗しました。",
+    "conversionBusy": "サーバーが他の変換を処理中です。少し待ってからもう一度お試しください。",
     "extractFailed": "画像抽出に失敗しました。",
     "imageLongEdgeLimit": {
       "known": "画像の長辺は最大 {max, number} px です。",
