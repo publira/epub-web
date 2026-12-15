@@ -28,19 +28,19 @@ require (
 	cloud.google.com/go/monitoring v1.31.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.63.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.63.0 // indirect
-	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.31 // indirect
-	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.14 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.17 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.17 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.17 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.29 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.18 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.17 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.17 // indirect
-	github.com/aws/aws-sdk-go-v2/service/signin v1.16.0 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sso v1.41.0 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.0 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sts v1.57.0 // indirect
+	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.0 // indirect
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.15 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.18 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.18 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.18 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.30 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.19 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.18 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.0 // indirect
+	github.com/aws/aws-sdk-go-v2/service/signin v1.16.1 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sso v1.41.1 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.1 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sts v1.57.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
 	github.com/envoyproxy/go-control-plane/envoy v1.40.1-0.20261014170222-9c4befd3c419 // indirect
