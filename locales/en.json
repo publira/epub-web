@@ -184,6 +184,7 @@
     "submitting": "Generating...",
     "success": "Downloaded the EPUB ({size}).",
     "title": "Title",
+    "untitled": "Untitled",
     "imageQuality": {
       "label": "Image resolution and compression",
       "original": "Original",

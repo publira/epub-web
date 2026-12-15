@@ -3,11 +3,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Activity } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  createDrafts,
-  EditorStateProvider,
-  useDraftState,
-} from "./editor-state";
+import { createDrafts } from "#lib/editor-drafts";
+
+import { EditorStateProvider, useDraftState } from "./editor-state";
 
 const Counter = () => {
   const [count, setCount] = useDraftState("count", 0);

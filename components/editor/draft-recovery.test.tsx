@@ -8,19 +8,16 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getEmptyBuildValues } from "#components/build/build-draft";
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
+import { getEmptyBuildValues } from "#lib/build-draft";
 import { captureDraft, restoreDraft } from "#lib/editor-draft-values";
+import { createDrafts } from "#lib/editor-drafts";
 import type { AppConfig } from "#lib/hooks";
 import { AppConfigContext } from "#lib/hooks";
 import { UploadQueue } from "#lib/uploads";
 
 import { DraftRecovery } from "./draft-recovery";
-import {
-  createDrafts,
-  EditorStateProvider,
-  useDraftState,
-} from "./editor-state";
+import { EditorStateProvider, useDraftState } from "./editor-state";
 
 const scope = "922efca4-2d1a-496c-b63a-4a35a7907091";
 const revision = "cca87368-bf06-40a0-8307-939705735789";
@@ -100,6 +97,34 @@ describe(DraftRecovery, () => {
       profile: "none",
       title: "Saved book",
     });
+  });
+
+  it("restores saved metadata strings as distinct rows and saves the same strings", () => {
+    const values = getEmptyBuildValues();
+    const saved = {
+      ...values.metadata,
+      subjects: ["Comics", "Comics"],
+    };
+    const drafts = createDrafts();
+    restoreDraft(
+      drafts,
+      {
+        build: { ...values, metadata: saved },
+        extractFile: null,
+        languagePicked: false,
+        selected: [],
+      },
+      [],
+      []
+    );
+    const { metadata } = drafts.get("build.values") as typeof values;
+    const { subjects } = metadata;
+
+    expect(subjects?.map(({ value }) => value)).toStrictEqual(saved.subjects);
+    expect(new Set(subjects?.map(({ id }) => id)).size).toBe(2);
+    expect(captureDraft(drafts)?.editor.build.metadata.subjects).toStrictEqual(
+      saved.subjects
+    );
   });
 
   it("waits for a resume decision, restores confirmed files in order, and asks for missing files", async () => {

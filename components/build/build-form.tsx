@@ -14,7 +14,6 @@ import { useStore } from "@tanstack/react-store";
 import { useFormatter, useLocale } from "next-intl";
 import {
   Suspense,
-  useCallback,
   useEffect,
   useEffectEvent,
   useId,
@@ -49,6 +48,12 @@ import {
   getChapterRows,
   maxChapters,
 } from "#lib/build-chapters";
+import {
+  applyBuildImport,
+  getBuildMetadata,
+  getEmptyBuildValues,
+} from "#lib/build-draft";
+import type { BuildImport } from "#lib/build-draft";
 import { applyBuildPresetLimits } from "#lib/build-presets";
 import { getBuildImageQuality } from "#lib/build-quality";
 import { buildSettingsSchema } from "#lib/build-settings";
@@ -81,12 +86,9 @@ import { DropOverlay } from "../ui/drop-overlay";
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
 import { BuildChapterControls } from "./build-chapter-controls";
-import { applyBuildImport, getEmptyBuildValues } from "./build-draft";
-import type { BuildImport } from "./build-draft";
 import {
   BuildImportNotice,
   BuildMetadataControls,
-  getBuildMetadata,
 } from "./build-metadata-controls";
 import { BuildPresetControls } from "./build-preset-controls";
 import {
@@ -202,38 +204,34 @@ export const BuildForm = () => {
   const config = useAppConfigPromise();
   const uploads = useDraftUploads("build");
 
-  const getBuildClientValidationError = useCallback(
-    async (entries: BuildEntry[]): Promise<LocalizedText | null> => {
-      const files = entries.filter(isBuildAsset).map(({ file }) => file);
-      if (files.length === 0) {
-        return localized("error.noImagesProvided");
-      }
+  const getBuildClientValidationError = async (
+    entries: BuildEntry[]
+  ): Promise<LocalizedText | null> => {
+    const files = entries.filter(isBuildAsset).map(({ file }) => file);
+    if (files.length === 0) {
+      return localized("error.noImagesProvided");
+    }
 
-      const { maxAssetBytes, maxPages, maxUploadMB } = await config;
-      if (maxPages > 0 && entries.length > maxPages) {
-        return localized("error.pageLimit.known", { max: maxPages });
-      }
-      return validateSelectedBuildFiles(files, {
-        maxAssetBytes,
-        maxPages,
-        maxUploadMB,
-      });
-    },
-    [config]
-  );
+    const { maxAssetBytes, maxPages, maxUploadMB } = await config;
+    if (maxPages > 0 && entries.length > maxPages) {
+      return localized("error.pageLimit.known", { max: maxPages });
+    }
+    return validateSelectedBuildFiles(files, {
+      maxAssetBytes,
+      maxPages,
+      maxUploadMB,
+    });
+  };
 
-  const setClientValidationError = useCallback(
-    (message: LocalizedText) => {
-      setError(() => message);
-      setSuccess(null);
-      setIsClientValidationBlocked(true);
-    },
-    [setError, setIsClientValidationBlocked, setSuccess]
-  );
+  const setClientValidationError = (message: LocalizedText) => {
+    setError(() => message);
+    setSuccess(null);
+    setIsClientValidationBlocked(true);
+  };
 
-  const clearClientValidationBlock = useCallback(() => {
+  const clearClientValidationBlock = () => {
     setIsClientValidationBlocked(false);
-  }, [setIsClientValidationBlocked]);
+  };
 
   const mutation = useMutation({
     mutationFn: async (params: Parameters<typeof buildMutationFn>[0]) => {
@@ -443,143 +441,109 @@ export const BuildForm = () => {
   const imagePreviews = useBuildImagePreviews(buildAssets);
   const [activeId, setActiveId] = useState<string | null>(null);
 
-  const handleSubmit = useCallback<React.SubmitEventHandler<HTMLFormElement>>(
-    (e) => {
-      e.preventDefault();
-      form.handleSubmit();
-    },
-    [form]
-  );
+  const handleSubmit: React.SubmitEventHandler<HTMLFormElement> = (e) => {
+    e.preventDefault();
+    form.handleSubmit();
+  };
 
-  const handleAddAuthorField = useCallback(() => {
+  const handleAddAuthorField = () => {
     const currentAuthors = form.state.values.authors;
     form.setFieldValue("authors", [
       ...currentAuthors,
       createAuthorField(currentAuthors),
     ]);
-  }, [form]);
+  };
 
-  const handleChangeAuthor = useCallback(
-    (authorId: string, value: string) => {
-      const currentAuthors = form.state.values.authors;
-      form.setFieldValue(
-        "authors",
-        currentAuthors.map((author) =>
-          author.id === authorId ? { ...author, value } : author
-        )
-      );
-    },
-    [form]
-  );
+  const handleChangeAuthor = (authorId: string, value: string) => {
+    const currentAuthors = form.state.values.authors;
+    form.setFieldValue(
+      "authors",
+      currentAuthors.map((author) =>
+        author.id === authorId ? { ...author, value } : author
+      )
+    );
+  };
 
-  const handleRemoveAuthor = useCallback(
-    (authorId: string) => {
-      const currentAuthors = form.state.values.authors;
-      if (currentAuthors.length <= 1) {
-        form.setFieldValue("authors", [createAuthorField(currentAuthors)]);
-        return;
-      }
-      form.setFieldValue(
-        "authors",
-        currentAuthors.filter((author) => author.id !== authorId)
-      );
-    },
-    [form]
-  );
+  const handleRemoveAuthor = (authorId: string) => {
+    const currentAuthors = form.state.values.authors;
+    if (currentAuthors.length <= 1) {
+      form.setFieldValue("authors", [createAuthorField(currentAuthors)]);
+      return;
+    }
+    form.setFieldValue(
+      "authors",
+      currentAuthors.filter((author) => author.id !== authorId)
+    );
+  };
 
-  const handleReorderAuthors = useCallback(
-    (nextAuthors: SortableTextFieldItem[]) => {
-      form.setFieldValue("authors", nextAuthors);
-    },
-    [form]
-  );
+  const handleReorderAuthors = (nextAuthors: SortableTextFieldItem[]) => {
+    form.setFieldValue("authors", nextAuthors);
+  };
 
-  const handleAddBuildFiles = useCallback(
-    async (files: File[]) => {
-      if (isSubmitting) {
-        return;
-      }
+  const handleAddBuildFiles = async (files: File[]) => {
+    if (isSubmitting) {
+      return;
+    }
 
-      const imageFiles = files.filter(isBuildImageFile);
-      if (imageFiles.length === 0) {
-        setError(() => localized("build.error.selectImages"));
-        setSuccess(null);
-        return;
-      }
-
-      // Another batch, or a language switch, may come while the limits are on
-      // the way, so the batch joins the draft as it is then.
-      const { maxPages } = await config;
-      const values = draft.read();
-      const nextAssets = [
-        ...values.buildAssets,
-        ...imageFiles.toSorted(compareFilesByName).map(createBuildAsset),
-      ];
-      if (maxPages > 0 && nextAssets.length > maxPages) {
-        setClientValidationError(
-          localized("error.pageLimit.known", { max: maxPages })
-        );
-        return;
-      }
-
-      clearClientValidationBlock();
-      setError(null);
+    const imageFiles = files.filter(isBuildImageFile);
+    if (imageFiles.length === 0) {
+      setError(() => localized("build.error.selectImages"));
       setSuccess(null);
-      draft.write({ ...values, buildAssets: nextAssets });
-    },
-    [
-      clearClientValidationBlock,
-      config,
-      draft,
-      isSubmitting,
-      setClientValidationError,
-      setError,
-      setSuccess,
-    ]
-  );
+      return;
+    }
 
-  const handleCardDropFiles = useCallback(
-    async (droppedFiles: readonly File[]) => {
-      if (isSubmitting) {
-        return;
-      }
+    // Another batch, or a language switch, may come while the limits are on
+    // the way, so the batch joins the draft as it is then.
+    const { maxPages } = await config;
+    const values = draft.read();
+    const nextAssets = [
+      ...values.buildAssets,
+      ...imageFiles.toSorted(compareFilesByName).map(createBuildAsset),
+    ];
+    if (maxPages > 0 && nextAssets.length > maxPages) {
+      setClientValidationError(
+        localized("error.pageLimit.known", { max: maxPages })
+      );
+      return;
+    }
 
-      const droppedImages = droppedFiles.filter(isBuildImageFile);
-      if (droppedImages.length === 0) {
-        setClientValidationError(localized("build.dropImages"));
-        return;
-      }
+    clearClientValidationBlock();
+    setError(null);
+    setSuccess(null);
+    draft.write({ ...values, buildAssets: nextAssets });
+  };
 
-      // Another batch, or a language switch, may come while the limits are on
-      // the way, so the batch joins the draft as it is then.
-      const { maxPages } = await config;
-      const values = draft.read();
-      const nextAssets = [
-        ...values.buildAssets,
-        ...droppedImages.toSorted(compareFilesByName).map(createBuildAsset),
-      ];
-      if (maxPages > 0 && nextAssets.length > maxPages) {
-        setClientValidationError(
-          localized("error.pageLimit.known", { max: maxPages })
-        );
-        return;
-      }
+  const handleCardDropFiles = async (droppedFiles: readonly File[]) => {
+    if (isSubmitting) {
+      return;
+    }
 
-      clearClientValidationBlock();
-      setError(null);
-      setSuccess(null);
-      draft.write({ ...values, buildAssets: nextAssets });
-    },
-    [
-      clearClientValidationBlock,
-      config,
-      draft,
-      isSubmitting,
-      setClientValidationError,
-      setError,
-      setSuccess,
-    ]
-  );
+    const droppedImages = droppedFiles.filter(isBuildImageFile);
+    if (droppedImages.length === 0) {
+      setClientValidationError(localized("build.dropImages"));
+      return;
+    }
+
+    // Another batch, or a language switch, may come while the limits are on
+    // the way, so the batch joins the draft as it is then.
+    const { maxPages } = await config;
+    const values = draft.read();
+    const nextAssets = [
+      ...values.buildAssets,
+      ...droppedImages.toSorted(compareFilesByName).map(createBuildAsset),
+    ];
+    if (maxPages > 0 && nextAssets.length > maxPages) {
+      setClientValidationError(
+        localized("error.pageLimit.known", { max: maxPages })
+      );
+      return;
+    }
+
+    clearClientValidationBlock();
+    setError(null);
+    setSuccess(null);
+    draft.write({ ...values, buildAssets: nextAssets });
+  };
 
   const { isDragOver: isFormDragOver, dragProps } = useDrop((files) => {
     if (fileInput.current?.disabled === false) {
@@ -719,39 +683,33 @@ export const BuildForm = () => {
     })
   );
 
-  const handleDragStart = useCallback(
-    ({ active }: DragStartEvent) => {
-      if (isSubmitting) {
-        return;
-      }
-      setActiveId(String(active.id));
-    },
-    [isSubmitting]
-  );
+  const handleDragStart = ({ active }: DragStartEvent) => {
+    if (isSubmitting) {
+      return;
+    }
+    setActiveId(String(active.id));
+  };
 
-  const handleDragEnd = useCallback(
-    ({ active, over }: DragEndEvent) => {
-      setActiveId(null);
-      if (isSubmitting || !over || active.id === over.id) {
-        return;
-      }
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    setActiveId(null);
+    if (isSubmitting || !over || active.id === over.id) {
+      return;
+    }
 
-      const oldIndex = buildAssets.findIndex((asset) => asset.id === active.id);
-      const newIndex = buildAssets.findIndex((asset) => asset.id === over.id);
+    const oldIndex = buildAssets.findIndex((asset) => asset.id === active.id);
+    const newIndex = buildAssets.findIndex((asset) => asset.id === over.id);
 
-      if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
-        return;
-      }
+    if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
+      return;
+    }
 
-      setError(null);
-      setSuccess(null);
-      form.setFieldValue(
-        "buildAssets",
-        arrayMove(buildAssets, oldIndex, newIndex)
-      );
-    },
-    [buildAssets, form, isSubmitting, setError, setSuccess]
-  );
+    setError(null);
+    setSuccess(null);
+    form.setFieldValue(
+      "buildAssets",
+      arrayMove(buildAssets, oldIndex, newIndex)
+    );
+  };
 
   return (
     <Card className="relative grid min-w-0 gap-4 p-fluid-sm" {...dragProps}>
@@ -849,7 +807,7 @@ export const BuildForm = () => {
                       type="text"
                       value={field.state.value}
                       onValueChange={field.handleChange}
-                      placeholder="Untitled"
+                      placeholder={t("build.untitled")}
                       maxLength={120}
                       disabled={isSubmitting}
                     />
@@ -953,7 +911,7 @@ export const BuildForm = () => {
                     spread: buildSpread,
                     splitPolicy,
                   }}
-                  title={buildTitle.trim() || "Untitled"}
+                  title={buildTitle.trim() || t("build.untitled")}
                   viewport={viewport}
                   qualityValues={qualityValues}
                   imagePreviews={imagePreviews}

@@ -1,19 +1,18 @@
 import { useTranslations } from "next-intl";
 
-import type { BuildMetadata } from "#lib/publication";
+import {
+  buildMetadataListFields,
+  createBuildMetadataRow,
+} from "#lib/build-draft";
+import type {
+  BuildAuthor,
+  BuildImport,
+  MetadataValues,
+} from "#lib/build-draft";
 
 import { Button } from "../ui/button";
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
-import type { BuildAuthor, BuildImport, MetadataValues } from "./build-draft";
-
-const listFields = [
-  "publishers",
-  "descriptions",
-  "subjects",
-  "rights",
-  "contributors",
-] as const;
 
 const textFields = ["titleFileAs", "publicationDate"] as const;
 const orientations = ["auto", "landscape", "portrait"] as const;
@@ -83,18 +82,13 @@ export const BuildMetadataControls = ({
             />
           </label>
         ))}
-      {listFields.map((field) => {
+      {buildMetadataListFields.map((field) => {
         const entries = value[field] ?? [];
         return (
           <fieldset key={field} className="grid gap-1.5">
             <legend className="font-medium">{t(field)}</legend>
             {entries.map((entry, index) => (
-              <div
-                // Values are edited in order, without reordering controls.
-                // oxlint-disable-next-line react/no-array-index-key -- These controls are keyed by their field positions.
-                key={index}
-                className="flex items-start gap-2"
-              >
+              <div key={entry.id} className="flex items-start gap-2">
                 <textarea
                   aria-label={t("listEntry", {
                     field: t(field),
@@ -103,11 +97,14 @@ export const BuildMetadataControls = ({
                   className="min-h-10 w-full rounded-control border border-input bg-card px-3 py-2 text-sm"
                   maxLength={4096}
                   rows={field === "descriptions" ? 3 : 1}
-                  value={entry}
+                  value={entry.value}
                   onChange={(event) =>
                     onChange({
                       ...value,
-                      [field]: entries.with(index, event.target.value),
+                      [field]: entries.with(index, {
+                        ...entry,
+                        value: event.target.value,
+                      }),
                     })
                   }
                 />
@@ -131,7 +128,12 @@ export const BuildMetadataControls = ({
               size="sm"
               variant="outline"
               disabled={disabled || entries.length >= 16}
-              onClick={() => onChange({ ...value, [field]: [...entries, ""] })}
+              onClick={() =>
+                onChange({
+                  ...value,
+                  [field]: [...entries, createBuildMetadataRow()],
+                })
+              }
             >
               {t("addEntry", { field: t(field) })}
             </Button>
@@ -180,24 +182,6 @@ export const BuildMetadataControls = ({
       </label>
     </fieldset>
   );
-};
-
-export const getBuildMetadata = (
-  value: MetadataValues,
-  authors: BuildAuthor[]
-): BuildMetadata | undefined => {
-  const { reuseIdentifier, identifier, ...rest } = value;
-  const creators = authors.flatMap(({ value: name, fileAs }) =>
-    name.trim()
-      ? [{ fileAs: fileAs?.trim() || undefined, name: name.trim() }]
-      : []
-  );
-  const metadata = {
-    ...rest,
-    creators: creators.some(({ fileAs }) => fileAs) ? creators : undefined,
-    identifier: reuseIdentifier ? identifier?.trim() : undefined,
-  };
-  return Object.values(metadata).some(Boolean) ? metadata : undefined;
 };
 
 interface BuildImportNoticeProps {
