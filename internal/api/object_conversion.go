@@ -126,6 +126,13 @@ func setReadDeadline(w http.ResponseWriter, deadline time.Time) {
 	_ = http.NewResponseController(w).SetReadDeadline(deadline)
 }
 
+// timedOut reports whether err from reading the request body comes from its
+// deadline. The socket and context deadlines expire together, so either may
+// interrupt the read first.
+func timedOut(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, os.ErrDeadlineExceeded)
+}
+
 // readBodyBefore reads up to limit bytes of body, giving up when ctx is done.
 // A read the deadline interrupts ends once the server closes the body after
 // the handler returns, and it holds no conversion slot meanwhile. It does not
@@ -143,6 +150,9 @@ func readBodyBefore(ctx context.Context, body io.Reader, limit int64) ([]byte, e
 	select {
 	case res := <-done:
 		if res.err != nil {
+			if timedOut(ctx, res.err) {
+				return nil, context.DeadlineExceeded
+			}
 			return nil, fmt.Errorf("%w: %w", upload.ErrInvalid, res.err)
 		}
 		if int64(len(res.data)) > limit {

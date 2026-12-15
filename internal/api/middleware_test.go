@@ -57,6 +57,20 @@ func TestWithLimit_AllowsRequestWithinLimit(t *testing.T) {
 	}
 }
 
+func TestWithLimit_ReportsReadDeadlineAsTimeout(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/build", deadlineBody{})
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=test-boundary")
+	rec := httptest.NewRecorder()
+
+	withLimit(func(http.ResponseWriter, *http.Request) {
+		t.Error("next handler should not be called")
+	}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusGatewayTimeout || decodeErrorResponse(t, rec).Code != "request_timeout" {
+		t.Fatalf("read deadline returned %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestWithLog_PassesThroughResponse(t *testing.T) {
 	h := withLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)

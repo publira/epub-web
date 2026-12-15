@@ -606,3 +606,19 @@ func TestStalledConversionBodyReleasesConnection(t *testing.T) {
 		})
 	}
 }
+
+// deadlineBody fails the way a request body does when the socket read
+// deadline expires before the request context notices.
+type deadlineBody struct{}
+
+func (deadlineBody) Read([]byte) (int, error) {
+	return 0, &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
+}
+
+func TestObjectConversionReportsReadDeadlineAsTimeout(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Build.ServeHTTP(rec, conversionRequest(t, "/api/build", "application/json", deadlineBody{}))
+	if rec.Code != http.StatusGatewayTimeout || decodeErrorResponse(t, rec).Code != "request_timeout" {
+		t.Fatalf("read deadline returned %d %s", rec.Code, rec.Body.String())
+	}
+}

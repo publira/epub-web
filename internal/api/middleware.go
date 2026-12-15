@@ -63,6 +63,10 @@ func withLimit(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if err := r.ParseMultipartForm(10 << 20); err != nil {
+			if timedOut(r.Context(), err) {
+				_ = writeHandledRequestError(w, newRequestTimeoutError(err))
+				return
+			}
 			slog.Warn("request too large", "operation", "parse_multipart",
 				"error_class", logging.ErrorClass(err, "invalid_multipart"))
 			writeJSONError(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request too large.")
