@@ -412,6 +412,8 @@ func conversionRequestError(err error) error {
 		return newBadRequestError("image_long_edge_limit_exceeded", "Image long edge limit exceeded.", err)
 	case errors.Is(err, build.ErrImageDimensions), errors.Is(err, extract.ErrImageDimensions):
 		return newBadRequestError("invalid_image", "Failed to parse image dimensions.", err)
+	case errors.Is(err, extract.ErrImageFormat):
+		return newBadRequestError("invalid_image", "Unsupported image format.", err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return newRequestTimeoutError(err)
 	default:

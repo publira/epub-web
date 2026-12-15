@@ -2,10 +2,10 @@ package api
 
 import (
 	"io"
-	"mime"
 	"net/http"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -23,6 +23,9 @@ type extractImage struct {
 	extract.PageSettings
 	MimeType string `json:"mimeType"`
 }
+
+// extractImageTypes are the only content types extracted images are stored with.
+var extractImageTypes = []string{"image/gif", "image/jpeg", "image/png", "image/webp"}
 
 type extractDownload struct {
 	Filename string `json:"filename"`
@@ -68,18 +71,19 @@ func publishExtraction(w http.ResponseWriter, r *http.Request, project uuid.UUID
 	var total int64
 	for i, image := range book.Images {
 		name := path.Base(image.Href)
-		mimeType := strings.TrimSpace(image.MIMEType)
-		if _, _, err := mime.ParseMediaType(mimeType); err != nil || len(mimeType) > 127 ||
+		// The type comes from the image content, so stored objects are never
+		// served as a type the EPUB declares, such as text/html.
+		if !slices.Contains(extractImageTypes, image.MIMEType) ||
 			image.Size == 0 || len(name) > 255 || strings.ContainsFunc(name, unicode.IsControl) ||
 			!filepath.IsLocal(image.Href) || strings.Contains(image.Href, "\\") {
-			return newBadRequestError("invalid_image", "Failed to read image metadata.", err)
+			return newBadRequestError("invalid_image", "Failed to read image metadata.", nil)
 		}
 		id, err := uuid.NewRandom()
 		if err != nil {
 			return err
 		}
 		files[i] = upload.File{ID: id, Name: name, Size: image.Size}
-		images[i] = extractImage{File: files[i], PageSettings: image.PageSettings, MimeType: mimeType}
+		images[i] = extractImage{File: files[i], PageSettings: image.PageSettings, MimeType: image.MIMEType}
 		total += files[i].Size
 	}
 
