@@ -245,6 +245,7 @@ describe("mutations", () => {
       /request limit.*reload/u,
       /リクエスト回数.*再読み込み/u,
     ],
+    ["conversion_busy", /busy.*try again/u, /変換を処理中.*お試しください/u],
   ])("gives recovery instructions for %s", (code, english, japanese) => {
     const message = getApiErrorMessage(new ApiError(code, "Limit reached."), {
       defaultMessageKey: "error.buildFailed",

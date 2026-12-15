@@ -2,6 +2,7 @@ package api
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/publira/epub"
@@ -418,5 +421,204 @@ func TestObjectExtractionStoresImagesAsTheirContentType(t *testing.T) {
 				t.Fatalf("stored %d images, want %d", images, len(tc.contents))
 			}
 		})
+	}
+}
+
+// blockedBody stands for a client that trickles its body: it reports the
+// first read and then blocks until release is closed.
+type blockedBody struct {
+	started chan struct{}
+	once    sync.Once
+	release <-chan struct{}
+}
+
+func (b *blockedBody) Read([]byte) (int, error) {
+	b.once.Do(func() { close(b.started) })
+	<-b.release
+	return 0, io.ErrUnexpectedEOF
+}
+
+func conversionRequest(t *testing.T, path, contentType string, body io.Reader) *http.Request {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, body)
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	return req
+}
+
+func fillConversionSlots(t *testing.T) {
+	t.Helper()
+	for range cap(conversionSlots) {
+		conversionSlots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range cap(conversionSlots) {
+			<-conversionSlots
+		}
+	})
+}
+
+func TestSlowBodiesDoNotHoldConversionSlots(t *testing.T) {
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	t.Cleanup(func() {
+		close(release)
+		wg.Wait()
+	})
+	multipartType := newMultipartRequest(t, nil).Header.Get("Content-Type")
+	for _, tc := range []struct {
+		handler     http.Handler
+		path        string
+		contentType string
+	}{
+		{Build, "/api/build", "application/json"},
+		{Build, "/api/build", multipartType},
+		{Extract, "/api/extract", "application/json"},
+		{Extract, "/api/extract", multipartType},
+		{Inspect, "/api/v1/inspect", "application/json"},
+		{Inspect, "/api/v1/inspect", multipartType},
+		{ExtractSelection, "/api/v1/uploads/download", "application/json"},
+	} {
+		for range cap(conversionSlots) {
+			body := &blockedBody{started: make(chan struct{}), release: release}
+			req := conversionRequest(t, tc.path, tc.contentType, body)
+			rec, done := httptest.NewRecorder(), make(chan struct{})
+			wg.Go(func() {
+				defer close(done)
+				tc.handler.ServeHTTP(rec, req)
+			})
+			select {
+			case <-body.started:
+			case <-done:
+				t.Fatalf("%s %s was answered %d before its body was read", tc.contentType, tc.path, rec.Code)
+			}
+		}
+	}
+
+	if held := len(conversionSlots); held != 0 {
+		t.Fatalf("slow request bodies hold %d conversion slots", held)
+	}
+	epub := buildTestEPUBWithImages(t, [][]byte{testPNGWithSize(t, 2, 3)})
+	req := newMultipartRequest(t, epub)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	Extract.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("conversion behind slow bodies returned %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestObjectConversionBodyReadHasDeadline(t *testing.T) {
+	t.Setenv("EPUB_WEB_REQUEST_TIMEOUT", "20ms")
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	body := &blockedBody{started: make(chan struct{}), release: release}
+	rec := httptest.NewRecorder()
+	Build.ServeHTTP(rec, conversionRequest(t, "/api/build", "application/json", body))
+	if rec.Code != http.StatusGatewayTimeout || decodeErrorResponse(t, rec).Code != "request_timeout" {
+		t.Fatalf("stalled body returned %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestObjectConversionRejectsOversizedBodyBeforeSlot(t *testing.T) {
+	fillConversionSlots(t)
+	body := strings.NewReader(`{}` + strings.Repeat(" ", maxObjectConversionJSON))
+	rec := httptest.NewRecorder()
+	Build.ServeHTTP(rec, conversionRequest(t, "/api/build", "application/json", body))
+	if rec.Code != http.StatusBadRequest || decodeErrorResponse(t, rec).Code != "invalid_upload_request" {
+		t.Fatalf("oversized body returned %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestExhaustedConversionSlotsAskClientsToRetry(t *testing.T) {
+	fillConversionSlots(t)
+	epub := buildTestEPUBWithImages(t, [][]byte{testPNGWithSize(t, 2, 3)})
+	multipartRequest := func(path string) *http.Request {
+		req := newMultipartRequest(t, epub)
+		req.URL.Path = path
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		return req
+	}
+	jsonRequest := func(path string) *http.Request {
+		return conversionRequest(t, path, "application/json", strings.NewReader(`{}`))
+	}
+	for _, tc := range []struct {
+		name    string
+		handler http.Handler
+		req     *http.Request
+	}{
+		{"JSON build", Build, jsonRequest("/api/build")},
+		{"JSON extract", Extract, jsonRequest("/api/extract")},
+		{"multipart extract", Extract, multipartRequest("/api/extract")},
+		{"JSON inspect", Inspect, jsonRequest("/api/v1/inspect")},
+		{"multipart inspect", Inspect, multipartRequest("/api/v1/inspect")},
+		{"JSON selection", ExtractSelection, jsonRequest("/api/v1/uploads/download")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			tc.handler.ServeHTTP(rec, tc.req)
+			if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != conversionRetryAfter ||
+				decodeErrorResponse(t, rec).Code != "conversion_busy" {
+				t.Fatalf("busy conversion returned %d %q %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestStalledConversionBodyReleasesConnection(t *testing.T) {
+	t.Setenv("EPUB_WEB_REQUEST_TIMEOUT", "100ms")
+	for _, tc := range []struct {
+		name        string
+		contentType string
+	}{
+		{"JSON", "application/json"},
+		{"multipart", "multipart/form-data; boundary=stalled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(Extract)
+			t.Cleanup(server.Close)
+			conn, err := net.Dial("tcp", server.Listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+			if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fmt.Fprintf(conn, "POST /api/extract HTTP/1.1\r\nHost: %s\r\nContent-Type: %s\r\n"+
+				"Content-Length: 4096\r\nSec-Fetch-Site: same-origin\r\n\r\n{", server.Listener.Addr(), tc.contentType); err != nil {
+				t.Fatal(err)
+			}
+			reader := bufio.NewReader(conn)
+			res, err := http.ReadResponse(reader, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if res.StatusCode != http.StatusGatewayTimeout {
+				t.Fatalf("stalled body returned %d", res.StatusCode)
+			}
+			// The read deadline fails the stalled read, so the server
+			// closes the connection instead of waiting for the client.
+			if _, err := io.ReadAll(reader); err != nil {
+				t.Fatalf("connection stayed open after the deadline: %v", err)
+			}
+		})
+	}
+}
+
+// deadlineBody fails the way a request body does when the socket read
+// deadline expires before the request context notices.
+type deadlineBody struct{}
+
+func (deadlineBody) Read([]byte) (int, error) {
+	return 0, &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
+}
+
+func TestObjectConversionReportsReadDeadlineAsTimeout(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Build.ServeHTTP(rec, conversionRequest(t, "/api/build", "application/json", deadlineBody{}))
+	if rec.Code != http.StatusGatewayTimeout || decodeErrorResponse(t, rec).Code != "request_timeout" {
+		t.Fatalf("read deadline returned %d %s", rec.Code, rec.Body.String())
 	}
 }

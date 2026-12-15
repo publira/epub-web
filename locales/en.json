@@ -278,6 +278,7 @@
       "unknown": "An image file exceeds the size limit."
     },
     "buildFailed": "Failed to generate the EPUB.",
+    "conversionBusy": "The server is busy with other conversions. Wait a moment and try again.",
     "extractFailed": "Failed to extract the images.",
     "imageLongEdgeLimit": {
       "known": "The long edge of an image can be up to {max, number} px.",

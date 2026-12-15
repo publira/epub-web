@@ -22,6 +22,11 @@ func (rw *responseStatusWriter) WriteHeader(status int) {
 	rw.ResponseWriter.WriteHeader(status)
 }
 
+// Unwrap lets http.ResponseController reach the server's writer.
+func (rw *responseStatusWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
+}
+
 func withLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -58,6 +63,10 @@ func withLimit(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if err := r.ParseMultipartForm(10 << 20); err != nil {
+			if timedOut(r.Context(), err) {
+				_ = writeHandledRequestError(w, newRequestTimeoutError(err))
+				return
+			}
 			slog.Warn("request too large", "operation", "parse_multipart",
 				"error_class", logging.ErrorClass(err, "invalid_multipart"))
 			writeJSONError(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request too large.")
@@ -119,6 +128,10 @@ func withTimeout(next http.HandlerFunc) http.HandlerFunc {
 
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
+		// A body still arriving at the deadline fails to read rather than
+		// keeping the handler, and the connection, waiting on the client.
+		deadline, _ := ctx.Deadline()
+		setReadDeadline(w, deadline)
 
 		bw := newBufferedResponseWriter()
 		done := make(chan struct{})
