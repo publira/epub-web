@@ -15,7 +15,7 @@ require (
 	github.com/publira/epub v0.8.1
 	golang.org/x/image v0.49.0
 	golang.org/x/sync v0.25.0
-	google.golang.org/api v0.318.0
+	google.golang.org/api v0.319.0
 	nextjs.org/go v0.0.0
 )
 
