@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.1.1](https://github.com/publira/epub-web/compare/v2.1.0...v2.1.1) (2026-12-15)
+
+
+### Dependencies
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#716](https://github.com/publira/epub-web/issues/716)) ([def5a71](https://github.com/publira/epub-web/commit/def5a71f3e1c5ef8d22e6de029683f9840fe76ca))
+* **deps:** update module cloud.google.com/go/auth to v0.24.7 ([#711](https://github.com/publira/epub-web/issues/711)) ([23ed113](https://github.com/publira/epub-web/commit/23ed11380407685903c6bf6312eb26234434fbfc))
+* **deps:** update module github.com/aws/smithy-go to v1.30.1 ([#712](https://github.com/publira/epub-web/issues/712)) ([0181ea5](https://github.com/publira/epub-web/commit/0181ea5d8ff024036bfc6d434f7a7a315a59a622))
+* **deps:** update module google.golang.org/api to v0.319.0 ([#717](https://github.com/publira/epub-web/issues/717)) ([fd5cb61](https://github.com/publira/epub-web/commit/fd5cb610d9da2aeef99f3c84d4a0e2c0669c9d0e))
+
+
+### Bug Fixes
+
+* **api:** read request bodies before taking conversion slots ([#715](https://github.com/publira/epub-web/issues/715)) ([0ca24e1](https://github.com/publira/epub-web/commit/0ca24e1aaefbc361d6cac217f8c77043cab2b214))
+* **build:** align automatic page placement around splits ([#703](https://github.com/publira/epub-web/issues/703)) ([a27315c](https://github.com/publira/epub-web/commit/a27315cc195663b9abe4c251f7ad820c94d19d76))
+* **build:** preserve metadata row identity and localize untitled books ([#718](https://github.com/publira/epub-web/issues/718)) ([9be61cd](https://github.com/publira/epub-web/commit/9be61cd61bd74d59e0e46f25e994b5647abd4dea))
+* **extract:** store extracted images with their identified content type ([#714](https://github.com/publira/epub-web/issues/714)) ([1842f3f](https://github.com/publira/epub-web/commit/1842f3f4827e4819d304fa58f4e5dff5b08a0880))
+* **logging:** report causes of upload and conversion failures ([#707](https://github.com/publira/epub-web/issues/707)) ([28db8c0](https://github.com/publira/epub-web/commit/28db8c0f32b2e447a1a682b0045a2eeed3ce80be)), refs [#693](https://github.com/publira/epub-web/issues/693)
+* **storage:** reuse S3 clients across requests ([#708](https://github.com/publira/epub-web/issues/708)) ([fe367f1](https://github.com/publira/epub-web/commit/fe367f10f11e20d32bf7f350d27015606a60d2c6))
+* **upload:** bound upload session admission per client ([#713](https://github.com/publira/epub-web/issues/713)) ([411297d](https://github.com/publira/epub-web/commit/411297d0b4e9d05c9176a6947b45a28c8c7cac15))
+* **upload:** fit full draft and extraction manifests ([#709](https://github.com/publira/epub-web/issues/709)) ([5283bc2](https://github.com/publira/epub-web/commit/5283bc23addd2d86c30b0d938d758a0f47efa3ff))
+* **upload:** prevent editing from exhausting session allowances ([#705](https://github.com/publira/epub-web/issues/705)) ([e23be03](https://github.com/publira/epub-web/commit/e23be0360ab6f1cdbf930db77faf6bfd62bd4f38))
+
 ## [2.1.0](https://github.com/publira/epub-web/compare/v2.0.0...v2.1.0) (2026-12-14)
 
 
