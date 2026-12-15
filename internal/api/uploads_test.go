@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -51,6 +52,21 @@ func TestUploadJSONRequiresBoundedJSON(t *testing.T) {
 		if err := readUploadJSON(httptest.NewRecorder(), req, new(uploadRefs)); !errors.Is(err, upload.ErrInvalid) {
 			t.Fatalf("invalid upload body was accepted: %v", err)
 		}
+	}
+}
+
+func TestUploadJSONReportsReadDeadlineAsTimeout(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/uploads", deadlineBody{})
+	req.Header.Set("Content-Type", "application/json")
+	if err := readUploadJSON(httptest.NewRecorder(), req, new(uploadRefs)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("read deadline was reported as %v", err)
+	}
+
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/uploads/draft", deadlineBody{})
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Encoding", "gzip")
+	if err := saveDraft(httptest.NewRecorder(), req, upload.Service{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("read deadline in a compressed draft was reported as %v", err)
 	}
 }
 

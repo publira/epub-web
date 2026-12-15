@@ -51,12 +51,21 @@ func readLimitedUploadJSON(w http.ResponseWriter, r *http.Request, dest any, lim
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dest); err != nil {
-		return upload.ErrInvalid
+		return bodyReadError(r, err)
 	}
 	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
-		return upload.ErrInvalid
+		return bodyReadError(r, err)
 	}
 	return nil
+}
+
+// bodyReadError classifies a failure to read or decode the request body: a
+// read its deadline interrupted is a timeout, anything else invalid input.
+func bodyReadError(r *http.Request, err error) error {
+	if err != nil && timedOut(r.Context(), err) {
+		return context.DeadlineExceeded
+	}
+	return upload.ErrInvalid
 }
 
 func writeUploadJSON(w http.ResponseWriter, result any) error {

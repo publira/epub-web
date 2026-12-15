@@ -40,7 +40,7 @@ func saveDraft(w http.ResponseWriter, r *http.Request, service upload.Service) e
 		defer func() { _ = compressed.Close() }()
 		reader, err := gzip.NewReader(compressed)
 		if err != nil {
-			return upload.ErrInvalid
+			return bodyReadError(r, err)
 		}
 		defer func() { _ = reader.Close() }()
 		r.Body = reader
