@@ -5,16 +5,16 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/storage"
 )
 
 func TestConversionVerifiesInputsAndRejectsDuplicateWork(t *testing.T) {
 	store := newTestStore(t)
 	service := testSession(store)
-	projectID := uuid.New()
-	file := File{ID: uuid.New(), Name: "page.png", Size: 3}
+	projectID := uuid.NewV4()
+	file := File{ID: uuid.NewV4(), Name: "page.png", Size: 3}
 	ids := []uuid.UUID{file.ID}
 	if _, err := service.Sign(t.Context(), projectID, Build, []File{file}); err != nil {
 		t.Fatal(err)
@@ -58,10 +58,10 @@ func TestBeginSelectionUsesPublishedImagesInRequestOrder(t *testing.T) {
 	store := newTestStore(t)
 	s := testSession(store)
 	ctx := t.Context()
-	projectID := uuid.New()
-	first := File{ID: uuid.New(), Name: "one.png", Size: 1}
-	second := File{ID: uuid.New(), Name: "two.png", Size: 2}
-	archive, pending := uuid.New(), uuid.New()
+	projectID := uuid.NewV4()
+	first := File{ID: uuid.NewV4(), Name: "one.png", Size: 1}
+	second := File{ID: uuid.NewV4(), Name: "two.png", Size: 2}
+	archive, pending := uuid.NewV4(), uuid.NewV4()
 	if err := s.edit(ctx, func(state *ledger, _ bool) error {
 		state.Projects = map[uuid.UUID]*project{
 			projectID: {
@@ -119,8 +119,8 @@ func TestExtractDownloadOnlySignsPublishedExtractionObjects(t *testing.T) {
 	store := newTestStore(t)
 	s := testSession(store)
 	ctx := t.Context()
-	projectID, buildID, discardedID, otherProject := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	image, archive, pending, build, foreign := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	projectID, buildID, discardedID, otherProject := uuid.NewV4(), uuid.NewV4(), uuid.NewV4(), uuid.NewV4()
+	image, archive, pending, build, foreign := uuid.NewV4(), uuid.NewV4(), uuid.NewV4(), uuid.NewV4(), uuid.NewV4()
 	if err := s.edit(ctx, func(state *ledger, _ bool) error {
 		state.Projects = map[uuid.UUID]*project{
 			projectID: {

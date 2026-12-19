@@ -11,7 +11,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.6.8
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.1
 	github.com/aws/smithy-go v1.31.0
-	github.com/google/uuid v1.6.0
 	github.com/publira/epub v0.8.1
 	golang.org/x/image v0.49.0
 	golang.org/x/sync v0.25.0
@@ -50,6 +49,7 @@ require (
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
+	github.com/google/uuid v1.6.0 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect

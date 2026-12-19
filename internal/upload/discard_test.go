@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/storage"
 )
 
@@ -22,19 +22,19 @@ func TestDiscardRecoversProjectSlotWithoutReusingTheProjectID(t *testing.T) {
 			now := service.now()
 			service.now = func() time.Time { return now }
 			projects := make([]uuid.UUID, maxProjects)
-			file := File{ID: uuid.New(), Name: "page.png", Size: 1}
+			file := File{ID: uuid.NewV4(), Name: "page.png", Size: 1}
 			sign := func(project uuid.UUID) error {
 				_, err := service.Sign(ctx, project, Build, []File{file})
 				return err
 			}
 			for i := range projects {
-				projects[i] = uuid.New()
+				projects[i] = uuid.NewV4()
 				if err := sign(projects[i]); err != nil {
 					t.Fatal(err)
 				}
 			}
 			discarded := projects[0]
-			next, discardBeforeSign := uuid.New(), uuid.New()
+			next, discardBeforeSign := uuid.NewV4(), uuid.NewV4()
 			if err := sign(next); !errors.Is(err, ErrProjects) {
 				t.Fatalf("sign at project limit = %v", err)
 			}
@@ -87,8 +87,8 @@ func TestDiscardRevokesAccessBeforeCleanupAndRetries(t *testing.T) {
 	store := newTestStore(t)
 	service := testSession(store)
 	ctx := t.Context()
-	projectID := uuid.New()
-	file := File{ID: uuid.New(), Name: "page.png", Size: 3}
+	projectID := uuid.NewV4()
+	file := File{ID: uuid.NewV4(), Name: "page.png", Size: 3}
 	if _, err := service.Sign(ctx, projectID, Build, []File{file}); err != nil {
 		t.Fatal(err)
 	}
@@ -151,11 +151,11 @@ func TestDiscardRevokesAccessBeforeCleanupAndRetries(t *testing.T) {
 func TestDiscardBeforeSignBlocksAProjectFromBeingRecreated(t *testing.T) {
 	service := testSession(newTestStore(t))
 	ctx := t.Context()
-	projectID := uuid.New()
+	projectID := uuid.NewV4()
 	if err := service.Discard(ctx, projectID, nil); err != nil {
 		t.Fatal(err)
 	}
-	file := File{ID: uuid.New(), Name: "page.png", Size: 1}
+	file := File{ID: uuid.NewV4(), Name: "page.png", Size: 1}
 	if _, err := service.Sign(ctx, projectID, Build, []File{file}); !errors.Is(err, ErrMissing) {
 		t.Fatalf("sign after discard = %v", err)
 	}

@@ -3,8 +3,8 @@ package upload
 import (
 	"context"
 	"errors"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"golang.org/x/sync/errgroup"
 )
@@ -12,7 +12,7 @@ import (
 // Discard revokes access before contacting the bucket. Retryable cleanup
 // state survives a failed storage call or a response lost by the browser.
 func (s Service) Discard(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID) error {
-	if projectID == uuid.Nil || (len(ids) != 0 && !validIDs(ids, MaxBatch)) {
+	if projectID == uuid.Nil() || (len(ids) != 0 && !validIDs(ids, MaxBatch)) {
 		return ErrInvalid
 	}
 	if err := s.chargeAccess(ctx, true, cleanupAccess); err != nil {
@@ -146,7 +146,7 @@ func (p *project) revoke() {
 	}
 	p.Discarded = true
 	p.Extracted = nil
-	p.Archive = uuid.Nil
+	p.Archive = uuid.Nil()
 	p.BuildOutputs = nil
 	for id, a := range p.Assets {
 		p.Assets[id] = asset{Discarded: true, Sealed: a.Sealed}

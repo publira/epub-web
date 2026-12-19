@@ -43,6 +43,8 @@ func TestUploadAllowanceErrorsHaveDistinctCodes(t *testing.T) {
 func TestUploadJSONRequiresBoundedJSON(t *testing.T) {
 	for _, body := range []string{
 		`{"project": "invalid"}`,
+		`{"project": "[f81d4fae-7dec-41d0-a765-00a0c91e6bf6]"}`,
+		`{"project": "URN:UUID:f81d4fae-7dec-41d0-a765-00a0c91e6bf6"}`,
 		`{"unexpected": true}`,
 		`{} {}`,
 		`{}` + strings.Repeat(" ", uploadJSONLimit),
@@ -51,6 +53,24 @@ func TestUploadJSONRequiresBoundedJSON(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		if err := readUploadJSON(httptest.NewRecorder(), req, new(uploadRefs)); !errors.Is(err, upload.ErrInvalid) {
 			t.Fatalf("invalid upload body was accepted: %v", err)
+		}
+	}
+}
+
+func TestUploadJSONAcceptsUUIDFormats(t *testing.T) {
+	const want = "f81d4fae-7dec-41d0-a765-00a0c91e6bf6"
+	for _, id := range []string{
+		want,
+		"F81D4FAE-7DEC-41D0-A765-00A0C91E6BF6",
+		"{f81d4fae-7dec-41d0-a765-00a0c91e6bf6}",
+		"urn:uuid:f81d4fae-7dec-41d0-a765-00a0c91e6bf6",
+		"f81d4fae7dec41d0a76500a0c91e6bf6",
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/uploads", strings.NewReader(`{"project":"`+id+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		var refs uploadRefs
+		if err := readUploadJSON(httptest.NewRecorder(), req, &refs); err != nil || refs.Project.String() != want {
+			t.Errorf("UUID %q decoded as %s, %v, want %s", id, refs.Project, err, want)
 		}
 	}
 }

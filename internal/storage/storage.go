@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
@@ -21,7 +22,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go/logging"
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 )
 
@@ -215,7 +215,7 @@ func deriveKey(kind Kind, project, object uuid.UUID, expiresAt time.Time, retent
 	default:
 		return Key{}, ErrInvalidKey
 	}
-	if project == uuid.Nil || object == uuid.Nil || expiresAt.IsZero() || time.Until(expiresAt) > retention {
+	if project == uuid.Nil() || object == uuid.Nil() || expiresAt.IsZero() || time.Until(expiresAt) > retention {
 		return Key{}, ErrInvalidKey
 	}
 	return Key{
@@ -404,7 +404,7 @@ func (s *Store) Seal(ctx context.Context, key Key) error {
 // DeleteOutputs removes published objects, including outputs made by earlier
 // versions. In-flight and ambiguous writes keep their keys sealed separately.
 func (s *Store) DeleteOutputs(ctx context.Context, project uuid.UUID, keep map[uuid.UUID]bool) error {
-	if project == uuid.Nil {
+	if project == uuid.Nil() {
 		return ErrInvalidKey
 	}
 	prefix := temporaryPrefix + string(Output) + "/" + project.String() + "/"

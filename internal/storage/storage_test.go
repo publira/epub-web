@@ -14,9 +14,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/google/uuid"
 )
 
 const (
@@ -52,7 +52,7 @@ func newStore(t *testing.T) *Store {
 
 func newKey(t *testing.T, store *Store, kind Kind) Key {
 	t.Helper()
-	key, err := store.Key(kind, uuid.New(), uuid.New(), time.Now().Add(store.retention))
+	key, err := store.Key(kind, uuid.NewV4(), uuid.NewV4(), time.Now().Add(store.retention))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestStorageConfigurationAndCredentialChain(t *testing.T) {
 		t.Fatal("partial storage settings fell back to disabled mode")
 	}
 	t.Setenv("EPUB_WEB_S3_PATH_STYLE", "false")
-	bucket := testBucket + "-" + uuid.NewString()
+	bucket := testBucket + "-" + uuid.NewV4().String()
 	t.Setenv("EPUB_WEB_S3_BUCKET", bucket)
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
@@ -242,11 +242,11 @@ func TestExpiredObjectsAreRejectedBeforeContactingStorage(t *testing.T) {
 	setStorageEnvironment(t, server.URL)
 	store := newStore(t)
 	tooLate := time.Now().Add(store.retention + time.Hour)
-	if _, err := store.Key(Output, uuid.New(), uuid.New(), tooLate); !errors.Is(err, ErrInvalidKey) {
+	if _, err := store.Key(Output, uuid.NewV4(), uuid.NewV4(), tooLate); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("allowing a project deadline beyond retention: %v", err)
 	}
 
-	key, err := store.Key(Output, uuid.New(), uuid.New(), time.Now().Add(-time.Minute))
+	key, err := store.Key(Output, uuid.NewV4(), uuid.NewV4(), time.Now().Add(-time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestS3RoundTrip(t *testing.T) {
 		t.Skip("set EPUB_WEB_TEST_S3_ENDPOINT to run against a local S3 service")
 	}
 	setStorageEnvironment(t, endpoint)
-	t.Setenv("EPUB_WEB_S3_BUCKET", "epub-web-test-"+uuid.NewString())
+	t.Setenv("EPUB_WEB_S3_BUCKET", "epub-web-test-"+uuid.NewV4().String())
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	store := newStore(t)

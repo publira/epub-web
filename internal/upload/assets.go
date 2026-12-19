@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/storage"
 	"golang.org/x/sync/errgroup"
@@ -40,7 +40,7 @@ func validIDs(ids []uuid.UUID, maxCount int) bool {
 	}
 	seen := make(map[uuid.UUID]bool, len(ids))
 	for _, id := range ids {
-		if id == uuid.Nil || seen[id] {
+		if id == uuid.Nil() || seen[id] {
 			return false
 		}
 		seen[id] = true
@@ -99,14 +99,14 @@ func (s Service) Sign(ctx context.Context, projectID uuid.UUID, mode Mode, files
 		}
 		ids[i] = file.ID
 	}
-	if projectID == uuid.Nil || (mode != Build && mode != Extract) || !validIDs(ids, MaxBatch) {
+	if projectID == uuid.Nil() || (mode != Build && mode != Extract) || !validIDs(ids, MaxBatch) {
 		return nil, ErrInvalid
 	}
 	return s.grant(ctx, projectID, mode, ids, files)
 }
 
 func (s Service) Renew(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID) ([]Grant, error) {
-	if projectID == uuid.Nil || !validIDs(ids, MaxBatch) {
+	if projectID == uuid.Nil() || !validIDs(ids, MaxBatch) {
 		return nil, ErrInvalid
 	}
 	return s.grant(ctx, projectID, "", ids, nil)
@@ -196,7 +196,7 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 // Confirm checks the object's actual size and records its immutable revision.
 // Missing or incomplete PUTs remain retryable without affecting other files.
 func (s Service) Confirm(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
-	if projectID == uuid.Nil || !validIDs(ids, MaxBatch) {
+	if projectID == uuid.Nil() || !validIDs(ids, MaxBatch) {
 		return nil, ErrInvalid
 	}
 	if err := s.access(ctx, false); err != nil {

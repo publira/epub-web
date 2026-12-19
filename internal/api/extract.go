@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/extract"
 	"github.com/publira/epub-web/internal/publication"
@@ -78,11 +78,7 @@ func publishExtraction(w http.ResponseWriter, r *http.Request, project uuid.UUID
 			!filepath.IsLocal(image.Href) || strings.Contains(image.Href, "\\") {
 			return newBadRequestError("invalid_image", "Failed to read image metadata.", nil)
 		}
-		id, err := uuid.NewRandom()
-		if err != nil {
-			return err
-		}
-		files[i] = upload.File{ID: id, Name: name, Size: image.Size}
+		files[i] = upload.File{ID: uuid.NewV4(), Name: name, Size: image.Size}
 		images[i] = extractImage{File: files[i], PageSettings: image.PageSettings, MimeType: image.MIMEType}
 		total += files[i].Size
 	}
@@ -146,7 +142,7 @@ func handleExtractDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	project, projectErr := uuid.Parse(r.URL.Query().Get("project"))
 	id, idErr := uuid.Parse(r.URL.Query().Get("asset"))
-	if projectErr != nil || idErr != nil || project == uuid.Nil || id == uuid.Nil {
+	if projectErr != nil || idErr != nil || project == uuid.Nil() || id == uuid.Nil() {
 		writeUploadError(w, upload.ErrInvalid)
 		return
 	}

@@ -9,8 +9,8 @@ import (
 	"math/rand/v2"
 	"strconv"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/storage"
 )
@@ -215,7 +215,7 @@ func (s Service) admit(ctx context.Context) error {
 // admitTo records the session in the named admission manifest of the hour,
 // unless it already holds limit other sessions.
 func (s Service) admitTo(ctx context.Context, hour time.Time, name string, limit int) error {
-	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte(name))
+	id := uuidV5(uuidNamespaceOID, []byte(name))
 	key, err := s.store.Key(storage.Manifest, id, id, minTime(s.session.Expires, hour.Add(time.Hour)))
 	if err != nil {
 		return err
@@ -307,7 +307,7 @@ func (s Service) chargeAccess(ctx context.Context, create bool, kind accessKind)
 
 func (s Service) inputKey(projectID, assetID uuid.UUID) (storage.Key, error) {
 	projectKey := s.projectKey(projectID)
-	assetKey := uuid.NewSHA1(projectKey, assetID[:])
+	assetKey := uuidV5(projectKey, assetID[:])
 	return s.store.Key(storage.Input, projectKey, assetKey, s.session.Expires)
 }
 
@@ -316,7 +316,7 @@ func (s Service) outputKey(projectID, objectID uuid.UUID) (storage.Key, error) {
 }
 
 func (s Service) projectKey(id uuid.UUID) uuid.UUID {
-	return uuid.NewSHA1(s.session.ID, id[:])
+	return uuidV5(s.session.ID, id[:])
 }
 
 func (s Service) project(state *ledger, id uuid.UUID, mode Mode, create bool) (*project, error) {

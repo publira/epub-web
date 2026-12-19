@@ -20,8 +20,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/upload"
 )
@@ -129,11 +129,11 @@ func confirmConversionInputs(t *testing.T, req *http.Request, bucket *conversion
 	if err != nil {
 		t.Fatal(err)
 	}
-	project := uuid.New()
+	project := uuid.NewV4()
 	files := make([]upload.File, len(names))
 	ids, paths := make([]uuid.UUID, len(files)), make([]string, len(files))
 	for i, name := range names {
-		ids[i] = uuid.New()
+		ids[i] = uuid.NewV4()
 		files[i] = upload.File{ID: ids[i], Name: name, Size: int64(len(contents[i]))}
 	}
 	grants, err := service.Sign(t.Context(), project, mode, files)
@@ -273,7 +273,7 @@ func TestObjectExtractionPublishesImagesAndZIP(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
-			if result.Project != project || result.Archive == uuid.Nil || len(result.Images) != len(originals) ||
+			if result.Project != project || result.Archive == uuid.Nil() || len(result.Images) != len(originals) ||
 				result.Filename != "comic.zip" || result.Title != "test" {
 				t.Fatalf("unexpected extraction result: %+v", result)
 			}
