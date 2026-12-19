@@ -273,6 +273,15 @@
     "ogLocale": "en_US",
     "title": "EPUB Web | Image and EPUB converter"
   },
+  "drag": {
+    "canceled": "Reordering canceled for {$name}.",
+    "draggable": "Draggable",
+    "dragging": "Dragging {$name}. Position {$position :number} of {$total :number}.",
+    "dropped": "Moved {$name} to position {$position :number} of {$total :number}.",
+    "instructions": "Press Space or Enter to pick up an item. Use the arrow keys to move it. Press Space or Enter to drop it, or Escape to cancel.",
+    "outside": "{$name} is outside the list.",
+    "unchanged": "Position unchanged for {$name}."
+  },
   "error": {
     "assetSizeLimit": {
       "known": "Each image can be up to {$size}.",
@@ -537,6 +546,7 @@
     "retryOne": "Retry upload",
     "selectionStartsUpload": "Choosing or dropping files starts uploading them to temporary storage before you submit.",
     "submitStartsUpload": "Files are sent when you submit. This deployment does not use temporary object storage.",
+    "summary": ".input {$failed :number}\n.match $failed\n0 {{Uploads: {$complete :number} of {$total :number} complete.}}\n* {{Uploads: {$complete :number} of {$total :number} complete. {$failed} failed.}}",
     "unavailable": "Temporary uploads are unavailable. Try again later."
   }
 }

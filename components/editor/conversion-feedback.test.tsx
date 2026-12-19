@@ -60,15 +60,18 @@ const setup = () => {
       </EditorStateProvider>
     </AppConfigContext>
   );
-  const { rerender } = render(tree("en", "build"));
-  return (locale: Locale, mode: Mode) => rerender(tree(locale, mode));
+  const { container, rerender } = render(tree("en", "build"));
+  return {
+    container,
+    navigate: (locale: Locale, mode: Mode) => rerender(tree(locale, mode)),
+  };
 };
 
 describe(useConversionFeedback, () => {
   afterEach(cleanup);
 
   it("preserves each mode's feedback across remounts and announces it in the current locale", () => {
-    const navigate = setup();
+    const { navigate } = setup();
 
     act(() => screen.getByRole("button", { name: "Validate" }).click());
     expect(
@@ -97,13 +100,28 @@ describe(useConversionFeedback, () => {
   });
 
   it("announces the configured limit and clears both messages", async () => {
-    setup();
+    const { container } = setup();
+    const regions = () => [
+      ...container.querySelectorAll('[aria-live="polite"]'),
+    ];
+    const mounted = regions();
+    const [errorRegion, successRegion] = mounted;
+    expect(regions().map((region) => region.textContent)).toStrictEqual([
+      "",
+      "",
+    ]);
+
     act(() => screen.getByRole("button", { name: "Report" }).click());
-    const error = await screen.findByText(/7 pages/u);
-    expect(error.getAttribute("aria-live")).toBe("polite");
-    expect(screen.getByText(/1 MiB/u).getAttribute("aria-live")).toBe("polite");
+    await expect(screen.findByText(/7 pages/u)).resolves.toBe(errorRegion);
+    expect(screen.getByText(/1 MiB/u)).toBe(successRegion);
+
     act(() => screen.getByRole("button", { name: "Clear" }).click());
-    expect(screen.queryByText(/7 pages/u)).toBeNull();
-    expect(screen.queryByText(/1 MiB/u)).toBeNull();
+    expect(
+      regions().every((region, index) => region === mounted[index])
+    ).toBeTruthy();
+    expect(regions().map((region) => region.textContent)).toStrictEqual([
+      "",
+      "",
+    ]);
   });
 });

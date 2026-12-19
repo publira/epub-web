@@ -29,7 +29,10 @@ import {
   useConversionFeedback,
 } from "#components/editor/conversion-feedback";
 import { UploadPicker } from "#components/editor/upload-picker";
-import { DiscardUploads, UploadErrors } from "#components/editor/upload-status";
+import {
+  DiscardUploads,
+  UploadFeedback,
+} from "#components/editor/upload-status";
 import { useConversionInput } from "#components/editor/use-conversion-input";
 import { useClientLocale } from "#components/i18n/client-messages";
 import {
@@ -630,7 +633,7 @@ export const BuildForm = () => {
     <Card className="relative grid min-w-0 gap-4 p-fluid-sm" {...dragProps}>
       {isFormDragOver && <DropOverlay message={t("build.dropOverlay")} />}
 
-      <UploadErrors queue={queue} disabled={isSubmitting} showError={false} />
+      <UploadFeedback queue={queue} disabled={isSubmitting} showError={false} />
 
       <form className="grid gap-4" onSubmit={handleSubmit}>
         {buildImport && (
@@ -818,6 +821,7 @@ export const BuildForm = () => {
                   uploads={queue}
                   onDragStart={handleDragStart}
                   onDragEnd={handleDragEnd}
+                  onDragCancel={() => setActiveId(null)}
                   onRemoveImage={handleRemoveImage}
                   onReplaceImage={handleReplaceImage}
                   onImageOptions={handleImageOptions}

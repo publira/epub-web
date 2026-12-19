@@ -132,7 +132,11 @@ export const SortableImagePreviewCard = ({
     transform,
     transition,
     isDragging,
-  } = useSortable({ disabled, id: preview.id });
+  } = useSortable({
+    attributes: { roleDescription: t("drag.draggable") },
+    disabled,
+    id: preview.id,
+  });
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,

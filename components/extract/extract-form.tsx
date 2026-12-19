@@ -17,7 +17,7 @@ import { UploadPicker } from "#components/editor/upload-picker";
 import {
   DiscardUploads,
   FileUploadBar,
-  UploadErrors,
+  UploadFeedback,
   useUploadProgress,
 } from "#components/editor/upload-status";
 import { useConversionInput } from "#components/editor/use-conversion-input";
@@ -506,7 +506,7 @@ export const ExtractForm = () => {
     <Card className="relative grid min-w-0 gap-4 p-fluid-sm" {...dragProps}>
       {isFormDragOver && <DropOverlay message={t("extract.dropOverlay")} />}
 
-      <UploadErrors queue={queue} disabled={busy} />
+      <UploadFeedback queue={queue} disabled={busy} />
 
       <form onSubmit={handleSubmit}>
         <ConversionControls

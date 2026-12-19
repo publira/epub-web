@@ -12,6 +12,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
+import { useSortableAccessibility } from "#components/ui/use-sortable-accessibility";
 import { isBuildAsset } from "#lib/build";
 import type { BuildEntry, BuildImageOptions } from "#lib/build";
 import { getBuildImageQuality } from "#lib/build-quality";
@@ -107,6 +108,7 @@ interface SortableImagePreviewListProps {
   uploads: UploadQueue | null;
   onDragStart: (event: DragStartEvent) => void;
   onDragEnd: (event: DragEndEvent) => void;
+  onDragCancel: () => void;
   onRemoveImage: (id: string) => void;
   onReplaceImage: (id: string, file: File) => void;
   onImageOptions: (id: string, options: BuildImageOptions) => void;
@@ -126,6 +128,7 @@ export const SortableImagePreviewList = ({
   uploads,
   onDragStart,
   onDragEnd,
+  onDragCancel,
   onRemoveImage,
   onReplaceImage,
   onImageOptions,
@@ -164,6 +167,7 @@ export const SortableImagePreviewList = ({
       }
     );
   });
+  const accessibility = useSortableAccessibility(previews);
   const images = previews.map(({ file }) =>
     file ? thumbnails.get(file)?.dimensions : null
   );
@@ -257,10 +261,12 @@ export const SortableImagePreviewList = ({
       </div>
       <DndContext
         id={dndContextId}
+        accessibility={accessibility}
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
+        onDragCancel={onDragCancel}
       >
         <SortableContext
           items={previews.map(({ id }) => id)}
