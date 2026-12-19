@@ -660,7 +660,7 @@ export const BuildForm = () => {
       }
 
       const message = await getBuildClientValidationError(entries);
-      if (!signal.aborted) {
+      if (!signal.aborted && draft.read().buildAssets === entries) {
         setIsClientValidationBlocked(Boolean(message));
         setError(() => message);
       }

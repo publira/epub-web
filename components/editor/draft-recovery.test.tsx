@@ -385,6 +385,25 @@ describe(DraftRecovery, () => {
     }).toStrictEqual({ edits: "Changed", inert: null, requests: 1 });
   });
 
+  it("waits for an in-progress conversion before allowing the saved draft to replace edits", async () => {
+    const checking = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockReturnValueOnce(checking.promise)
+    );
+    const drafts = await showEditor();
+    act(() => drafts.set("build.isSending", true));
+    await act(() => checking.resolve(Response.json(savedStatus())));
+    const resume = screen.getByRole<HTMLButtonElement>("button", {
+      description:
+        "Wait for the current operation to finish before resuming the saved draft.",
+      name: "Resume draft",
+    });
+    expect(resume.disabled).toBeTruthy();
+    act(() => drafts.set("build.isSending", false));
+    expect(resume.disabled).toBeFalsy();
+  });
+
   it("keeps the editor interactive during the check and saves edits if there is no draft", async () => {
     const checking = Promise.withResolvers<Response>();
     const fetcher = vi

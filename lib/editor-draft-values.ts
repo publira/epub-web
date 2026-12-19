@@ -495,6 +495,20 @@ export const restoreDraft = (
   });
   drafts.set("build.import", editor.buildImport ?? null);
   drafts.set("build.result", validBuildOutput ? buildOutput : null);
+  drafts.set("build.error", null);
+  drafts.set("build.isClientValidationBlocked", false);
+  drafts.set("build.profileResult", null);
+  drafts.set("build.success", null);
+  drafts.set("build.presetApplication", undefined);
+
+  // A selection or a deferred form reset may belong to the EPUB being replaced.
+  drafts.set("extract.selection", undefined);
+  drafts.set("extract.shouldResetForm", false);
+  drafts.set("extract.error", null);
+  drafts.set("extract.isClientValidationBlocked", false);
+  drafts.set("extract.inspection", null);
+  drafts.set("extract.success", null);
+  drafts.set("extract.transferred", 0);
   drafts.set("extract.values", { extractFile });
   drafts.set("extract.result", extractResult);
   const recoveredKeys = new Set(

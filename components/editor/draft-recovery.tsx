@@ -10,7 +10,7 @@ import { useAppConfigPromise } from "#lib/hooks";
 
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
-import { useDrafts } from "./editor-state";
+import { useDrafts, useDraftState } from "./editor-state";
 
 const serverSnapshot = () => initialRecovery;
 const handleReload = () => window.location.reload();
@@ -25,6 +25,11 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
   const t = useClientMessages();
   const resumeWarning = useId();
   const { busy, error, status } = view;
+  const [building] = useDraftState("build.isSending", false);
+  const [extracting] = useDraftState("extract.isSending", false);
+  const [inspecting] = useDraftState("extract.inspecting", false);
+  const [downloading] = useDraftState("extract.downloading", false);
+  const editorBusy = building || extracting || inspecting || downloading;
   const handleResume = recovery.resume;
   const handleDiscard = recovery.discard;
   const handleContinue = recovery.continueWithoutRecovery;
@@ -37,7 +42,7 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
       <p className="m-0 text-sm">{t("draft.expires", { time: expires })}</p>
       {!status?.deleting && (
         <p className="m-0 text-sm" id={resumeWarning}>
-          {t("draft.resumeWarning")}
+          {t(editorBusy ? "draft.resumeWaiting" : "draft.resumeWarning")}
         </p>
       )}
       {error && (
@@ -50,7 +55,7 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
           <>
             <Button
               aria-describedby={resumeWarning}
-              disabled={busy}
+              disabled={busy || editorBusy}
               onClick={handleResume}
             >
               {t("draft.resume")}

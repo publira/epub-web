@@ -332,6 +332,7 @@
     "reselect": "Select these files again to continue: {$files}",
     "resume": "Resume draft",
     "resumeError": "Could not restore the draft. Try again.",
+    "resumeWaiting": "Wait for the current operation to finish before resuming the saved draft.",
     "resumeWarning": "Resuming the saved draft will replace any edits made in this tab.",
     "retry": "Retry",
     "saveError": "Could not save the latest changes to your draft.",

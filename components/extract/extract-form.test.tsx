@@ -12,9 +12,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 import type { AppConfig } from "#lib/config";
+import { captureDraft } from "#lib/editor-draft-values";
 import { createDrafts } from "#lib/editor-drafts";
 import { AppConfigContext } from "#lib/hooks";
+import { UploadQueue } from "#lib/uploads";
 
+import { DraftRecovery } from "../editor/draft-recovery";
 import { EditorStateProvider } from "../editor/editor-state";
 import { ExtractForm } from "./extract-form";
 
@@ -151,6 +154,104 @@ describe("extract form", () => {
 
     expect(screen.getByText("Selected: None")).toBeTruthy();
     expect(drafts.get("extract.values")).toStrictEqual({ extractFile: null });
+  });
+
+  it("reenables extraction and inspection when the saved draft replaces an invalid EPUB", async () => {
+    const checking = Promise.withResolvers<Response>();
+    const drafts = createDrafts();
+    const previous = createDrafts();
+    const project = crypto.randomUUID();
+    const extractFile = {
+      id: crypto.randomUUID(),
+      input: true as const,
+      lastModified: 1,
+      name: "saved.epub",
+      project,
+      size: 10,
+      type: "application/epub+zip",
+      url: "https://storage.example/saved.epub",
+    };
+    previous.set("extract.values", { extractFile });
+    previous.set(
+      "extract.uploads",
+      UploadQueue.restore("extract", project, [extractFile], [])
+    );
+    const document = captureDraft(previous);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockReturnValueOnce(checking.promise)
+        .mockResolvedValueOnce(
+          Response.json({ available: document?.refs, discarded: [], document })
+        )
+    );
+    const config = limits.then((value) => ({
+      ...value,
+      directUploads: true,
+      maxUploadMB: 1,
+    }));
+    await act(() => {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <EditorStateProvider drafts={drafts}>
+            <AppConfigContext value={config}>
+              <TestIntlProvider>
+                <DraftRecovery timeZone="UTC">
+                  <ExtractForm />
+                </DraftRecovery>
+              </TestIntlProvider>
+            </AppConfigContext>
+          </EditorStateProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    const inspect = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Inspect EPUB",
+    });
+    const extract = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Extract images",
+    });
+    const sizeError = "Each request can be up to 1 MiB.";
+    await act(() => {
+      fireEvent.change(getEpubPicker() as HTMLInputElement, {
+        target: {
+          files: [
+            new File([new Uint8Array(1024 * 1024 + 1)], "oversized.epub", {
+              type: "application/epub+zip",
+            }),
+          ],
+        },
+      });
+    });
+    expect(screen.getByText(sizeError)).toBeTruthy();
+    expect({
+      extract: extract.disabled,
+      inspect: inspect.disabled,
+    }).toStrictEqual({ extract: true, inspect: true });
+
+    await act(() => {
+      checking.resolve(
+        Response.json({
+          deleting: false,
+          expires: new Date(Date.now() + 600_000).toISOString(),
+          revision: crypto.randomUUID(),
+          saved: true,
+          scope: crypto.randomUUID(),
+        })
+      );
+    });
+    await act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
+    });
+
+    expect(screen.getByText("Selected: saved.epub")).toBeTruthy();
+    expect(screen.queryByText(sizeError)).toBeNull();
+    expect({
+      extract: extract.disabled,
+      inspect: inspect.disabled,
+    }).toStrictEqual({ extract: false, inspect: false });
   });
 
   it("blocks early drops and shows the localized disclosure when the picker becomes available", async () => {
