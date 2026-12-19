@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/publira/epub-web/internal/build"
+	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/extract"
 	"github.com/publira/epub-web/internal/logging"
 	"github.com/publira/epub-web/internal/publication"
@@ -147,7 +148,7 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 func writeBuild(w http.ResponseWriter, r *http.Request, req BuildRequest, images []build.Image, publish func(*build.Book) error) {
 	slog.Info("build: start", "images", len(images))
 
-	book, err := build.Prepare(r.Context(), build.Options(req), images, upload.MaxBuildOutputBytes)
+	book, err := build.Prepare(r.Context(), build.Options(req), images, config.MaxConversionScratchBytes())
 	if err != nil {
 		if errors.Is(err, build.ErrScratchLimit) {
 			writeUploadError(w, upload.ErrQuota)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 	"uuid"
 
@@ -18,10 +19,12 @@ import (
 	"github.com/publira/epub-web/internal/upload"
 )
 
-// conversionSlots bounds conversions across every transport. A slot is taken
-// only once the request body has been read and bounded, so a client that
-// trickles its body cannot hold one.
-var conversionSlots = make(chan struct{}, 4)
+// conversions counts active conversions across every transport. Requests
+// only acquire a slot after reading the body.
+var conversions struct {
+	sync.Mutex
+	active int64
+}
 
 // conversionRetryAfter is the Retry-After value, in seconds, sent when every
 // conversion slot is taken.
@@ -46,13 +49,26 @@ func acquireConversionSlot(w http.ResponseWriter, r *http.Request) (release func
 		_ = writeHandledRequestError(w, newRequestTimeoutError(err))
 		return nil, false
 	}
-	select {
-	case conversionSlots <- struct{}{}:
-		return func() { <-conversionSlots }, true
-	default:
+	release, ok = tryAcquireConversionSlot()
+	if !ok {
 		writeUploadError(w, errConversionBusy)
+	}
+	return release, ok
+}
+
+func tryAcquireConversionSlot() (func(), bool) {
+	limit := config.MaxConversions()
+	conversions.Lock()
+	defer conversions.Unlock()
+	if limit > 0 && conversions.active >= limit {
 		return nil, false
 	}
+	conversions.active++
+	return func() {
+		conversions.Lock()
+		conversions.active--
+		conversions.Unlock()
+	}, true
 }
 
 // withConversionSlot holds a conversion slot while next runs. Place it after

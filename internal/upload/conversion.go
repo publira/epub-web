@@ -8,13 +8,11 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/storage"
 )
 
 const ConversionTimeout = 2 * time.Minute
-
-// Splitting a landscape image can produce more bytes than the uploaded image.
-const MaxBuildOutputBytes = 2 * maxProjectSize
 
 type Input struct {
 	Name     string
@@ -128,6 +126,9 @@ func (s Service) begin(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID
 				return err
 			}
 		}
+		if limit := config.MaxConversionScratchBytes(); limit > 0 && total > limit {
+			return ErrQuota
+		}
 		p.Lease, p.LeaseEnd = lease, now.Add(ConversionTimeout+10*time.Second)
 		return nil
 	})
@@ -155,9 +156,17 @@ func (c Conversion) Copy(ctx context.Context, w io.Writer, input Input) error {
 		return err
 	}
 	defer func() { _ = body.Close() }()
-	n, err := io.Copy(w, io.LimitReader(body, input.Size+1))
+	n, err := io.Copy(w, io.LimitReader(body, input.Size))
 	if err != nil {
 		return err
+	}
+	if n == input.Size {
+		// Check for trailing data without writing past the confirmed size.
+		extra, err := io.Copy(io.Discard, io.LimitReader(body, 1))
+		if err != nil {
+			return err
+		}
+		n += extra
 	}
 	if n != input.Size {
 		return fmt.Errorf("%w: confirmed object has a different size", ErrPending)
@@ -175,7 +184,7 @@ type ArchiveDownload struct {
 // a signed URL only after the write is complete.
 func (c Conversion) WriteBuild(ctx context.Context, disposition string, produce func(io.Writer) error) (ArchiveDownload, error) {
 	return c.writeArchive(ctx, storage.WriteOptions{
-		ContentType: "application/epub+zip", ContentDisposition: disposition, MaxBytes: MaxBuildOutputBytes,
+		ContentType: "application/epub+zip", ContentDisposition: disposition, MaxBytes: config.MaxConversionScratchBytes(),
 	}, produce)
 }
 
@@ -221,7 +230,7 @@ func (c Conversion) writeArchive(ctx context.Context, options storage.WriteOptio
 // WriteZIP publishes a complete selection or full extraction ZIP.
 func (c Conversion) WriteZIP(ctx context.Context, disposition string, produce func(io.Writer) error) (storage.SignedRequest, error) {
 	archive, err := c.writeArchive(ctx, storage.WriteOptions{
-		ContentType: "application/zip", ContentDisposition: disposition, MaxBytes: MaxBuildOutputBytes,
+		ContentType: "application/zip", ContentDisposition: disposition, MaxBytes: config.MaxConversionScratchBytes(),
 	}, produce)
 	return archive.SignedRequest, err
 }
@@ -258,6 +267,13 @@ func (p *project) trackOutput(id uuid.UUID) {
 // ReserveImages accounts for every write attempt and records its key before
 // any image is published.
 func (c Conversion) ReserveImages(ctx context.Context, files []File, size int64) error {
+	if limit := config.MaxConversionScratchBytes(); limit > 0 {
+		for _, file := range files {
+			if file.Size > limit {
+				return ErrQuota
+			}
+		}
+	}
 	return c.updateProject(ctx, func(state *ledger, p *project) error {
 		if len(files) > 2*maxTotalAssets-state.OutputImages {
 			return ErrQuota
