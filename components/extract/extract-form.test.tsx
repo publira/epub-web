@@ -288,9 +288,42 @@ describe("extract form", () => {
     expect(network).not.toHaveBeenCalled();
   });
 
+  it("announces upload failure in the mounted Japanese status", async () => {
+    const direct = limits.then((config) => ({
+      ...config,
+      directUploads: true,
+    }));
+    const request = Promise.withResolvers<Response>();
+    vi.spyOn(globalThis, "fetch").mockReturnValue(request.promise);
+    await act(async () => {
+      render(extractFormTree("ja", direct, createDrafts()));
+      await direct;
+    });
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("");
+    fireEvent.change(getEpubPicker() as HTMLInputElement, {
+      target: {
+        files: [
+          new File(["epub"], "book.epub", { type: "application/epub+zip" }),
+        ],
+      },
+    });
+    await act(() =>
+      request.resolve(
+        Response.json({ code: "upload_unavailable" }, { status: 503 })
+      )
+    );
+    expect(
+      screen.getByText(
+        "アップロード状況：1件中0件が完了し、1件が失敗しました。"
+      )
+    ).toBe(status);
+  });
+
   it("waits for confirmation and transfers selected storage images in spine order", async () => {
     const start = Promise.withResolvers<undefined>();
     const complete = Promise.withResolvers<undefined>();
+    const conversion = Promise.withResolvers<undefined>();
     const url = "https://storage.example/book.zip";
     const ids = [crypto.randomUUID(), crypto.randomUUID()];
     const archive = crypto.randomUUID();
@@ -330,7 +363,7 @@ describe("extract form", () => {
             return Promise.resolve(Response.json(input.assets));
           }
           case "/api/extract": {
-            return Promise.resolve(
+            return conversion.promise.then(() =>
               Response.json({
                 archive,
                 filename: "book.zip",
@@ -383,6 +416,7 @@ describe("extract form", () => {
       render(extractFormTree("en", direct, drafts));
       await direct;
     });
+    const status = screen.getByRole("status");
     fireEvent.change(
       document.querySelector("input[type=file]") as HTMLInputElement,
       {
@@ -402,6 +436,10 @@ describe("extract form", () => {
       "/api/v1/uploads",
     ]);
     await act(() => complete.resolve(undefined));
+    await expect(screen.findByText("Uploads: 1 of 1 complete.")).resolves.toBe(
+      status
+    );
+    await act(() => conversion.resolve(undefined));
     const first = await screen.findByRole("checkbox", {
       name: "Select page-1.png",
     });

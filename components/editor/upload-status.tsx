@@ -12,7 +12,7 @@ import { Button } from "../ui/button";
 const empty = () => emptyUploadProgress;
 const subscribeEmpty = () => empty;
 
-interface UploadErrorsProps {
+interface UploadFeedbackProps {
   queue: UploadQueue | null;
   disabled: boolean;
   showError?: boolean;
@@ -45,33 +45,42 @@ export const FileUploadBar = ({
   );
 };
 
-export const UploadErrors = ({
+export const UploadFeedback = ({
   queue,
   disabled,
   showError = true,
-}: UploadErrorsProps) => {
+}: UploadFeedbackProps) => {
   const intl = useAppIntl();
   const progress = useUploadProgress(queue);
-  if (progress.failed === 0) {
-    return null;
-  }
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      {showError && (
-        <output className="m-0 text-destructive">
-          {getApiErrorMessage(progress.error, "upload.incomplete")(intl)}
-        </output>
+    <>
+      <output aria-live="polite" aria-atomic="true" className="sr-only">
+        {(progress.complete > 0 || progress.failed > 0) &&
+          intl.t("upload.summary", {
+            complete: progress.complete,
+            failed: progress.failed,
+            total: progress.count,
+          })}
+      </output>
+      {progress.failed > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {showError && (
+            <output className="m-0 text-destructive">
+              {getApiErrorMessage(progress.error, "upload.incomplete")(intl)}
+            </output>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => queue?.retry()}
+            disabled={disabled}
+          >
+            {intl.t("upload.retry")}
+          </Button>
+        </div>
       )}
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => queue?.retry()}
-        disabled={disabled}
-      >
-        {intl.t("upload.retry")}
-      </Button>
-    </div>
+    </>
   );
 };
 

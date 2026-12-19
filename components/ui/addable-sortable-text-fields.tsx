@@ -16,12 +16,13 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, X } from "lucide-react";
-import { useCallback, useId, useMemo } from "react";
+import { useCallback, useId } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
 
 import { Button } from "./button";
 import { TextInput } from "./text-input";
+import { useSortableAccessibility } from "./use-sortable-accessibility";
 
 export interface SortableTextFieldItem {
   id: string;
@@ -59,7 +60,11 @@ const SortableTextFieldRow = ({
   const itemName = item.value || t("sortableFields.item", { index: index + 1 });
   const dragDisabled = disabled || item.value.trim().length === 0;
   const { attributes, listeners, setNodeRef, transform, transition } =
-    useSortable({ disabled: dragDisabled, id: item.id });
+    useSortable({
+      attributes: { roleDescription: t("drag.draggable") },
+      disabled: dragDisabled,
+      id: item.id,
+    });
 
   const handleValueChange = useCallback(
     (nextValue: string) => {
@@ -158,25 +163,29 @@ export const AddableSortableTextFields = ({
   // dnd-kit numbers its accessibility IDs from a counter of its own, which
   // the server and the browser do not share, so name them for hydration.
   const dndContextId = useId();
-  const sortableIds = useMemo(() => items.map((item) => item.id), [items]);
-
-  const handleDragEnd = useCallback(
-    ({ active, over }: DragEndEvent) => {
-      if (!over || active.id === over.id) {
-        return;
-      }
-
-      const oldIndex = sortableIds.indexOf(String(active.id));
-      const newIndex = sortableIds.indexOf(String(over.id));
-
-      if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
-        return;
-      }
-
-      onReorder(arrayMove(items, oldIndex, newIndex));
-    },
-    [items, onReorder, sortableIds]
+  const t = useClientMessages();
+  const sortableIds = items.map((item) => item.id);
+  const accessibility = useSortableAccessibility(
+    items.map(({ id, value }, index) => ({
+      id,
+      name: value || t("sortableFields.item", { index: index + 1 }),
+    }))
   );
+
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) {
+      return;
+    }
+
+    const oldIndex = sortableIds.indexOf(String(active.id));
+    const newIndex = sortableIds.indexOf(String(over.id));
+
+    if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
+      return;
+    }
+
+    onReorder(arrayMove(items, oldIndex, newIndex));
+  };
 
   const groupLabelId = `${inputIdPrefix}-group-label`;
   const lastInputId =
@@ -196,6 +205,7 @@ export const AddableSortableTextFields = ({
       {items.length > 0 && (
         <DndContext
           id={dndContextId}
+          accessibility={accessibility}
           sensors={sensors}
           collisionDetection={closestCenter}
           onDragEnd={handleDragEnd}

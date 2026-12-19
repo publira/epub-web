@@ -69,19 +69,20 @@ export const ConversionFeedback = ({
 
   return (
     <>
-      {error && (
-        <p
-          aria-live="polite"
-          className="m-0 text-sm font-medium text-destructive"
-        >
-          {error(intl)}
-        </p>
-      )}
-      {success && (
-        <p aria-live="polite" className="m-0 text-sm font-medium text-success">
-          {success(intl)}
-        </p>
-      )}
+      <p
+        aria-live="polite"
+        aria-atomic="true"
+        className="m-0 text-sm font-medium text-destructive empty:sr-only"
+      >
+        {error?.(intl)}
+      </p>
+      <p
+        aria-live="polite"
+        aria-atomic="true"
+        className="m-0 text-sm font-medium text-success empty:sr-only"
+      >
+        {success?.(intl)}
+      </p>
     </>
   );
 };

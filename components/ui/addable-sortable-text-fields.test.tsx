@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { setTimeout } from "node:timers/promises";
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 
 import { AddableSortableTextFields } from "./addable-sortable-text-fields";
+import type { SortableTextFieldItem } from "./addable-sortable-text-fields";
 
 const renderFieldsToString = () =>
   renderToString(
@@ -77,6 +86,52 @@ describe("sortable text fields", () => {
     );
 
     expect(screen.getByRole("button", { name: "Remove Item 2" })).toBeTruthy();
+  });
+
+  it("announces keyboard reordering and the destination in Japanese", async () => {
+    const onReorder = vi.fn<(items: SortableTextFieldItem[]) => void>();
+    const items = [
+      { id: "author-a", value: "Alice" },
+      { id: "author-b", value: "Bob" },
+    ];
+    render(
+      <TestIntlProvider locale="ja">
+        <AddableSortableTextFields
+          addButtonLabel="Add"
+          items={items}
+          label="Authors"
+          onAdd={vi.fn<() => void>()}
+          onChange={vi.fn<(id: string, value: string) => void>()}
+          onRemove={vi.fn<(id: string) => void>()}
+          onReorder={onReorder}
+        />
+      </TestIntlProvider>
+    );
+
+    // Supply row geometry so the keyboard sensor can find the next row in jsdom.
+    const alice = screen.getByRole("button", { name: "Alice の並び順を変更" });
+    const bob = screen.getByRole("button", { name: "Bob の並び順を変更" });
+    vi.spyOn(
+      alice.parentElement as HTMLElement,
+      "getBoundingClientRect"
+    ).mockReturnValue(new DOMRect(0, 0, 100, 30));
+    vi.spyOn(
+      bob.parentElement as HTMLElement,
+      "getBoundingClientRect"
+    ).mockReturnValue(new DOMRect(0, 40, 100, 30));
+
+    expect(alice.getAttribute("aria-describedby")).toBe(
+      screen.getByText(/矢印キーで移動できます。/u).id
+    );
+    const live = screen.getByRole("status");
+    fireEvent.keyDown(alice, { code: "Space" });
+    expect(live.textContent).toBe("Alice を移動中です。2件中1番目です。");
+    await act(() => setTimeout(0));
+    fireEvent.keyDown(alice, { code: "ArrowDown" });
+    expect(live.textContent).toBe("Alice を移動中です。2件中2番目です。");
+    fireEvent.keyDown(alice, { code: "Enter" });
+    expect(live.textContent).toBe("Alice を2件中2番目に移動しました。");
+    expect(onReorder).toHaveBeenCalledWith([items[1], items[0]]);
   });
 
   it("disables structural actions while a field group is disabled", () => {

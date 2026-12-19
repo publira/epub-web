@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { setTimeout } from "node:timers/promises";
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -171,6 +173,53 @@ describe("build form EPUB language", () => {
     fireEvent.drop(picker.form, { dataTransfer: { files } });
     expect(screen.getByText("Drop image files here.")).toBeTruthy();
     expect(submit.disabled).toBeTruthy();
+  });
+
+  it("announces a keyboard drag and cancellation for a blank page", async () => {
+    await renderBuildForm("en");
+    const image = new File(["page"], "page.png", { type: "image/png" });
+    await act(() =>
+      fireEvent.change(getImagePicker(), { target: { files: [image] } })
+    );
+    await act(() =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Insert blank page after page.png" })
+      )
+    );
+
+    const handle = screen.getByRole("button", {
+      name: "Change the order of Blank page",
+    });
+    const imageHandle = screen.getByRole("button", {
+      name: "Change the order of page.png",
+    });
+    vi.spyOn(
+      imageHandle.parentElement?.parentElement as HTMLElement,
+      "getBoundingClientRect"
+    ).mockReturnValue(new DOMRect(140, 0, 128, 128));
+    vi.spyOn(
+      handle.parentElement?.parentElement as HTMLElement,
+      "getBoundingClientRect"
+    ).mockReturnValue(new DOMRect(0, 0, 128, 128));
+    expect(
+      screen
+        .getAllByText(/^Press Space or Enter to pick up an item/u)
+        .map(({ id }) => id)
+    ).toContain(handle.getAttribute("aria-describedby"));
+    await act(async () => {
+      fireEvent.keyDown(handle, { code: "Space" });
+      await setTimeout(0);
+    });
+    expect(
+      screen.getByText("Dragging Blank page. Position 2 of 2.")
+    ).toBeTruthy();
+    await act(() => fireEvent.keyDown(handle, { code: "Escape" }));
+    expect(
+      screen.getByText("Reordering canceled for Blank page.")
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Remove blank page" })
+    ).toBeTruthy();
   });
 
   it("defaults to the interface language and follows a later switch", async () => {

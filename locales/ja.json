@@ -273,6 +273,15 @@
     "ogLocale": "ja_JP",
     "title": "EPUB Web | 画像・EPUB変換"
   },
+  "drag": {
+    "canceled": "{$name} の並べ替えをキャンセルしました。",
+    "draggable": "ドラッグ可能",
+    "dragging": "{$name} を移動中です。{$total :number}件中{$position :number}番目です。",
+    "dropped": "{$name} を{$total :number}件中{$position :number}番目に移動しました。",
+    "instructions": "スペースキーまたは Enter キーで項目をつかみ、矢印キーで移動できます。スペースキーまたは Enter キーで位置を確定し、Esc キーでキャンセルできます。",
+    "outside": "{$name} はリストの外にあります。",
+    "unchanged": "{$name} の位置は変わっていません。"
+  },
   "error": {
     "assetSizeLimit": {
       "known": "画像1枚あたり最大 {$size} です。",
@@ -537,6 +546,7 @@
     "retryOne": "アップロードを再試行",
     "selectionStartsUpload": "ファイルを選択またはドロップすると、フォームの送信前に一時ストレージへのアップロードが始まります。",
     "submitStartsUpload": "ファイルはフォームの送信時に送られます。この環境では一時オブジェクトストレージを使用しません。",
+    "summary": ".input {$failed :number}\n.match $failed\n0 {{アップロード状況：{$total :number}件中{$complete :number}件が完了しました。}}\n* {{アップロード状況：{$total :number}件中{$complete :number}件が完了し、{$failed}件が失敗しました。}}",
     "unavailable": "一時アップロードを利用できません。時間をおいて再試行してください。"
   }
 }
