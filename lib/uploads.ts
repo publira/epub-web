@@ -44,6 +44,12 @@ interface Entry {
   error?: unknown;
 }
 
+interface RestoreUploadsOptions {
+  missing?: string[];
+  previous?: UploadQueue;
+  preserved?: ReadonlySet<string>;
+}
+
 export interface UploadProgress {
   count: number;
   canDiscard: boolean;
@@ -165,10 +171,10 @@ export class UploadQueue {
   private readonly listeners = new Set<() => void>();
   private readonly discards = new Map<string, string[]>();
   private readonly retainedProjects = new Set<string>();
-  private readonly projectDeletions = new Map<
-    string,
-    { error: unknown } | null
-  >();
+  private cleanup = {
+    deletions: new Map<string, { error: unknown } | null>(),
+    publish: () => this.publish(),
+  };
   private entries: Entry[] = [];
   private project?: string;
   private projectUsed = false;
@@ -184,9 +190,15 @@ export class UploadQueue {
     project: string | undefined,
     files: StoredImage[],
     retained: readonly string[],
-    missing: string[] = []
+    { missing = [], previous, preserved }: RestoreUploadsOptions = {}
   ) {
     const queue = new UploadQueue(mode);
+    if (previous) {
+      // Keep cleanup retryable in the restored editor while its uploads run independently.
+      queue.cleanup = previous.cleanup;
+      queue.cleanup.publish = () => queue.publish();
+      previous.discardAll(preserved);
+    }
     queue.project = project;
     queue.sync(files, (file) => Promise.resolve(file));
     queue.projectUsed = project !== undefined;
@@ -248,7 +260,7 @@ export class UploadQueue {
         status: entry.status,
       };
     });
-    const deletions = [...this.projectDeletions.values()];
+    const deletions = [...this.cleanup.deletions.values()];
     const failedDeletion = deletions.find((deletion) => deletion !== null);
     this.progress = {
       canDiscard: this.project !== undefined || this.retainedProjects.size > 0,
@@ -337,17 +349,19 @@ export class UploadQueue {
     this.publish();
   }
 
-  discardAll = () => {
-    this.reset();
+  discardAll = (preserved?: ReadonlySet<string>) => {
+    this.reset(!(this.project && preserved?.has(this.project)));
     for (const project of this.retainedProjects) {
-      void this.deleteProject(project);
+      if (!preserved?.has(project)) {
+        void this.deleteProject(project);
+      }
     }
     this.retainedProjects.clear();
     this.publish();
   };
 
   retryDeletion = () => {
-    for (const [project, state] of this.projectDeletions) {
+    for (const [project, state] of this.cleanup.deletions) {
       if (state !== null) {
         void this.deleteProject(project);
       }
@@ -356,14 +370,14 @@ export class UploadQueue {
   };
 
   private async deleteProject(project: string) {
-    this.projectDeletions.set(project, null);
+    this.cleanup.deletions.set(project, null);
     try {
       await post("/discard", { assets: [], project });
-      this.projectDeletions.delete(project);
+      this.cleanup.deletions.delete(project);
     } catch (error) {
-      this.projectDeletions.set(project, { error });
+      this.cleanup.deletions.set(project, { error });
     } finally {
-      this.publish();
+      this.cleanup.publish();
     }
   }
 

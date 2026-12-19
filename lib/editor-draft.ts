@@ -45,7 +45,12 @@ type DraftVersion = Pick<DraftStatus, "revision" | "scope">;
 const restoredDraftSchema = z.object({
   available: z.array(draftRefSchema),
   discarded: z.array(z.uuid()),
-  document: z.object({ editor: z.unknown(), version: z.literal(1) }),
+  document: z.object({
+    editor: z.unknown(),
+    projects: z.array(z.uuid()).nullish(),
+    refs: z.array(draftRefSchema).nullish(),
+    version: z.literal(1),
+  }),
 });
 
 const request = async (

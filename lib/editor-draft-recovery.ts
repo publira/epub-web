@@ -12,6 +12,7 @@ import { ApiError } from "./mutations";
 import type { UploadQueue } from "./uploads";
 
 type Phase =
+  | "idle"
   | "checking"
   | "disabled"
   | "offer"
@@ -35,7 +36,7 @@ interface RecoveryView {
   missing?: ReturnType<typeof restoreDraft>;
 }
 
-export const initialRecovery: RecoveryView = { phase: "checking" };
+export const initialRecovery: RecoveryView = { phase: "idle" };
 
 const errorCode = (error: unknown) =>
   error instanceof ApiError ? error.code : undefined;
@@ -149,10 +150,15 @@ export class EditorDraftRecovery {
     status: DraftStatus,
     missing?: ReturnType<typeof restoreDraft>
   ) {
-    this.attempted = JSON.stringify(captureDraft(this.drafts));
+    const snapshot = JSON.stringify(captureDraft(this.drafts));
+    this.attempted = status.saved ? snapshot : "null";
     this.publish({ missing, phase: "active", status });
     this.watchQueues();
     this.watchExpiry(status);
+    if (this.attempted !== snapshot) {
+      // Start from the empty server draft so edits made while checking are saved.
+      this.scheduleSave();
+    }
   }
 
   private watchExpiry(status: DraftStatus) {
@@ -261,9 +267,19 @@ export class EditorDraftRecovery {
     try {
       const { available, discarded, document } =
         await resumeEditorDraft(status);
+      const preserved = new Set([
+        ...(document.projects ?? []),
+        ...(document.refs ?? []).map(({ project }) => project),
+      ]);
       this.activate(
         status,
-        restoreDraft(this.drafts, document.editor, available, discarded)
+        restoreDraft(
+          this.drafts,
+          document.editor,
+          available,
+          discarded,
+          preserved
+        )
       );
     } catch (error) {
       this.publish({

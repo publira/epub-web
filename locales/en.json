@@ -315,6 +315,7 @@
   },
   "draft": {
     "available": "Resume your saved draft?",
+    "checking": "Checking for a saved draft…",
     "conflict": "The saved draft changed in another tab. Changes in this tab are no longer saved.",
     "continue": "Continue without draft recovery",
     "deleting": "Draft discarded. File cleanup is pending.",
@@ -323,6 +324,7 @@
     "downloadBuild": "Download generated EPUB",
     "expired": "Your temporary session expired. Reload the page to start a new session.",
     "expires": "Available until {$time}.",
+    "keepEditing": "Keep editing without autosave",
     "loadError": "Could not check for a saved draft.",
     "missingOutputs": "Some previous results are unavailable. Run the conversion again to recreate them.",
     "quota": "This draft exceeds the temporary storage allowance. Remove some content and try again.",
@@ -330,6 +332,8 @@
     "reselect": "Select these files again to continue: {$files}",
     "resume": "Resume draft",
     "resumeError": "Could not restore the draft. Try again.",
+    "resumeWaiting": "Wait for the current operation to finish before resuming the saved draft.",
+    "resumeWarning": "Resuming the saved draft will replace any edits made in this tab.",
     "retry": "Retry",
     "saveError": "Could not save the latest changes to your draft.",
     "saved": "Draft saved until {$time}."

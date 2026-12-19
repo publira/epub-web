@@ -6,6 +6,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
@@ -52,22 +53,27 @@ const Editor = () => {
   );
 };
 
-const showEditor = async (directUploads = true) => {
+const editorTree = (
+  drafts: ReturnType<typeof createDrafts>,
+  config: Promise<AppConfig>
+) => (
+  <TestIntlProvider>
+    <AppConfigContext value={config}>
+      <EditorStateProvider drafts={drafts}>
+        <DraftRecovery timeZone="UTC">
+          <Editor />
+        </DraftRecovery>
+      </EditorStateProvider>
+    </AppConfigContext>
+  </TestIntlProvider>
+);
+
+const showEditor = async (
+  config = Promise.resolve({ directUploads: true } as AppConfig)
+) => {
   const drafts = createDrafts();
   await act(() => {
-    render(
-      <TestIntlProvider>
-        <AppConfigContext
-          value={Promise.resolve({ directUploads } as AppConfig)}
-        >
-          <EditorStateProvider drafts={drafts}>
-            <DraftRecovery timeZone="UTC">
-              <Editor />
-            </DraftRecovery>
-          </EditorStateProvider>
-        </AppConfigContext>
-      </TestIntlProvider>
-    );
+    render(editorTree(drafts, config));
   });
   return drafts;
 };
@@ -251,13 +257,17 @@ describe(DraftRecovery, () => {
     });
   });
 
-  it("discards the saved draft without loading its contents", async () => {
+  it("keeps and saves edits when the user discards the saved draft", async () => {
+    const checking = Promise.withResolvers<Response>();
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(savedStatus()))
-      .mockResolvedValueOnce(Response.json({ ...savedStatus(), saved: false }));
+      .mockReturnValueOnce(checking.promise)
+      .mockResolvedValueOnce(Response.json({ ...savedStatus(), saved: false }))
+      .mockResolvedValueOnce(Response.json(savedStatus()));
     vi.stubGlobal("fetch", fetcher);
     await showEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Edit title" }));
+    await act(() => checking.resolve(Response.json(savedStatus())));
     await act(() => {
       fireEvent.click(
         screen.getByRole("button", {
@@ -270,7 +280,164 @@ describe(DraftRecovery, () => {
       "/api/v1/uploads/draft",
       expect.objectContaining({ method: "DELETE" })
     );
-    expect(screen.getByText("Empty title")).toBeTruthy();
+    expect(screen.getByText("Changed")).toBeTruthy();
+    await advanceAutosave();
+    const [, request] = fetcher.mock.lastCall ?? [];
+    expect({
+      body: JSON.parse(String(request?.body)),
+      method: request?.method,
+    }).toMatchObject({
+      body: { document: { editor: { build: { title: "Changed" } } } },
+      method: "PUT",
+    });
+  });
+
+  it("cleans up replaced uploads without discarding projects in the saved draft", async () => {
+    const checking = Promise.withResolvers<Response>();
+    const signing = Promise.withResolvers<Response>();
+    const previous = createDrafts();
+    const savedQueue = UploadQueue.restore("build", undefined, [], [project]);
+    previous.set("build.uploads", savedQueue);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(checking.promise)
+      .mockReturnValueOnce(signing.promise)
+      .mockResolvedValueOnce(
+        Response.json({
+          available: [],
+          discarded: [],
+          document: captureDraft(previous),
+        })
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetcher);
+    const xhr = vi.fn<() => XMLHttpRequest>();
+    vi.stubGlobal("XMLHttpRequest", xhr);
+    const drafts = await showEditor();
+    const queue = UploadQueue.restore("build", undefined, [], [project]);
+    await act(() => {
+      drafts.set("build.uploads", queue);
+      queue.sync([new File(["image"], "new.png")], (file) =>
+        Promise.resolve(file)
+      );
+    });
+    const { files, project: replacedProject } = queue.draftState();
+    await act(() => checking.resolve(Response.json(savedStatus())));
+    await act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
+    });
+
+    const restored = drafts.get("build.uploads") as UploadQueue;
+    expect(restored.snapshot().deletionFailed).toBeTruthy();
+    await act(() => {
+      signing.resolve(
+        Response.json([{ id: files[0].id, url: "/pending-put" }])
+      );
+      restored.retryDeletion();
+    });
+    expect(xhr).not.toHaveBeenCalled();
+    const discards = fetcher.mock.calls.filter(
+      ([url]) => url === "/api/v1/uploads/discard"
+    );
+    const discarded = { assets: [], project: replacedProject };
+    expect(
+      discards.map(([, request]) => JSON.parse(String(request?.body)))
+    ).toStrictEqual([discarded, discarded]);
+    expect(restored.containsProject(project)).toBeTruthy();
+  });
+
+  it("preserves current edits and the saved draft when continuing without autosave", async () => {
+    const checking = Promise.withResolvers<Response>();
+    const fetcher = vi.fn<typeof fetch>().mockReturnValueOnce(checking.promise);
+    vi.stubGlobal("fetch", fetcher);
+    await showEditor();
+    const edit = screen.getByRole("button", { name: "Edit title" });
+    expect(edit.closest("[inert]")).toBeNull();
+    fireEvent.click(edit);
+
+    await act(() => checking.resolve(Response.json(savedStatus())));
+    expect(
+      screen.getByRole("button", {
+        description:
+          "Resuming the saved draft will replace any edits made in this tab.",
+        name: "Resume draft",
+      })
+    ).toBeTruthy();
+    expect({
+      edits: screen.getByText("Changed").textContent,
+      inert: edit.closest("[inert]") !== null,
+      requests: fetcher.mock.calls.length,
+    }).toStrictEqual({
+      edits: "Changed",
+      inert: true,
+      requests: 1,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Keep editing without autosave" })
+    );
+    await advanceAutosave();
+    expect({
+      edits: screen.getByText("Changed").textContent,
+      inert: edit.closest("[inert]"),
+      requests: fetcher.mock.calls.length,
+    }).toStrictEqual({ edits: "Changed", inert: null, requests: 1 });
+  });
+
+  it("waits for an in-progress conversion before allowing the saved draft to replace edits", async () => {
+    const checking = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockReturnValueOnce(checking.promise)
+    );
+    const drafts = await showEditor();
+    act(() => drafts.set("build.isSending", true));
+    await act(() => checking.resolve(Response.json(savedStatus())));
+    const resume = screen.getByRole<HTMLButtonElement>("button", {
+      description:
+        "Wait for the current operation to finish before resuming the saved draft.",
+      name: "Resume draft",
+    });
+    expect(resume.disabled).toBeTruthy();
+    act(() => drafts.set("build.isSending", false));
+    expect(resume.disabled).toBeFalsy();
+  });
+
+  it("keeps the editor interactive during the check and saves edits if there is no draft", async () => {
+    const checking = Promise.withResolvers<Response>();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(checking.promise)
+      .mockResolvedValueOnce(Response.json(savedStatus()));
+    vi.stubGlobal("fetch", fetcher);
+    await showEditor();
+    const edit = screen.getByRole("button", { name: "Edit title" });
+    expect(edit.closest("[inert]")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe(
+      "Checking for a saved draft…"
+    );
+    fireEvent.click(edit);
+    await advanceAutosave();
+    expect(fetcher).toHaveBeenCalledOnce();
+
+    await act(() =>
+      checking.resolve(Response.json({ ...savedStatus(), saved: false }))
+    );
+    expect({
+      edits: screen.getByText("Changed").textContent,
+      inert: edit.closest("[inert]"),
+      status: screen.getByRole("status").textContent,
+    }).toStrictEqual({ edits: "Changed", inert: null, status: "" });
+    await advanceAutosave();
+    const [, request] = fetcher.mock.lastCall ?? [];
+    expect({
+      body: JSON.parse(String(request?.body)),
+      method: request?.method,
+    }).toMatchObject({
+      body: { document: { editor: { build: { title: "Changed" } } } },
+      method: "PUT",
+    });
   });
 
   it("keeps the local edits and stops autosaving when another tab changes the draft", async () => {
@@ -398,13 +565,22 @@ describe(DraftRecovery, () => {
   });
 
   it("keeps disabled deployments in memory without calling the draft API", async () => {
+    const config = Promise.withResolvers<AppConfig>();
     const fetcher = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetcher);
-    await showEditor(false);
+    const html = renderToString(editorTree(createDrafts(), config.promise));
+    expect(html).toContain("Edit title");
+    expect(html).not.toContain("inert");
+
+    await showEditor(config.promise);
     const edit = screen.getByRole("button", { name: "Edit title" });
     expect(edit.closest("[inert]")).toBeNull();
     fireEvent.click(edit);
-    expect(screen.getByText("Changed")).toBeTruthy();
+    await act(() => config.resolve({ directUploads: false } as AppConfig));
+    expect({
+      edits: screen.getByText("Changed").textContent,
+      inert: edit.closest("[inert]"),
+    }).toStrictEqual({ edits: "Changed", inert: null });
     expect(fetcher).not.toHaveBeenCalled();
   });
 });
