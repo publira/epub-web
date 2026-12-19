@@ -1,6 +1,7 @@
 .env.development.local
 .next/
 .pnpm-store/
+/.worktrees/
 next-env.d.ts
 node_modules/
 *.tsbuildinfo
