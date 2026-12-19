@@ -66,6 +66,7 @@ const renderBuildPreview = async (direction: "ltr" | "rtl") => {
               url: `blob:${file.name}`,
             }))}
             isSubmitting={false}
+            onDragCancel={() => {}}
             onDragEnd={() => {}}
             onDragStart={() => {}}
             onImageOptions={() => {}}
