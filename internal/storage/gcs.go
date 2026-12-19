@@ -11,10 +11,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"cloud.google.com/go/auth/credentials"
 	gcs "cloud.google.com/go/storage"
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iamcredentials/v1"
@@ -258,7 +258,7 @@ func (s *gcsStore) Seal(ctx context.Context, key Key) error {
 }
 
 func (s *gcsStore) DeleteOutputs(ctx context.Context, project uuid.UUID, keep map[uuid.UUID]bool) error {
-	if project == uuid.Nil {
+	if project == uuid.Nil() {
 		return ErrInvalidKey
 	}
 	prefix := temporaryPrefix + string(Output) + "/" + project.String() + "/"

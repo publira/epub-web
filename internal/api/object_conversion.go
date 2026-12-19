@@ -10,8 +10,7 @@ import (
 	"net/http"
 	"os"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/publira/epub-web/internal/build"
 	"github.com/publira/epub-web/internal/config"

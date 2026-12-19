@@ -11,8 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/storage"
 	"github.com/publira/epub-web/internal/upload"

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	gcs "cloud.google.com/go/storage"
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"google.golang.org/api/iamcredentials/v1"
 	"google.golang.org/api/option"
@@ -23,7 +23,7 @@ import (
 
 func gcsTestKey(t *testing.T, kind Kind, lifetime time.Duration) Key {
 	t.Helper()
-	key, err := deriveKey(kind, uuid.New(), uuid.New(), time.Now().Add(lifetime), time.Hour)
+	key, err := deriveKey(kind, uuid.NewV4(), uuid.NewV4(), time.Now().Add(lifetime), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

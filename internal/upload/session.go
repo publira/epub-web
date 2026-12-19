@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 )
 
@@ -60,10 +60,7 @@ func ensureCookie(w http.ResponseWriter, r *http.Request, secret []byte, now tim
 	if _, err := readSession(r, secret, now); err == nil {
 		return
 	}
-	id, err := uuid.NewRandom()
-	if err != nil {
-		return
-	}
+	id := uuid.NewV4()
 	expires := now.Add(lifetime).Truncate(time.Second)
 	// Next.js can serialize these cookies again. Use URL-safe delimiters so
 	// the browser sends the same signed value that the Go Proxy wrote.

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/storage"
 )
 
@@ -48,7 +48,7 @@ func (s Service) BeginSelection(ctx context.Context, projectID uuid.UUID, ids []
 }
 
 func (s Service) begin(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID, mode Mode, sources map[uuid.UUID]uuid.UUID, selection bool) (Conversion, error) {
-	if projectID == uuid.Nil || !validIDs(ids, MaxAssets) || len(sources) > len(ids) {
+	if projectID == uuid.Nil() || !validIDs(ids, MaxAssets) || len(sources) > len(ids) {
 		return Conversion{}, ErrInvalid
 	}
 	if !selection {
@@ -59,12 +59,9 @@ func (s Service) begin(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID
 	if err := s.access(ctx, false); err != nil {
 		return Conversion{}, err
 	}
-	lease, err := uuid.NewRandom()
-	if err != nil {
-		return Conversion{}, err
-	}
+	lease := uuid.NewV4()
 	inputs := make([]Input, len(ids))
-	err = s.edit(ctx, func(state *ledger, _ bool) error {
+	err := s.edit(ctx, func(state *ledger, _ bool) error {
 		p, err := s.project(state, projectID, mode, len(sources) == len(ids))
 		if err != nil {
 			return err
@@ -145,7 +142,7 @@ func (c Conversion) End(ctx context.Context) {
 		if p == nil || p.Lease != c.lease {
 			return ErrMissing
 		}
-		p.Lease, p.LeaseEnd = uuid.Nil, time.Time{}
+		p.Lease, p.LeaseEnd = uuid.Nil(), time.Time{}
 		return nil
 	})
 }

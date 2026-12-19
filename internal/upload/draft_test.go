@@ -6,8 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 func TestDraftSavesShareMinuteLimitWithoutSpendingSessionRequests(t *testing.T) {
@@ -56,8 +55,8 @@ func TestDraftRestoresCompletedPUTAndChecksObjectPresence(t *testing.T) {
 		t.Fatalf("unexpected initial draft: %+v, %v", initial, err)
 	}
 
-	projectID := uuid.New()
-	uploaded, interrupted, expired := uuid.New(), uuid.New(), uuid.New()
+	projectID := uuid.NewV4()
+	uploaded, interrupted, expired := uuid.NewV4(), uuid.NewV4(), uuid.NewV4()
 	files := []File{
 		{ID: uploaded, Name: "first.png", Size: 5},
 		{ID: interrupted, Name: "second.png", Size: 5},
@@ -120,7 +119,7 @@ func TestDraftConcurrentSavesAndDiscardDoNotReviveStaleVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projectID, assetID := uuid.New(), uuid.New()
+	projectID, assetID := uuid.NewV4(), uuid.NewV4()
 	if _, err := service.Sign(ctx, projectID, Extract, []File{{ID: assetID, Name: "book.epub", Size: 4}}); err != nil {
 		t.Fatal(err)
 	}
@@ -200,11 +199,11 @@ func TestClosingDraftSaveSupersedesOnlyItsOwnEarlierWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 		earlier := DraftSave{
-			DraftVersion: initial.DraftVersion, WriteID: uuid.New(),
+			DraftVersion: initial.DraftVersion, WriteID: uuid.NewV4(),
 			Document: &DraftDocument{Version: 1, Editor: []byte(`{"title":"Earlier"}`)},
 		}
 		final := DraftSave{
-			DraftVersion: initial.DraftVersion, WriteID: uuid.New(), Supersedes: earlier.WriteID,
+			DraftVersion: initial.DraftVersion, WriteID: uuid.NewV4(), Supersedes: earlier.WriteID,
 			Document: &DraftDocument{Version: 1, Editor: []byte(`{"title":"Latest"}`)},
 		}
 		if !finalFirst {
@@ -236,9 +235,9 @@ func TestClosingDraftSaveSupersedesOnlyItsOwnEarlierWrite(t *testing.T) {
 
 func TestDraftDownloadOnlySignsConfirmedInputsAndPublishedOutputs(t *testing.T) {
 	s := testSession(newTestStore(t))
-	projectID, extractID, discardedID := uuid.New(), uuid.New(), uuid.New()
-	confirmed, unconfirmed, removed := uuid.New(), uuid.New(), uuid.New()
-	output, pending, image, archive := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	projectID, extractID, discardedID := uuid.NewV4(), uuid.NewV4(), uuid.NewV4()
+	confirmed, unconfirmed, removed := uuid.NewV4(), uuid.NewV4(), uuid.NewV4()
+	output, pending, image, archive := uuid.NewV4(), uuid.NewV4(), uuid.NewV4(), uuid.NewV4()
 	if err := s.edit(t.Context(), func(state *ledger, _ bool) error {
 		state.Projects = map[uuid.UUID]*project{
 			projectID: {
@@ -277,7 +276,7 @@ func TestDraftDownloadOnlySignsConfirmedInputsAndPublishedOutputs(t *testing.T) 
 		{"pending output", DraftRef{Project: projectID, Asset: pending, Kind: "output"}, ErrMissing},
 		{"input requested as output", DraftRef{Project: projectID, Asset: confirmed, Kind: "output"}, ErrMissing},
 		{"discarded project", DraftRef{Project: discardedID, Asset: confirmed, Kind: "input"}, ErrMissing},
-		{"unknown project", DraftRef{Project: uuid.New(), Asset: confirmed, Kind: "input"}, ErrMissing},
+		{"unknown project", DraftRef{Project: uuid.NewV4(), Asset: confirmed, Kind: "input"}, ErrMissing},
 		{"invalid kind", DraftRef{Project: projectID, Asset: confirmed, Kind: "other"}, ErrInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -294,7 +293,7 @@ func TestDraftDownloadOnlySignsConfirmedInputsAndPublishedOutputs(t *testing.T) 
 			projectKey := s.projectKey(tc.ref.Project)
 			objectID := tc.ref.Asset
 			if tc.ref.Kind == "input" {
-				objectID = uuid.NewSHA1(projectKey, objectID[:])
+				objectID = uuidV5(projectKey, objectID[:])
 			}
 			assertDownloadPath(t, signed, "/"+tc.ref.Kind+"s/"+projectKey.String()+"/"+objectID.String())
 		})

@@ -3,15 +3,14 @@ package upload
 import (
 	"errors"
 	"testing"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 func TestConfirmRejectsWrongSizeAndIsolatesSessions(t *testing.T) {
 	store := newTestStore(t)
 	service, foreign := testSession(store), testSession(store)
-	projectID := uuid.New()
-	file := File{ID: uuid.New(), Name: "page.png", Size: 3}
+	projectID := uuid.NewV4()
+	file := File{ID: uuid.NewV4(), Name: "page.png", Size: 3}
 	ids := []uuid.UUID{file.ID}
 	key, err := service.inputKey(projectID, file.ID)
 	if err != nil {
@@ -46,8 +45,8 @@ func TestLimitsBeforeSigningAndAfterDiscard(t *testing.T) {
 	service := testSession(newTestStore(t))
 	t.Setenv("EPUB_WEB_MAX_UPLOAD_SIZE", "0")
 	t.Setenv("EPUB_WEB_MAX_ASSET_BYTES", "16")
-	projectID := uuid.New()
-	file := File{ID: uuid.New(), Name: "page.png", Size: 17}
+	projectID := uuid.NewV4()
+	file := File{ID: uuid.NewV4(), Name: "page.png", Size: 17}
 	if _, err := service.Sign(t.Context(), projectID, Build, []File{file}); !errors.Is(err, ErrAssetSize) {
 		t.Fatalf("oversized image was accepted: %v", err)
 	}

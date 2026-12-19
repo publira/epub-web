@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"testing"
 	"time"
+	"uuid"
 )
 
 func TestSessionCookie(t *testing.T) {
@@ -29,8 +30,12 @@ func TestSessionCookie(t *testing.T) {
 		t.Fatal("session cookie lacks required attributes")
 	}
 	req.AddCookie(cookie)
-	if _, err := readSession(req, secret, now); err != nil {
+	session, err := readSession(req, secret, now)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if session.ID[6]>>4 != 4 || session.ID[8]>>6 != 0b10 {
+		t.Fatalf("session ID %s is not an RFC 9562 version 4 UUID", session.ID)
 	}
 	if _, err := readSession(req, secret, now.Add(time.Minute)); !errors.Is(err, ErrSession) {
 		t.Fatal("expired session was accepted")
@@ -40,5 +45,19 @@ func TestSessionCookie(t *testing.T) {
 	tampered.AddCookie(cookie)
 	if _, err := readSession(tampered, secret, now); !errors.Is(err, ErrSession) {
 		t.Fatal("tampered session was accepted")
+	}
+}
+
+func TestReadExistingSessionCookie(t *testing.T) {
+	expires := time.Unix(1797681600, 0)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{
+		Name:  cookieName,
+		Value: "f81d4fae-7dec-41d0-a765-00a0c91e6bf6~1797681600.biCakLeTEAGXNBgxVnK1fEwKF-tr4gvCYoWBfjtPSD8",
+	})
+	wantID := uuid.MustParse("f81d4fae-7dec-41d0-a765-00a0c91e6bf6")
+	session, err := readSession(req, make([]byte, 32), expires.Add(-time.Second))
+	if err != nil || session.ID != wantID || !session.Expires.Equal(expires) {
+		t.Fatalf("session = %+v, %v, want ID %s and expiry %s", session, err, wantID, expires)
 	}
 }

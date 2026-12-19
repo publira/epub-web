@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/storage"
 	"golang.org/x/sync/errgroup"
@@ -66,7 +66,7 @@ type RestoredDraft struct {
 
 func (s Service) draftScope() uuid.UUID {
 	// The browser can detect cookie rotation without learning its storage ID.
-	return uuid.NewSHA1(uuid.NameSpaceURL, s.session.ID[:])
+	return uuidV5(uuidNamespaceURL, s.session.ID[:])
 }
 
 func (s Service) draftStatus(record draftRecord) DraftStatus {
@@ -109,14 +109,10 @@ func (s Service) SaveDraft(ctx context.Context, save DraftSave) (DraftStatus, er
 	if err := s.chargeAccess(ctx, true, draftSaveAccess); err != nil {
 		return DraftStatus{}, err
 	}
-	revision, err := uuid.NewRandom()
-	if err != nil {
-		return DraftStatus{}, err
-	}
 	record := draftRecord{
-		Revision: revision, Document: save.Document, WriteID: save.WriteID, BaseRevision: save.Revision,
+		Revision: uuid.NewV4(), Document: save.Document, WriteID: save.WriteID, BaseRevision: save.Revision,
 	}
-	err = s.edit(ctx, func(state *ledger, _ bool) error {
+	err := s.edit(ctx, func(state *ledger, _ bool) error {
 		current := state.Draft
 		if len(current.Cleanup) != 0 || !save.canWrite(current) {
 			return ErrDraftConflict
@@ -132,7 +128,7 @@ func (save DraftSave) canWrite(current draftRecord) bool {
 	// responds. Both use the same base, and only that earlier write may be
 	// superseded. A different update or discard remains a conflict.
 	return current.Revision == save.Revision ||
-		(save.Supersedes != uuid.Nil && save.Supersedes == current.WriteID &&
+		(save.Supersedes != uuid.Nil() && save.Supersedes == current.WriteID &&
 			current.BaseRevision == save.Revision)
 }
 
@@ -147,7 +143,7 @@ func (d DraftDocument) validate() error {
 	}
 	seen := make(map[DraftRef]bool, len(d.Refs))
 	for _, ref := range d.Refs {
-		if ref.Project == uuid.Nil || ref.Asset == uuid.Nil || (ref.Kind != "input" && ref.Kind != "output") || seen[ref] {
+		if ref.Project == uuid.Nil() || ref.Asset == uuid.Nil() || (ref.Kind != "input" && ref.Kind != "output") || seen[ref] {
 			return ErrInvalid
 		}
 		seen[ref] = true
@@ -297,12 +293,9 @@ func (s Service) DiscardDraft(ctx context.Context, version DraftVersion) (DraftS
 	if version.Scope != s.draftScope() {
 		return DraftStatus{}, ErrSession
 	}
-	revision, err := uuid.NewRandom()
-	if err != nil {
-		return DraftStatus{}, err
-	}
+	revision := uuid.NewV4()
 	var record draftRecord
-	err = s.edit(ctx, func(state *ledger, missing bool) error {
+	err := s.edit(ctx, func(state *ledger, missing bool) error {
 		if err := s.checkDraftVersion(state, version); err != nil {
 			return err
 		}

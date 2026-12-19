@@ -13,8 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/storage"
 )
@@ -111,19 +111,68 @@ func (s *testStore) DeleteOutputs(_ context.Context, _ uuid.UUID, _ map[uuid.UUI
 
 func testSession(store *testStore) Service {
 	now := time.Now().Truncate(time.Second)
-	return Service{store: store, session: Session{ID: uuid.New(), Expires: now.Add(time.Hour)},
+	return Service{store: store, session: Session{ID: uuid.NewV4(), Expires: now.Add(time.Hour)},
 		now: func() time.Time { return now }}
+}
+
+func TestExistingLedgerUUIDJSON(t *testing.T) {
+	// An existing manifest uses UUID strings for map keys and values. Some
+	// zero UUIDs are serialized explicitly, while omitzero fields are absent.
+	const manifest = `{
+		"Projects": {
+			"67e55044-10b1-426f-9247-bb680e5fe0c8": {
+				"Mode":"extract", "Discarded":false, "Assets":{
+					"9f764798-f695-4d81-8278-575308d7024f": {
+						"Name":"book.epub", "Size":3, "Attempts":1, "Discarded":false, "ETag":"revision"
+					}
+				},
+				"Extracted":{
+					"cb50f121-633a-4f48-b86c-8cd8d1819060": {
+						"id":"cb50f121-633a-4f48-b86c-8cd8d1819060", "name":"page.png", "size":2
+					}
+				}
+			}
+		},
+		"Draft":{"Revision":"00000000-0000-0000-0000-000000000000", "Document":null, "Cleanup":[]},
+		"Assets":1, "Bytes":3, "OutputBytes":2, "OutputImages":1, "Minute":0, "Requests":0,
+		"Total":0, "DeletionMinute":0, "Deletions":0, "TotalDeletions":0
+	}`
+	var state ledger
+	if err := json.Unmarshal([]byte(manifest), &state); err != nil {
+		t.Fatal(err)
+	}
+	projectID := uuid.MustParse("67e55044-10b1-426f-9247-bb680e5fe0c8")
+	assetID := uuid.MustParse("9f764798-f695-4d81-8278-575308d7024f")
+	imageID := uuid.MustParse("cb50f121-633a-4f48-b86c-8cd8d1819060")
+	p := state.Projects[projectID]
+	if p == nil || p.Assets[assetID].Revision != "revision" || p.Extracted[imageID].ID != imageID {
+		t.Fatalf("manifest UUIDs were decoded incorrectly: %+v", p)
+	}
+	if p.Lease != uuid.Nil() || p.Archive != uuid.Nil() || state.Draft.Revision != uuid.Nil() {
+		t.Fatal("manifest zero UUIDs were decoded incorrectly")
+	}
+	got, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want bytes.Buffer
+	if err := json.Compact(&want, []byte(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want.Bytes()) {
+		t.Errorf("manifest round trip = %s, want %s", got, want.Bytes())
+	}
 }
 
 func TestConcurrentReservationsSharePageQuota(t *testing.T) {
 	store := newTestStore(t)
 	t.Setenv("EPUB_WEB_MAX_PAGES", "1")
 	service := testSession(store)
-	projectID := uuid.New()
+	projectID := uuid.NewV4()
 	results := make(chan error, 2)
 	for range 2 {
 		go func() {
-			_, err := service.Sign(t.Context(), projectID, Build, []File{{ID: uuid.New(), Name: "page.png", Size: 10}})
+			_, err := service.Sign(t.Context(), projectID, Build, []File{{ID: uuid.NewV4(), Name: "page.png", Size: 10}})
 			results <- err
 		}()
 	}
@@ -145,7 +194,7 @@ func TestConcurrentReservationsSharePageQuota(t *testing.T) {
 
 func TestExpiredSessionCannotUseExistingManifest(t *testing.T) {
 	service := testSession(newTestStore(t))
-	projectID, assetID := uuid.New(), uuid.New()
+	projectID, assetID := uuid.NewV4(), uuid.NewV4()
 	if _, err := service.Sign(t.Context(), projectID, Extract, []File{{ID: assetID, Name: "book.epub", Size: 7}}); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +245,7 @@ func TestSessionRequestLimitAllowsDraftSavesAndResetsWithNewSession(t *testing.T
 	}
 
 	now = now.Add(time.Minute)
-	project, file := uuid.New(), File{ID: uuid.New(), Name: "page.png", Size: 1}
+	project, file := uuid.NewV4(), File{ID: uuid.NewV4(), Name: "page.png", Size: 1}
 	if _, err := service.Sign(ctx, project, Build, []File{file}); !errors.Is(err, ErrRequests) {
 		t.Fatalf("sign at session request limit = %v", err)
 	}
@@ -218,7 +267,7 @@ func TestSessionAdmissionResetsAtTheNextHour(t *testing.T) {
 	newSession := func() Service {
 		return Service{
 			store:   store,
-			session: Session{ID: uuid.New(), Expires: now.Add(2 * time.Hour)},
+			session: Session{ID: uuid.NewV4(), Expires: now.Add(2 * time.Hour)},
 			now:     func() time.Time { return now },
 		}
 	}
@@ -315,48 +364,48 @@ func TestManifestFitsFullDraftAndExtractionAllowances(t *testing.T) {
 	const buildProjects = maxProjects - extractProjects
 	const buildAssets = maxTotalAssets - extractProjects
 	for i := range maxProjects {
-		projectID := uuid.New()
+		projectID := uuid.NewV4()
 		doc.Projects = append(doc.Projects, projectID)
 		p := &project{
 			Mode: Extract, Assets: make(map[uuid.UUID]asset),
-			Lease: uuid.New(), LeaseEnd: s.now().Add(ConversionTimeout),
+			Lease: uuid.NewV4(), LeaseEnd: s.now().Add(ConversionTimeout),
 			PutExpires: s.session.Expires,
 		}
 		state.Projects[projectID] = p
 		inputCount := 1
 		if i < extractProjects {
 			p.Extracted = make(map[uuid.UUID]File, MaxAssets)
-			p.Archive = uuid.New()
+			p.Archive = uuid.NewV4()
 			for range MaxAssets {
-				file := File{ID: uuid.New(), Name: name, Size: maxTotalSize / (4 * maxTotalAssets)}
+				file := File{ID: uuid.NewV4(), Name: name, Size: maxTotalSize / (4 * maxTotalAssets)}
 				p.Extracted[file.ID] = file
 			}
 		} else {
 			p.Mode = Build
-			p.BuildOutputs = map[uuid.UUID]bool{uuid.New(): true}
+			p.BuildOutputs = map[uuid.UUID]bool{uuid.NewV4(): true}
 			inputCount = buildAssets / buildProjects
 			if i-extractProjects < buildAssets%buildProjects {
 				inputCount++
 			}
 		}
 		for range inputCount {
-			p.Assets[uuid.New()] = asset{
+			p.Assets[uuid.NewV4()] = asset{
 				Name: name, Size: maxTotalSize / maxTotalAssets,
 				Attempts: maxAttempts, Revision: `"` + strings.Repeat("f", 32) + `-10000"`,
 			}
 		}
 	}
 	for i := range 3*MaxAssets + 3 {
-		doc.Refs = append(doc.Refs, DraftRef{Project: doc.Projects[i%maxProjects], Asset: uuid.New(), Kind: "output"})
+		doc.Refs = append(doc.Refs, DraftRef{Project: doc.Projects[i%maxProjects], Asset: uuid.NewV4(), Kind: "output"})
 	}
 	if err := doc.validate(); err != nil {
 		t.Fatalf("invalid maximum-size draft fixture: %v", err)
 	}
 	state.Draft = draftRecord{
-		Document: &doc, Revision: uuid.New(), WriteID: uuid.New(), BaseRevision: uuid.New(),
+		Document: &doc, Revision: uuid.NewV4(), WriteID: uuid.NewV4(), BaseRevision: uuid.NewV4(),
 	}
 	for range maxRequests {
-		state.Projects[uuid.New()] = &project{Discarded: true, Cleaned: true}
+		state.Projects[uuid.NewV4()] = &project{Discarded: true, Cleaned: true}
 	}
 
 	ctx := t.Context()
@@ -382,7 +431,7 @@ func TestManifestFitsFullDraftAndExtractionAllowances(t *testing.T) {
 
 // admissionSession opens a new session at now on a store shared with others.
 func admissionSession(store *testStore, now time.Time, client string) Service {
-	return Service{store: store, client: client, session: Session{ID: uuid.New(), Expires: now.Add(3 * time.Hour)},
+	return Service{store: store, client: client, session: Session{ID: uuid.NewV4(), Expires: now.Add(3 * time.Hour)},
 		now: func() time.Time { return now }}
 }
 
@@ -391,7 +440,7 @@ func TestAdmissionCapRejectsNewProjects(t *testing.T) {
 	t.Setenv("EPUB_WEB_MAX_UPLOAD_SESSIONS", "1")
 	now := time.Now().Truncate(time.Second)
 	sign := func(service Service) error {
-		_, err := service.Sign(t.Context(), uuid.New(), Build, []File{{ID: uuid.New(), Name: "page.png", Size: 10}})
+		_, err := service.Sign(t.Context(), uuid.NewV4(), Build, []File{{ID: uuid.NewV4(), Name: "page.png", Size: 10}})
 		return err
 	}
 	admitted := admissionSession(store, now, "")
