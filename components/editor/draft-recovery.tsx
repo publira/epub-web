@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useId, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
@@ -23,9 +23,11 @@ interface RecoveryNoticeProps {
 
 const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
   const t = useClientMessages();
+  const resumeWarning = useId();
   const { busy, error, status } = view;
   const handleResume = recovery.resume;
   const handleDiscard = recovery.discard;
+  const handleContinue = recovery.continueWithoutRecovery;
 
   return (
     <Card className="grid gap-2 p-fluid-sm">
@@ -33,6 +35,11 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
         {t(status?.deleting ? "draft.deleting" : "draft.available")}
       </h2>
       <p className="m-0 text-sm">{t("draft.expires", { time: expires })}</p>
+      {!status?.deleting && (
+        <p className="m-0 text-sm" id={resumeWarning}>
+          {t("draft.resumeWarning")}
+        </p>
+      )}
       {error && (
         <p role="alert" className="m-0 text-sm text-destructive">
           {t(error)}
@@ -40,9 +47,18 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
       )}
       <div className="flex flex-wrap gap-2">
         {!status?.deleting && (
-          <Button disabled={busy} onClick={handleResume}>
-            {t("draft.resume")}
-          </Button>
+          <>
+            <Button
+              aria-describedby={resumeWarning}
+              disabled={busy}
+              onClick={handleResume}
+            >
+              {t("draft.resume")}
+            </Button>
+            <Button disabled={busy} onClick={handleContinue} variant="outline">
+              {t("draft.keepEditing")}
+            </Button>
+          </>
         )}
         <Button disabled={busy} onClick={handleDiscard} variant="destructive">
           {t(status?.deleting ? "draft.retry" : "draft.discard")}
@@ -125,6 +141,9 @@ export const DraftRecovery = ({
     : "";
   return (
     <>
+      <output className="m-0 text-sm text-muted-foreground empty:sr-only">
+        {phase === "checking" && t("draft.checking")}
+      </output>
       {phase === "offer" && (
         <DraftOffer expires={expires} recovery={recovery} view={view} />
       )}
@@ -163,9 +182,7 @@ export const DraftRecovery = ({
       )}
       <div
         className="relative grid gap-5"
-        inert={
-          phase === "checking" || phase === "offer" || phase === "loadError"
-        }
+        inert={phase === "offer" || phase === "loadError"}
       >
         {phase === "active" && status?.saved && (
           <output className="absolute inset-x-0 bottom-full mb-1 truncate text-right text-xs/3 text-muted-foreground">
