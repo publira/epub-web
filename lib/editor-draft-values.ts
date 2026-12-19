@@ -174,8 +174,11 @@ const describeFile = (file: UploadSource, ref?: DraftRef): SavedFile => ({
   type: file.type,
 });
 
+const getQueue = (drafts: Drafts, mode: UploadMode) =>
+  drafts.get(`${mode}.uploads`) as UploadQueue | undefined;
+
 const getQueueSnapshot = (drafts: Drafts, mode: UploadMode) =>
-  (drafts.get(`${mode}.uploads`) as UploadQueue | undefined)?.draftState();
+  getQueue(drafts, mode)?.draftState();
 
 const emptyBuild = getEmptyBuildValues();
 
@@ -336,11 +339,18 @@ export const restoreDraft = (
   drafts: Drafts,
   data: unknown,
   available: DraftRef[],
-  discarded: string[]
+  discarded: string[],
+  savedProjects: ReadonlySet<string> = new Set()
 ) => {
   // Validate the entire document before changing any editor state.
   const editor = editorSchema.parse(data);
   const found = new Set(available.map(draftRefKey));
+  const preserved = new Set([
+    ...savedProjects,
+    ...retainedProjects(editor.buildQueue),
+    ...retainedProjects(editor.extractQueue),
+    ...available.map(({ project }) => project),
+  ]);
   const missingFiles: string[] = [];
   let missingOutputs = 0;
   const readFile = (
@@ -454,7 +464,11 @@ export const restoreDraft = (
       activeBuild,
       recoveredAssets.map(({ file }) => file),
       retainedProjects(editor.buildQueue).filter((id) => !revoked.has(id)),
-      missingBuildAssets
+      {
+        missing: missingBuildAssets,
+        previous: getQueue(drafts, "build"),
+        preserved,
+      }
     )
   );
   drafts.set(
@@ -463,7 +477,8 @@ export const restoreDraft = (
       "extract",
       activeExtract,
       extractFile ? [extractFile] : [],
-      retainedProjects(editor.extractQueue).filter((id) => !revoked.has(id))
+      retainedProjects(editor.extractQueue).filter((id) => !revoked.has(id)),
+      { previous: getQueue(drafts, "extract"), preserved }
     )
   );
   drafts.set("build.isLanguagePicked", editor.languagePicked);

@@ -292,6 +292,61 @@ describe(DraftRecovery, () => {
     });
   });
 
+  it("cleans up replaced uploads without discarding projects in the saved draft", async () => {
+    const checking = Promise.withResolvers<Response>();
+    const signing = Promise.withResolvers<Response>();
+    const previous = createDrafts();
+    const savedQueue = UploadQueue.restore("build", undefined, [], [project]);
+    previous.set("build.uploads", savedQueue);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(checking.promise)
+      .mockReturnValueOnce(signing.promise)
+      .mockResolvedValueOnce(
+        Response.json({
+          available: [],
+          discarded: [],
+          document: captureDraft(previous),
+        })
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetcher);
+    const xhr = vi.fn<() => XMLHttpRequest>();
+    vi.stubGlobal("XMLHttpRequest", xhr);
+    const drafts = await showEditor();
+    const queue = UploadQueue.restore("build", undefined, [], [project]);
+    await act(() => {
+      drafts.set("build.uploads", queue);
+      queue.sync([new File(["image"], "new.png")], (file) =>
+        Promise.resolve(file)
+      );
+    });
+    const { files, project: replacedProject } = queue.draftState();
+    await act(() => checking.resolve(Response.json(savedStatus())));
+    await act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
+    });
+
+    const restored = drafts.get("build.uploads") as UploadQueue;
+    expect(restored.snapshot().deletionFailed).toBeTruthy();
+    await act(() => {
+      signing.resolve(
+        Response.json([{ id: files[0].id, url: "/pending-put" }])
+      );
+      restored.retryDeletion();
+    });
+    expect(xhr).not.toHaveBeenCalled();
+    const discards = fetcher.mock.calls.filter(
+      ([url]) => url === "/api/v1/uploads/discard"
+    );
+    const discarded = { assets: [], project: replacedProject };
+    expect(
+      discards.map(([, request]) => JSON.parse(String(request?.body)))
+    ).toStrictEqual([discarded, discarded]);
+    expect(restored.containsProject(project)).toBeTruthy();
+  });
+
   it("preserves current edits and the saved draft when continuing without autosave", async () => {
     const checking = Promise.withResolvers<Response>();
     const fetcher = vi.fn<typeof fetch>().mockReturnValueOnce(checking.promise);

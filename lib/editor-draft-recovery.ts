@@ -267,9 +267,19 @@ export class EditorDraftRecovery {
     try {
       const { available, discarded, document } =
         await resumeEditorDraft(status);
+      const preserved = new Set([
+        ...(document.projects ?? []),
+        ...(document.refs ?? []).map(({ project }) => project),
+      ]);
       this.activate(
         status,
-        restoreDraft(this.drafts, document.editor, available, discarded)
+        restoreDraft(
+          this.drafts,
+          document.editor,
+          available,
+          discarded,
+          preserved
+        )
       );
     } catch (error) {
       this.publish({
