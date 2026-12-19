@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { ExtractForm } from "#components/extract/extract-form";
 import { RequestTime } from "#components/request-time";
-import { getEditorMetadata } from "#lib/locale";
+import { getEditorMetadata } from "#lib/metadata";
 
 export const generateMetadata = ({
   searchParams,

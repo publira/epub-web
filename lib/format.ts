@@ -1,38 +1,45 @@
-import type { AppIntl } from "./i18n";
-
-type Formatter = AppIntl["format"];
+import type { Locale } from "#locales";
 
 const mebibyte = 1024 * 1024;
 
 const fixed1 = { maximumFractionDigits: 1, minimumFractionDigits: 1 };
 const fixed2 = { maximumFractionDigits: 2, minimumFractionDigits: 2 };
 
-export const formatMiBFromBytes = (format: Formatter, bytes: number): string =>
-  `${format.number(bytes / mebibyte, fixed1)} MiB`;
+export const formatMiBFromBytes = (locale: Locale, bytes: number): string =>
+  `${new Intl.NumberFormat(locale, fixed1).format(bytes / mebibyte)} MiB`;
 
-export const formatSizeLabel = (format: Formatter, bytes: number): string =>
+export const formatSizeLabel = (locale: Locale, bytes: number): string =>
   bytes >= mebibyte
-    ? `${format.number(bytes / mebibyte, fixed2)} MiB`
-    : `${format.number(bytes / 1024, fixed1)} KiB`;
+    ? `${new Intl.NumberFormat(locale, fixed2).format(bytes / mebibyte)} MiB`
+    : `${new Intl.NumberFormat(locale, fixed1).format(bytes / 1024)} KiB`;
 
-export const formatSecondsFromMs = (format: Formatter, ms: number): string =>
-  format.number(ms / 1000, { maximumFractionDigits: 1 });
+export const formatSecondsFromMs = (locale: Locale, ms: number): string =>
+  new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(ms / 1000);
 
-export const formatLanguageName = (format: Formatter, code: string): string =>
-  format.displayName(code, { type: "language" });
+export const formatLanguageName = (locale: Locale, code: string): string => {
+  try {
+    return new Intl.DisplayNames(locale, { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
 
 /** A file's modification time, in the browser's time zone. */
 export const formatLastModified = (
-  format: Formatter,
+  locale: Locale,
   lastModified: number
-): string =>
-  format.dateTime(lastModified, {
+): string => {
+  const date = new Date(lastModified);
+  // File metadata can contain a timestamp outside JavaScript's Date range.
+  if (Number.isNaN(date.getTime())) {
+    return String(lastModified);
+  }
+
+  return new Intl.DateTimeFormat(locale, {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     month: "2-digit",
-    // The provider carries the server's time zone, since the page is rendered
-    // there, but the time belongs to a file on the visitor's machine.
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     year: "numeric",
-  });
+  }).format(date);
+};

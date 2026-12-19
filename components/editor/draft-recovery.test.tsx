@@ -61,7 +61,7 @@ const showEditor = async (directUploads = true) => {
           value={Promise.resolve({ directUploads } as AppConfig)}
         >
           <EditorStateProvider drafts={drafts}>
-            <DraftRecovery>
+            <DraftRecovery timeZone="UTC">
               <Editor />
             </DraftRecovery>
           </EditorStateProvider>
@@ -147,6 +147,7 @@ describe(DraftRecovery, () => {
         { file: page, id: "first", options: { split: "keep", rotation: 90 } },
         { id: "blank", options: { background: "#aabbcc", placement: "left" } },
         { file: new File(["image"], "pending.png"), id: "second", options: {} },
+        { file: new File(["image"], "another.png"), id: "third", options: {} },
       ],
       chapters: [
         { assetId: "second", id: "unavailable", title: "Missing" },
@@ -158,22 +159,37 @@ describe(DraftRecovery, () => {
     });
     const document = captureDraft(previous);
     expect(JSON.stringify(document)).not.toContain("signed=private");
+    const status = savedStatus();
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(savedStatus()))
+      .mockResolvedValueOnce(Response.json(status))
       .mockResolvedValueOnce(
         Response.json({ available: document?.refs, discarded: [], document })
       );
     vi.stubGlobal("fetch", fetcher);
     const drafts = await showEditor();
 
+    const expiry = new Intl.DateTimeFormat("en", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "UTC",
+    }).format(new Date(status.expires));
+    const availability = screen.getByText(
+      `Available until ${expiry}.`
+    ).textContent;
+
     const resume = screen.getByRole("button", { name: "Resume draft" });
     await act(() => {
       fireEvent.click(resume);
     });
-    expect(
-      screen.getByText(/Select these files again.*pending\.png/u)
-    ).toBeTruthy();
+    expect({
+      availability,
+      missing: screen.queryByText(/Select these files again/u)?.textContent,
+    }).toStrictEqual({
+      availability: `Available until ${expiry}.`,
+      missing:
+        "Select these files again to continue: pending.png and another.png",
+    });
     expect(drafts.get("build.values")).toMatchObject({
       buildAssets: [
         { id: "first", options: { split: "keep", rotation: 90 } },

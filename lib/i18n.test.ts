@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-
 // @vitest-environment jsdom
-import { loadMessages, locales } from "#locales";
 
+import { validateCatalogs } from "@publira/intl/validation";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+
+import { locales } from "#locales";
+import { loadMessages } from "#locales/test-catalogs";
+
+import type { MessageKey } from "./i18n";
 import {
+  createAppIntl,
   interfaceLocales,
   localeCookieName,
   localeStorageKey,
@@ -79,24 +84,39 @@ describe("locale helpers", () => {
   }, 1000);
 });
 
-// The keys of a nested catalog, such as `app.heading`.
-const getMessageKeys = (messages: object, prefix = ""): string[] =>
-  Object.entries(messages).flatMap(([key, value]) =>
-    typeof value === "string"
-      ? [`${prefix}${key}`]
-      : getMessageKeys(value as object, `${prefix}${key}.`)
-  );
-
 describe("locale catalogs", () => {
-  it("gives every catalog the same message keys as English", async () => {
-    const englishKeys = getMessageKeys(await loadMessages("en")).toSorted();
+  it("validates MF2 syntax, message keys, and variables against English", async () => {
+    const catalogs = Object.fromEntries(
+      await Promise.all(
+        interfaceLocales.map(async (locale) => [
+          locale,
+          await loadMessages(locale),
+        ])
+      )
+    );
 
-    expect(locales).toStrictEqual(expect.arrayContaining(["en", "ja"]));
-    for (const locale of locales) {
-      expect(
-        getMessageKeys(await loadMessages(locale)).toSorted()
-      ).toStrictEqual(englishKeys);
-    }
+    expect(validateCatalogs(catalogs)).toStrictEqual([]);
+  }, 1000);
+
+  it("types client messages against the selected catalog", () => {
+    expectTypeOf<"app.modeTabs.label">().toExtend<MessageKey>();
+    expectTypeOf<"app.modeTabs.typo">().not.toExtend<MessageKey>();
+    expectTypeOf<"app.footer.about">().not.toExtend<MessageKey>();
+  }, 1000);
+
+  it("preserves numeric formatting and plural selection", async () => {
+    const en = createAppIntl("en", await loadMessages("en")).t;
+    const ja = createAppIntl("ja", await loadMessages("ja")).t;
+    expect(en("build.selectedCount", { count: 1 })).toBe("Selected: 1 file");
+    expect(en("build.selectedCount", { count: 1234 })).toBe(
+      "Selected: 1,234 files"
+    );
+    expect(ja("build.selectedCount", { count: 1234 })).toBe(
+      "選択中: 1,234 ファイル"
+    );
+    expect(ja("gallery.transferred", { count: 1234 })).toBe(
+      "1234 枚の画像を作成モードに追加しました。"
+    );
   }, 1000);
 });
 

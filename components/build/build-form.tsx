@@ -11,7 +11,6 @@ import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
-import { useFormatter, useLocale } from "next-intl";
 import {
   Suspense,
   useEffect,
@@ -27,6 +26,7 @@ import {
 } from "#components/editor/conversion-controls";
 import { UploadPicker } from "#components/editor/upload-picker";
 import { DiscardUploads, UploadErrors } from "#components/editor/upload-status";
+import { useClientLocale } from "#components/i18n/client-messages";
 import {
   compareFilesByLastModified,
   compareFilesByName,
@@ -145,8 +145,7 @@ const EpubLanguageSelect = ({
   onPick,
   value,
 }: EpubLanguageSelectProps) => {
-  const format = useFormatter();
-  const locale = useLocale();
+  const locale = useClientLocale();
   const { supportedLanguages } = useAppConfig();
   // The EPUB language follows the interface language until the user picks one.
   const defaultLanguage = resolveEpubLanguage(locale, supportedLanguages);
@@ -169,7 +168,7 @@ const EpubLanguageSelect = ({
       )}
       {supportedLanguages.map((code) => (
         <option key={code} value={code}>
-          {formatLanguageName(format, code)}
+          {formatLanguageName(locale, code)}
         </option>
       ))}
     </SelectInput>
@@ -180,8 +179,7 @@ export const BuildForm = () => {
   const fieldId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const intl = useAppIntl();
-  const { t } = intl;
-  const locale = useLocale();
+  const { locale, t } = intl;
   // Messages are kept as formatters, so they are set through an updater
   // function and re-rendered in the current locale.
   const [error, setError] = useDraftState<LocalizedText | null>(
@@ -273,8 +271,13 @@ export const BuildForm = () => {
         triggerDownload(result.blob, result.filename);
       }
       const size = "blob" in result ? result.blob.size : result.size;
-      const message: LocalizedText = ({ format, t: translate }) =>
-        translate("build.success", { size: formatSizeLabel(format, size) });
+      const message: LocalizedText = ({
+        locale: messageLocale,
+        t: translate,
+      }) =>
+        translate("build.success", {
+          size: formatSizeLabel(messageLocale, size),
+        });
       setSuccess(() => message);
     },
   });

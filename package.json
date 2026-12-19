@@ -7,7 +7,8 @@
   "imports": {
     "#components/*": "./components/*.tsx",
     "#lib/*": "./lib/*.ts",
-    "#locales": "./locales/index.ts"
+    "#locales": "./locales/index.ts",
+    "#locales/*": "./locales/*.ts"
   },
   "scripts": {
     "build": "next build",
@@ -25,6 +26,7 @@
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "3.2.2",
     "@publira/comic-viewer": "1.0.1",
+    "@publira/intl": "0.1.1",
     "@tanstack/react-form": "1.33.6",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-store": "0.11.4",
@@ -33,7 +35,6 @@
     "fflate": "0.8.4",
     "lucide-react": "1.89.0",
     "next": "16.5.1",
-    "next-intl": "4.17.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "4.6.7"

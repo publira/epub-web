@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
-import type { Locale } from "next-intl";
-import { getTranslations } from "next-intl/server";
 
-import { interfaceLocales } from "./i18n";
+import type { Locale } from "#locales";
+
+import { getPublicURL } from "./config";
+import { interfaceLocales, matchLocale } from "./i18n";
+import { getPageLocale } from "./locale";
+import { getMessages } from "./server-i18n";
 
 interface PageMetadataOptions {
   /** True when `?lang=` named the language, which the canonical URL then keeps. */
@@ -28,13 +31,11 @@ export const getPageMetadata = async ({
   publicURL,
 }: PageMetadataOptions): Promise<Metadata> => {
   const [t, alternateLocale] = await Promise.all([
-    getTranslations({ locale }),
+    getMessages(locale),
     Promise.all(
       interfaceLocales
         .filter((option) => option !== locale)
-        .map(async (option) =>
-          (await getTranslations({ locale: option }))("document.ogLocale")
-        )
+        .map(async (option) => (await getMessages(option))("document.ogLocale"))
     ),
   ]);
   const title = t("document.title");
@@ -67,4 +68,21 @@ export const getPageMetadata = async ({
       title,
     },
   };
+};
+
+/**
+ * The metadata of the page at /, in both modes. The canonical URL keeps
+ * `?lang=` when the request named the language.
+ */
+export const getEditorMetadata = async (
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+): Promise<Metadata> => {
+  const [locale, { lang }] = await Promise.all([getPageLocale(), searchParams]);
+
+  return getPageMetadata({
+    explicit: typeof lang === "string" && matchLocale(lang) === locale,
+    locale,
+    path: "/",
+    publicURL: getPublicURL(),
+  });
 };

@@ -1,9 +1,9 @@
 "use client";
 
-import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
+import { useClientMessages } from "#components/i18n/client-messages";
 import { initialRecovery, recoveryFor } from "#lib/editor-draft-recovery";
 import type { EditorDraftRecovery } from "#lib/editor-draft-recovery";
 import { useAppConfigPromise } from "#lib/hooks";
@@ -22,8 +22,7 @@ interface RecoveryNoticeProps {
 }
 
 const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
-  const tError = useTranslations();
-  const t = useTranslations("draft");
+  const t = useClientMessages();
   const { busy, error, status } = view;
   const handleResume = recovery.resume;
   const handleDiscard = recovery.discard;
@@ -31,22 +30,22 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
   return (
     <Card className="grid gap-2 p-fluid-sm">
       <h2 className="m-0 text-lg font-medium">
-        {t(status?.deleting ? "deleting" : "available")}
+        {t(status?.deleting ? "draft.deleting" : "draft.available")}
       </h2>
-      <p className="m-0 text-sm">{t("expires", { time: expires })}</p>
+      <p className="m-0 text-sm">{t("draft.expires", { time: expires })}</p>
       {error && (
         <p role="alert" className="m-0 text-sm text-destructive">
-          {tError(error)}
+          {t(error)}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
         {!status?.deleting && (
           <Button disabled={busy} onClick={handleResume}>
-            {t("resume")}
+            {t("draft.resume")}
           </Button>
         )}
         <Button disabled={busy} onClick={handleDiscard} variant="destructive">
-          {t(status?.deleting ? "retry" : "discard")}
+          {t(status?.deleting ? "draft.retry" : "draft.discard")}
         </Button>
       </div>
     </Card>
@@ -57,8 +56,7 @@ const DraftSaveIssues = ({
   recovery,
   view,
 }: Pick<RecoveryNoticeProps, "recovery" | "view">) => {
-  const t = useTranslations();
-  const format = useFormatter();
+  const t = useClientMessages();
   const { error, missing } = view;
   const handleRetrySave = recovery.retrySave;
   if (!error && !missing?.missingFiles.length && !missing?.missingOutputs) {
@@ -81,7 +79,9 @@ const DraftSaveIssues = ({
       )}
       {!!missing?.missingFiles.length && (
         <output>
-          {t("draft.reselect", { files: format.list(missing.missingFiles) })}
+          {t("draft.reselect", {
+            files: new Intl.ListFormat(t.locale).format(missing.missingFiles),
+          })}
         </output>
       )}
       {!!missing?.missingOutputs && (
@@ -91,9 +91,14 @@ const DraftSaveIssues = ({
   );
 };
 
-export const DraftRecovery = ({ children }: { children: ReactNode }) => {
-  const t = useTranslations("draft");
-  const format = useFormatter();
+export const DraftRecovery = ({
+  children,
+  timeZone,
+}: {
+  children: ReactNode;
+  timeZone: string;
+}) => {
+  const t = useClientMessages();
   const config = useAppConfigPromise();
   const recovery = recoveryFor(useDrafts());
   const view = useSyncExternalStore(
@@ -112,10 +117,11 @@ export const DraftRecovery = ({ children }: { children: ReactNode }) => {
   }, [config, recovery]);
 
   const expires = status
-    ? format.dateTime(new Date(status.expires), {
+    ? new Intl.DateTimeFormat(t.locale, {
         dateStyle: "medium",
         timeStyle: "short",
-      })
+        timeZone,
+      }).format(new Date(status.expires))
     : "";
   return (
     <>
@@ -128,12 +134,12 @@ export const DraftRecovery = ({ children }: { children: ReactNode }) => {
       {phase === "loadError" && (
         <Card className="grid gap-2 p-fluid-sm">
           <p role="alert" className="m-0 text-sm">
-            {t("loadError")}
+            {t("draft.loadError")}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={handleRetryLoad}>{t("retry")}</Button>
+            <Button onClick={handleRetryLoad}>{t("draft.retry")}</Button>
             <Button onClick={handleContinue} variant="outline">
-              {t("continue")}
+              {t("draft.continue")}
             </Button>
           </div>
         </Card>
@@ -141,17 +147,17 @@ export const DraftRecovery = ({ children }: { children: ReactNode }) => {
       {phase === "conflict" && (
         <Card className="grid gap-2 p-fluid-sm">
           <p role="alert" className="m-0 text-sm">
-            {t("conflict")}
+            {t("draft.conflict")}
           </p>
           <div>
-            <Button onClick={handleReload}>{t("reload")}</Button>
+            <Button onClick={handleReload}>{t("draft.reload")}</Button>
           </div>
         </Card>
       )}
       {phase === "expired" && (
         <Card className="grid gap-2 p-fluid-sm">
           <p role="alert" className="m-0 text-sm">
-            {t("expired")}
+            {t("draft.expired")}
           </p>
         </Card>
       )}
@@ -163,7 +169,7 @@ export const DraftRecovery = ({ children }: { children: ReactNode }) => {
       >
         {phase === "active" && status?.saved && (
           <output className="absolute inset-x-0 bottom-full mb-1 truncate text-right text-xs/3 text-muted-foreground">
-            {t("saved", { time: expires })}
+            {t("draft.saved", { time: expires })}
           </output>
         )}
         {children}

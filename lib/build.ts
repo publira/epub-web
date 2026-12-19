@@ -99,9 +99,9 @@ export const validateSelectedBuildFiles = (
   if (options.maxAssetBytes > 0) {
     const oversized = files.find((file) => file.size > options.maxAssetBytes);
     if (oversized) {
-      return ({ format, t }) =>
+      return ({ locale, t }) =>
         t("error.assetSizeLimit.known", {
-          size: formatMiBFromBytes(format, options.maxAssetBytes),
+          size: formatMiBFromBytes(locale, options.maxAssetBytes),
         });
     }
   }

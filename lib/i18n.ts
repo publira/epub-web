@@ -1,15 +1,13 @@
-import { createFormatter, createTranslator } from "next-intl";
+import { bindMessages } from "@publira/intl";
 import type {
-  Locale,
-  MessageKeys,
-  Messages,
-  NestedKeyOf,
-  TranslationValues,
-  useFormatter,
-  useTranslations,
-} from "next-intl";
+  MessageAccessor,
+  MessageKey as CatalogMessageKey,
+  MessageValues,
+} from "@publira/intl";
 
 import { locales } from "#locales";
+import type { Locale } from "#locales";
+import type { ClientCatalog } from "#locales/client";
 
 export const defaultLocale: Locale = "en";
 
@@ -23,19 +21,22 @@ const localeCookieMaxAge = 365 * 24 * 60 * 60;
 /** The localStorage key `migrateStoredLocale` moves into the cookie. */
 export const localeStorageKey = "epub-web-locale";
 
-/** A key of a message in the catalogs, such as `app.heading`. */
-export type MessageKey = MessageKeys<Messages, NestedKeyOf<Messages>>;
+/** A key of a message in the catalogs, such as `app.modeTabs.label`. */
+export type MessageKey = CatalogMessageKey<ClientCatalog>;
 
 /** What formats text in the page's language. */
 export interface AppIntl {
-  readonly format: ReturnType<typeof useFormatter>;
-  readonly t: ReturnType<typeof useTranslations<never>>;
+  readonly locale: Locale;
+  readonly t: MessageAccessor<ClientCatalog, Locale>;
 }
 
 /** An `AppIntl` outside React, such as in a test. */
-export const createAppIntl = (locale: Locale, messages: Messages): AppIntl => ({
-  format: createFormatter({ locale }),
-  t: createTranslator({ locale, messages }),
+export const createAppIntl = (
+  locale: Locale,
+  messages: ClientCatalog
+): AppIntl => ({
+  locale,
+  t: bindMessages(messages, locale),
 });
 
 /**
@@ -45,12 +46,12 @@ export const createAppIntl = (locale: Locale, messages: Messages): AppIntl => ({
 export type LocalizedText = (intl: AppIntl) => string;
 
 export const localized =
-  (key: MessageKey, values?: TranslationValues): LocalizedText =>
+  (key: MessageKey, values?: MessageValues): LocalizedText =>
   ({ t }) =>
     t(key, values);
 
 const isLocale = (value: string): value is Locale =>
-  (locales as readonly string[]).includes(value);
+  locales.some((locale) => locale === value);
 
 /**
  * Maps a BCP 47 tag such as `ja-JP` to a locale with a catalog by its primary

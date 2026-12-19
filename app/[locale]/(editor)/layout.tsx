@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { formatRichMessage } from "@publira/intl/react";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
@@ -11,6 +11,7 @@ import { Badge } from "#components/ui/badge";
 import { Card } from "#components/ui/card";
 import { InfoPopover } from "#components/ui/info-popover";
 import { getAppConfig } from "#lib/config";
+import { getMessages } from "#lib/server-i18n";
 
 const renderEpubLibraryLink = (chunks: ReactNode) => (
   <a
@@ -26,7 +27,7 @@ const renderEpubLibraryLink = (chunks: ReactNode) => (
 // The limits come from the environment of the running server. The page is
 // prerendered without them, and only the parts that show them wait.
 const EditorLayout = async ({ children }: LayoutProps<"/[locale]">) => {
-  const t = await getTranslations();
+  const t = await getMessages();
 
   return (
     <EditorProviders config={connection().then(() => getAppConfig())}>
@@ -49,7 +50,9 @@ const EditorLayout = async ({ children }: LayoutProps<"/[locale]">) => {
             </Card>
           </header>
 
-          <DraftRecovery>
+          <DraftRecovery
+            timeZone={new Intl.DateTimeFormat().resolvedOptions().timeZone}
+          >
             <ModeTabPanel>{children}</ModeTabPanel>
           </DraftRecovery>
         </main>
@@ -57,7 +60,9 @@ const EditorLayout = async ({ children }: LayoutProps<"/[locale]">) => {
         <footer className="pb-4">
           <div className="mx-auto w-content border border-border bg-surface px-4 py-4 text-sm text-muted-foreground max-md:w-content-sm">
             <p className="m-0 leading-6">
-              {t.rich("app.footer.about", { link: renderEpubLibraryLink })}
+              {formatRichMessage(t, "app.footer.about", {
+                link: renderEpubLibraryLink,
+              })}
             </p>
             <p className="mt-2 mb-0 leading-6">{t("app.footer.consent")}</p>
             <div className="mt-3 flex flex-wrap justify-end gap-3">

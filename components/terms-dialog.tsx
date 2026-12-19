@@ -1,5 +1,6 @@
-import { useTranslations } from "next-intl";
 import { useId } from "react";
+
+import { useClientMessages } from "#components/i18n/client-messages";
 
 import { Dialog, DialogClose, DialogContent } from "./ui/dialog";
 
@@ -9,7 +10,7 @@ interface TermsDialogProps {
 
 export const TermsDialog = ({ dialogRef }: TermsDialogProps) => {
   const dialogId = useId();
-  const t = useTranslations();
+  const t = useClientMessages();
 
   return (
     <Dialog aria-labelledby={`${dialogId}-title`} dialogRef={dialogRef}>

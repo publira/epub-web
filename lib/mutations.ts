@@ -156,7 +156,7 @@ const apiErrorMessageResolvers: Record<
   asset_size_limit_exceeded: (intl, { maxAssetBytes }) =>
     isPositive(maxAssetBytes)
       ? intl.t("error.assetSizeLimit.known", {
-          size: formatMiBFromBytes(intl.format, maxAssetBytes),
+          size: formatMiBFromBytes(intl.locale, maxAssetBytes),
         })
       : intl.t("error.assetSizeLimit.unknown"),
   build_failed: (intl) => intl.t("error.buildFailed"),
@@ -199,7 +199,7 @@ const apiErrorMessageResolvers: Record<
   request_timeout: (intl, { requestTimeoutMs }) =>
     isPositive(requestTimeoutMs)
       ? intl.t("error.requestTimeout.known", {
-          label: formatSecondsFromMs(intl.format, requestTimeoutMs),
+          label: formatSecondsFromMs(intl.locale, requestTimeoutMs),
           seconds: requestTimeoutMs / 1000,
         })
       : intl.t("error.requestTimeout.unknown"),

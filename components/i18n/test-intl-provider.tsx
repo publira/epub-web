@@ -1,30 +1,33 @@
-import { NextIntlClientProvider } from "next-intl";
-import type { Locale, Messages } from "next-intl";
 import type { ReactNode } from "react";
 
-import { loadMessages, locales } from "#locales";
+import type { Locale } from "#locales";
+import { locales } from "#locales";
+import { selectClientMessages } from "#locales/client";
+import type { ClientCatalog } from "#locales/client";
+import { loadMessages } from "#locales/test-catalogs";
+
+import { ClientMessagesProvider } from "./client-messages";
 
 const catalogs = Object.fromEntries(
   await Promise.all(
-    locales.map(async (locale) => [locale, await loadMessages(locale)])
+    locales.map(async (locale) => [
+      locale,
+      selectClientMessages(await loadMessages(locale)),
+    ])
   )
-) as Record<Locale, Messages>;
+) as Record<Locale, ClientCatalog>;
 
 interface TestIntlProviderProps {
   children: ReactNode;
   locale?: Locale;
 }
 
-/** Gives a component under test the catalog of `locale`, as the root layout does. */
+/** Gives a component under test the selected messages, as the root layout does. */
 export const TestIntlProvider = ({
   children,
   locale = "en",
 }: TestIntlProviderProps) => (
-  <NextIntlClientProvider
-    locale={locale}
-    messages={catalogs[locale]}
-    timeZone="UTC"
-  >
+  <ClientMessagesProvider locale={locale} messages={catalogs[locale]}>
     {children}
-  </NextIntlClientProvider>
+  </ClientMessagesProvider>
 );

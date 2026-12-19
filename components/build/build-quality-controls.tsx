@@ -1,6 +1,6 @@
-import { useTranslations } from "next-intl";
 import { Suspense } from "react";
 
+import { useClientMessages } from "#components/i18n/client-messages";
 import { InfoPopover } from "#components/ui/info-popover";
 import {
   defaultCustomImageQuality,
@@ -29,8 +29,7 @@ const ConfiguredQualitySettings = ({
   onChange,
   disabled,
 }: BuildQualityControlsProps) => {
-  const t = useTranslations("build.imageQuality");
-  const common = useTranslations("common");
+  const t = useClientMessages();
   const limits = useAppConfig();
   const defaults = defaultCustomImageQuality(limits);
   const quality = getBuildImageQuality(value, limits);
@@ -41,7 +40,7 @@ const ConfiguredQualitySettings = ({
       {value.preset === "custom" ? (
         <div className="grid grid-cols-2 gap-2">
           <label className="grid gap-1 text-sm">
-            {t("longEdge")}
+            {t("build.imageQuality.longEdge")}
             <TextInput
               aria-invalid={!quality}
               aria-describedby={quality ? undefined : `${id}-limits`}
@@ -52,7 +51,7 @@ const ConfiguredQualitySettings = ({
             />
           </label>
           <label className="grid gap-1 text-sm">
-            {t("jpegQuality")}
+            {t("build.imageQuality.jpegQuality")}
             <TextInput
               aria-invalid={!quality}
               aria-describedby={quality ? undefined : `${id}-limits`}
@@ -68,7 +67,7 @@ const ConfiguredQualitySettings = ({
             id={`${id}-limits`}
             className={`col-span-2 m-0 text-sm ${quality ? "text-muted-foreground" : "text-destructive"}`}
           >
-            {t("limits", { max: maxEdge })}
+            {t("build.imageQuality.limits", { max: maxEdge })}
           </p>
         </div>
       ) : (
@@ -76,8 +75,8 @@ const ConfiguredQualitySettings = ({
         quality.preset !== "original" && (
           <output className="m-0 text-sm text-muted-foreground">
             {value.format === "png"
-              ? t("resolution", { edge: quality.longEdge })
-              : t("settings", {
+              ? t("build.imageQuality.resolution", { edge: quality.longEdge })
+              : t("build.imageQuality.settings", {
                   edge: quality.longEdge,
                   quality: quality.jpegQuality,
                 })}
@@ -86,10 +85,16 @@ const ConfiguredQualitySettings = ({
       )}
       <div className="grid gap-1 text-sm">
         <div className="flex items-center gap-1">
-          <label htmlFor={`${id}-format`}>{t("format")}</label>
-          <InfoPopover label={common("infoFor", { topic: t("format") })}>
+          <label htmlFor={`${id}-format`}>
+            {t("build.imageQuality.format")}
+          </label>
+          <InfoPopover
+            label={t("common.infoFor", {
+              topic: t("build.imageQuality.format"),
+            })}
+          >
             <p id={`${id}-format-help`} className="m-0">
-              {t(`${value.format}Help`)}
+              {t(`build.imageQuality.${value.format}Help`)}
             </p>
           </InfoPopover>
         </div>
@@ -107,7 +112,7 @@ const ConfiguredQualitySettings = ({
         >
           {imageFormats.map((format) => (
             <option key={format} value={format}>
-              {t(format)}
+              {t(`build.imageQuality.${format}`)}
             </option>
           ))}
         </SelectInput>
@@ -118,18 +123,23 @@ const ConfiguredQualitySettings = ({
 
 export const BuildQualityControls = (props: BuildQualityControlsProps) => {
   const { id, value, onChange, disabled } = props;
-  const t = useTranslations("build.imageQuality");
-  const common = useTranslations("common");
+  const t = useClientMessages();
 
   return (
     <div className="grid gap-2">
       <div className="flex items-center gap-1">
         <label className="font-medium" htmlFor={id}>
-          {t("label")}
+          {t("build.imageQuality.label")}
         </label>
-        <InfoPopover label={common("infoFor", { topic: t("label") })}>
+        <InfoPopover
+          label={t("common.infoFor", { topic: t("build.imageQuality.label") })}
+        >
           <p id={`${id}-help`} className="m-0">
-            {t(value.preset === "original" ? "originalHelp" : "previewHelp")}
+            {t(
+              value.preset === "original"
+                ? "build.imageQuality.originalHelp"
+                : "build.imageQuality.previewHelp"
+            )}
           </p>
         </InfoPopover>
       </div>
@@ -147,7 +157,7 @@ export const BuildQualityControls = (props: BuildQualityControlsProps) => {
       >
         {imagePresets.map((preset) => (
           <option key={preset} value={preset}>
-            {t(preset)}
+            {t(`build.imageQuality.${preset}`)}
           </option>
         ))}
       </SelectInput>

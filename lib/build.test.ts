@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { loadMessages } from "#locales";
+import { loadMessages } from "#locales/test-catalogs";
 
 import {
   createBuildAsset,

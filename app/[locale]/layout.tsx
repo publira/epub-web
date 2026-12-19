@@ -1,9 +1,12 @@
 import type { Viewport } from "next";
-import { NextIntlClientProvider } from "next-intl";
-import { getLocale, getTranslations } from "next-intl/server";
 
+import { ClientMessagesProvider } from "#components/i18n/client-messages";
 import { StoredLocaleMigration } from "#components/i18n/stored-locale-migration";
 import { interfaceLocales } from "#lib/i18n";
+import { getPageLocale } from "#lib/locale";
+import { getMessages } from "#lib/server-i18n";
+import { loadMessages } from "#locales/catalogs";
+import { selectClientMessages } from "#locales/client";
 
 import "../globals.css";
 
@@ -15,7 +18,11 @@ export const generateStaticParams = () =>
   interfaceLocales.map((locale) => ({ locale }));
 
 const RootLayout = async ({ children }: LayoutProps<"/[locale]">) => {
-  const [locale, t] = await Promise.all([getLocale(), getTranslations()]);
+  const locale = await getPageLocale();
+  const [t, catalog] = await Promise.all([
+    getMessages(locale),
+    loadMessages(locale),
+  ]);
 
   return (
     <html lang={locale}>
@@ -26,11 +33,13 @@ const RootLayout = async ({ children }: LayoutProps<"/[locale]">) => {
             <p className="noscript-body">{t("noscript.body")}</p>
           </div>
         </noscript>
-        {/* Client Components get the catalog of the page's language only. */}
-        <NextIntlClientProvider>
+        <ClientMessagesProvider
+          locale={locale}
+          messages={selectClientMessages(catalog)}
+        >
           <StoredLocaleMigration />
           {children}
-        </NextIntlClientProvider>
+        </ClientMessagesProvider>
       </body>
     </html>
   );

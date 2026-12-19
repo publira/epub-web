@@ -1,6 +1,6 @@
 import { it, vi, afterEach, expect, describe, beforeEach } from "vitest";
 
-import { loadMessages } from "#locales";
+import { loadMessages } from "#locales/test-catalogs";
 
 import { createAppIntl } from "./i18n";
 import {

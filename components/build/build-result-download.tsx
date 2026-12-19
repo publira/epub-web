@@ -1,5 +1,4 @@
-import { useTranslations } from "next-intl";
-
+import { useClientMessages } from "#components/i18n/client-messages";
 import type { BuildDraftOutput } from "#lib/editor-draft-values";
 import { storageAssetURL } from "#lib/mutations";
 import type { UploadQueue } from "#lib/uploads";
@@ -30,7 +29,7 @@ export const BuildResultDownload = ({
 }: {
   queue: UploadQueue | null;
 }) => {
-  const t = useTranslations("draft");
+  const t = useClientMessages();
   const { output } = useBuildResult();
   const { canDiscard } = useUploadProgress(queue);
   if (!output || !canDiscard || !queue?.containsProject(output.project)) {
@@ -46,7 +45,7 @@ export const BuildResultDownload = ({
       }
       variant="outline"
     >
-      {t("downloadBuild")}
+      {t("draft.downloadBuild")}
     </Button>
   );
 };
