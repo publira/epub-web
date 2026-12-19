@@ -31,6 +31,7 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_MAX_PAGES` | `100` | `200` | `400` |
 | `EPUB_WEB_MAX_ASSET_BYTES` (bytes) | `16777216` | `33554432` | `67108864` |
 | `EPUB_WEB_WORKERS` | `2` | `4` | `8` |
+| `EPUB_WEB_MAX_CONVERSIONS` | `2` | `4` | `8` |
 
 ### Environment variables
 
@@ -44,6 +45,8 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_MAX_IMAGE_LONG_EDGE` | `2048` | Maximum length of an image's long edge (px). `0` means unlimited |
 | `EPUB_WEB_MAX_IMAGE_PIXELS` | `4000000` | Maximum number of pixels in an image (W × H). `0` means unlimited |
 | `EPUB_WEB_WORKERS` | `2` | Number of parallel image processing workers. `1` or more |
+| `EPUB_WEB_MAX_CONVERSIONS` | `2` | Maximum concurrent conversions per Go process, shared by build, extract, inspection, and selected-image ZIPs. `0` means unlimited |
+| `EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES` | `536870912` | Maximum bytes per conversion scratch file. Applies to downloaded inputs, generated image spools, profile archives, and storage output spools. `0` means unlimited |
 | `EPUB_WEB_REQUEST_TIMEOUT` | `60s` | Timeout for API requests. `0` means unlimited |
 | `EPUB_WEB_SHUTDOWN_TIMEOUT` | `10s` | How long to wait for requests in flight after `SIGTERM` or `SIGINT` before exiting with status `1`. `0` means unlimited |
 | `EPUB_WEB_SUPPORTED_LANGUAGES` | `ja,en` | Languages offered for EPUB metadata (comma-separated). The one matching the interface language is the default; otherwise the first one |
@@ -65,6 +68,18 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_MAX_UPLOAD_SESSIONS` | `120` | New direct upload sessions the deployment admits per hour. `0` means unlimited |
 | `EPUB_WEB_MAX_UPLOAD_SESSIONS_PER_CLIENT` | `10` | New direct upload sessions one client address admits per hour. Applies only with `EPUB_WEB_TRUSTED_PROXIES`. `0` means unlimited |
 | `EPUB_WEB_TRUSTED_PROXIES` | (unset) | Comma-separated IP addresses and CIDR prefixes of the reverse proxies whose `X-Forwarded-For` entries name the client. Unset, the client address is unknown and only the deployment-wide session limit applies |
+
+### Conversion memory and scratch space
+
+Each build transforms one input at a time. A decoded 16-bit PNG and its normalized canvas can each need eight bytes per pixel, about 61 MiB together at the default 4,000,000-pixel limit. Rewriting also has a hard ceiling of 16,777,216 pixels per raster, even if the pixel limit is higher or disabled. Budget additional memory for image codecs, archive handling, multipart response buffers, and the Go and Next.js processes. Lower `EPUB_WEB_MAX_CONVERSIONS` before increasing the image size limits on a small instance. Requests take a slot after reading the body. When all slots are taken, the server returns `503 conversion_busy` with `Retry-After`.
+
+On Linux, set `TMPDIR` to a writable disk-backed mount. On Cloud Run the default writable filesystem is in memory, so temporary files there count toward the instance's memory allocation. [Cloud Run filesystem documentation](https://docs.cloud.google.com/run/docs/container-contract#file_system_access)
+
+Size the volume for the following peaks, using `EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES` as the per-file cap (512 MiB by default).
+
+- A build can have two scratch files open at once. These hold generated images and the profile-validation archive, generated images and the storage output, or the profile archive and the storage output. Budget up to twice the cap plus the input. Multipart input spills to disk within `EPUB_WEB_MAX_UPLOAD_SIZE`. Direct build, extraction, and inspection spool inputs up to the smallest enabled cap among the scratch limit, the upload limit, and the 256 MiB project allowance.
+- Direct extraction needs the input spool plus the larger of one ZIP spool or the parallel image spools. It writes up to four image spools at a time, bounded by `EPUB_WEB_WORKERS`. Each image spool is bounded by the scratch cap and the extraction image limits. A selected-image ZIP can use one scratch file for the downloaded selection and one for the generated ZIP.
+- Multipart extraction and inspection only spool the request body. Multipart bodies can spill to disk before a conversion slot is taken, so budget for concurrent uploads as well as active conversions.
 
 ## Temporary object storage
 
@@ -101,7 +116,7 @@ A session and its projects expire after the selected provider's retention settin
 
 Discarding a project revokes app access before attempting cleanup. Successful cleanup deletes published outputs and replaces input keys and possibly in-flight outputs with empty objects. That prevents outstanding create-only writes from restoring user data. Issued GET links lose access to the file contents once cleanup succeeds. A download already in progress may finish. Write attempts may leave incomplete multipart parts, and empty objects, quota records and failed deletions remain eligible for lifecycle cleanup. Keep object expiration at or after the longest session so the empty objects outlive issued PUT URLs. Users can retry a failed cleanup while their session is valid. During rolling upgrades, drain older app instances before enabling discard on the new version so earlier conversions cannot publish untracked outputs after cleanup.
 
-Direct uploads apply the configured request size limit to the total size of the selected inputs, along with the asset and page limits. They also enforce 256 MiB and 256 files per project, 1 GiB and 512 total file reservations per session, and at most eight PUT grants per file. Each session has 24 project slots. Discarding a project frees its slot after cleanup succeeds or the last possible upload grant and conversion lease expire. File and byte reservations remain charged after deletion. Generated EPUBs have a separate limit of 512 MiB per file and 1 GiB per session.
+Direct uploads apply the configured request size limit to the total size of the selected inputs, along with the asset and page limits. They also enforce 256 MiB and 256 files per project, 1 GiB and 512 total file reservations per session, and at most eight PUT grants per file. Each session has 24 project slots. Discarding a project frees its slot after cleanup succeeds or the last possible upload grant and conversion lease expire. File and byte reservations remain charged after deletion. Generated EPUBs use the configured scratch cap per file and share the 1 GiB per-session output allowance.
 
 The deployment admits up to `EPUB_WEB_MAX_UPLOAD_SESSIONS` new sessions per hour, 120 by default, and tracks up to 240 management or conversion requests per minute and 2,400 per session. Draft saves consume only the shared per-minute allowance. Discard requests have a separate allowance of 60 per minute and 2,400 per session. Above 1,024 sessions per hour, the hourly allowance is split by session across counters of up to 1,024 sessions each, so a busy hour can turn away a few sessions before the whole allowance is spent.
 
@@ -201,9 +216,9 @@ The **Publication profile** selector checks the generated EPUB. EBPAJ and KADOKA
 
 Selecting a profile keeps the selected page order, image settings, and metadata. **Use Standard JPEG settings** explicitly selects the Standard preset and baseline JPEG output, which you can review and edit before building. Profile findings are advisory, and successful builds still return the EPUB. For direct uploads, edit the settings and regenerate with the same confirmed inputs.
 
-Both Build transports return `X-EPUB-Build-Profile` on success when a profile was requested. The header is JSON with `profile` and a `findings` array. Each finding has a `code`, `severity` (`error` or `warning`), `count`, and, when applicable, an example archive `path`. An empty array means the checks found no issues. `imageUnchecked` identifies checks skipped by the 8 MiB per-image and 128 MiB total scan budgets. Profile validation uses a temporary archive capped at 512 MiB.
+Both Build transports return `X-EPUB-Build-Profile` on success when a profile was requested. The header is JSON with `profile` and a `findings` array. Each finding has a `code`, `severity` (`error` or `warning`), `count`, and, when applicable, an example archive `path`. An empty array means the checks found no issues. `imageUnchecked` identifies checks skipped by the 8 MiB per-image and 128 MiB total scan budgets.
 
-The configured pixel and long-edge limits apply to input rasters and normalized canvases. The asset byte limit applies to inputs and generated images. Temporary encoded images are capped at 512 MiB per build. Rewriting caps decoded rasters and normalized canvases at 16,777,216 pixels before allocation. Builds share four conversion slots with extraction, inspection, and storage-backed conversions, and each build transforms one input at a time. A request takes a slot only after its body has been read, and a request that finds every slot taken receives `503 conversion_busy` with `Retry-After`.
+The configured pixel and long-edge limits apply to input rasters and normalized canvases. The asset byte limit applies to inputs and generated images. See [conversion memory and scratch space](#conversion-memory-and-scratch-space) for resource limits.
 
 Each blank uses the common canvas in automatic and manual modes. With original sizing or a reflowable layout, blanks use the most frequent body image page size after rotation and splitting, or the cover size if there are no body images. A blank is encoded as a solid image and survives image extraction. Each explicit background override fits its image to the common canvas and bakes in the selected color for viewport-only and raster-normalized output. In original sizing it fills transparency at the page's own raster size. The image quality settings still cap the output raster size.
 

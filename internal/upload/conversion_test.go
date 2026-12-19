@@ -43,8 +43,12 @@ func TestConversionVerifiesInputsAndRejectsDuplicateWork(t *testing.T) {
 		t.Fatalf("confirmed object was not copied: %v", err)
 	}
 	store.objects[key] = []byte("longer")
-	if err := conversion.Copy(t.Context(), &contents, conversion.Inputs[0]); err == nil {
-		t.Fatal("incorrect download size was accepted")
+	contents.Reset()
+	if err := conversion.Copy(t.Context(), &contents, conversion.Inputs[0]); !errors.Is(err, ErrPending) {
+		t.Fatalf("oversized download returned %v, want ErrPending", err)
+	}
+	if int64(contents.Len()) > file.Size {
+		t.Fatalf("oversized download wrote %d bytes, want at most %d", contents.Len(), file.Size)
 	}
 	conversion.End(t.Context())
 	retry, err := service.Begin(t.Context(), projectID, ids, Build)
@@ -81,6 +85,11 @@ func TestBeginSelectionUsesPublishedImagesInRequestOrder(t *testing.T) {
 	}
 
 	ids := []uuid.UUID{second.ID, first.ID}
+	t.Setenv("EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES", "2")
+	if _, err := s.BeginSelection(ctx, projectID, ids); !errors.Is(err, ErrQuota) {
+		t.Fatalf("selection over scratch limit = %v, want ErrQuota", err)
+	}
+	t.Setenv("EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES", "3")
 	conversion, err := s.BeginSelection(ctx, projectID, ids)
 	if err != nil {
 		t.Fatal(err)

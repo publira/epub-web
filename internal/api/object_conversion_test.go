@@ -176,6 +176,17 @@ func TestWithObjectInputsCopiesOrderedSectionsAndReleasesLease(t *testing.T) {
 		}
 	}
 
+	t.Setenv("EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES", "10")
+	overLimit := httptest.NewRecorder()
+	withObjectInputs(overLimit, req, begin, func(upload.Conversion, []objectInput) {
+		t.Error("conversion consumed inputs over the scratch limit")
+	})
+	if overLimit.Code != http.StatusRequestEntityTooLarge || decodeErrorResponse(t, overLimit).Code != "upload_quota_exceeded" {
+		t.Fatalf("oversized inputs response = %d %s", overLimit.Code, overLimit.Body.String())
+	}
+	assertTempEmpty()
+
+	t.Setenv("EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES", "11")
 	bucket.mu.Lock()
 	bucket.objects[paths[0]] = []byte("changed")
 	bucket.mu.Unlock()
@@ -208,6 +219,43 @@ func TestWithObjectInputsCopiesOrderedSectionsAndReleasesLease(t *testing.T) {
 		t.Fatalf("conversion retry response = %d %s", retry.Code, retry.Body.String())
 	}
 	assertTempEmpty()
+}
+
+func TestObjectBuildOutputScratchLimit(t *testing.T) {
+	bucket, cookie := conversionFixture(t, false)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/build", nil)
+	req.AddCookie(cookie)
+	image := testPNG(t)
+	project, ids, _ := confirmConversionInputs(t, req, bucket, upload.Build, []string{"page.png"}, [][]byte{image})
+	payload, err := json.Marshal(uploadRefs{Project: project, Assets: ids})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buildWithLimit := func(limit string) *httptest.ResponseRecorder {
+		t.Helper()
+		t.Setenv("EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES", limit)
+		req := conversionRequest(t, "/api/build", "application/json", bytes.NewReader(payload))
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		Build.ServeHTTP(rec, req)
+		return rec
+	}
+	// The input fits exactly, but the generated EPUB needs more spool space.
+	rejected := buildWithLimit(strconv.Itoa(len(image)))
+	if rejected.Code != http.StatusRequestEntityTooLarge || decodeErrorResponse(t, rejected).Code != "upload_quota_exceeded" {
+		t.Fatalf("oversized output response = %d %s", rejected.Code, rejected.Body.String())
+	}
+	bucket.mu.Lock()
+	for path := range bucket.objects {
+		if strings.Contains(path, "/outputs/") {
+			t.Error("oversized EPUB was stored")
+		}
+	}
+	bucket.mu.Unlock()
+
+	if retry := buildWithLimit("0"); retry.Code != http.StatusOK {
+		t.Fatalf("unlimited output response = %d %s", retry.Code, retry.Body.String())
+	}
 }
 
 func TestObjectExtractionPublishesImagesAndZIP(t *testing.T) {
@@ -446,19 +494,29 @@ func conversionRequest(t *testing.T, path, contentType string, body io.Reader) *
 	return req
 }
 
-func fillConversionSlots(t *testing.T) {
+func holdOnlyConversionSlot(t *testing.T) {
 	t.Helper()
-	for range cap(conversionSlots) {
-		conversionSlots <- struct{}{}
+	t.Setenv("EPUB_WEB_MAX_CONVERSIONS", "1")
+	release, ok := tryAcquireConversionSlot()
+	if !ok {
+		t.Fatal("could not acquire the first conversion slot")
 	}
-	t.Cleanup(func() {
-		for range cap(conversionSlots) {
-			<-conversionSlots
+	t.Cleanup(release)
+}
+
+func TestUnlimitedConversionSlots(t *testing.T) {
+	t.Setenv("EPUB_WEB_MAX_CONVERSIONS", "0")
+	for range 5 {
+		release, ok := tryAcquireConversionSlot()
+		if !ok {
+			t.Fatal("unlimited conversions were rejected")
 		}
-	})
+		t.Cleanup(release)
+	}
 }
 
 func TestSlowBodiesDoNotHoldConversionSlots(t *testing.T) {
+	t.Setenv("EPUB_WEB_MAX_CONVERSIONS", "1")
 	release := make(chan struct{})
 	var wg sync.WaitGroup
 	t.Cleanup(func() {
@@ -479,25 +537,20 @@ func TestSlowBodiesDoNotHoldConversionSlots(t *testing.T) {
 		{Inspect, "/api/v1/inspect", multipartType},
 		{ExtractSelection, "/api/v1/uploads/download", "application/json"},
 	} {
-		for range cap(conversionSlots) {
-			body := &blockedBody{started: make(chan struct{}), release: release}
-			req := conversionRequest(t, tc.path, tc.contentType, body)
-			rec, done := httptest.NewRecorder(), make(chan struct{})
-			wg.Go(func() {
-				defer close(done)
-				tc.handler.ServeHTTP(rec, req)
-			})
-			select {
-			case <-body.started:
-			case <-done:
-				t.Fatalf("%s %s was answered %d before its body was read", tc.contentType, tc.path, rec.Code)
-			}
+		body := &blockedBody{started: make(chan struct{}), release: release}
+		req := conversionRequest(t, tc.path, tc.contentType, body)
+		rec, done := httptest.NewRecorder(), make(chan struct{})
+		wg.Go(func() {
+			defer close(done)
+			tc.handler.ServeHTTP(rec, req)
+		})
+		select {
+		case <-body.started:
+		case <-done:
+			t.Fatalf("%s %s was answered %d before its body was read", tc.contentType, tc.path, rec.Code)
 		}
 	}
 
-	if held := len(conversionSlots); held != 0 {
-		t.Fatalf("slow request bodies hold %d conversion slots", held)
-	}
 	epub := buildTestEPUBWithImages(t, [][]byte{testPNGWithSize(t, 2, 3)})
 	req := newMultipartRequest(t, epub)
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -521,7 +574,7 @@ func TestObjectConversionBodyReadHasDeadline(t *testing.T) {
 }
 
 func TestObjectConversionRejectsOversizedBodyBeforeSlot(t *testing.T) {
-	fillConversionSlots(t)
+	holdOnlyConversionSlot(t)
 	body := strings.NewReader(`{}` + strings.Repeat(" ", maxObjectConversionJSON))
 	rec := httptest.NewRecorder()
 	Build.ServeHTTP(rec, conversionRequest(t, "/api/build", "application/json", body))
@@ -531,7 +584,7 @@ func TestObjectConversionRejectsOversizedBodyBeforeSlot(t *testing.T) {
 }
 
 func TestExhaustedConversionSlotsAskClientsToRetry(t *testing.T) {
-	fillConversionSlots(t)
+	holdOnlyConversionSlot(t)
 	epub := buildTestEPUBWithImages(t, [][]byte{testPNGWithSize(t, 2, 3)})
 	multipartRequest := func(path string) *http.Request {
 		req := newMultipartRequest(t, epub)
@@ -548,6 +601,7 @@ func TestExhaustedConversionSlotsAskClientsToRetry(t *testing.T) {
 		req     *http.Request
 	}{
 		{"JSON build", Build, jsonRequest("/api/build")},
+		{"multipart build", Build, multipartRequest("/api/build")},
 		{"JSON extract", Extract, jsonRequest("/api/extract")},
 		{"multipart extract", Extract, multipartRequest("/api/extract")},
 		{"JSON inspect", Inspect, jsonRequest("/api/v1/inspect")},

@@ -53,7 +53,7 @@ API errors go through `newBadRequestError` / `newRequestTimeoutError` and `write
 
 ### Image work
 
-Image work is bounded by `EPUB_WEB_WORKERS` and checked against the limits before decoding, because the service targets a small memory allocation. Do not make it unboundedly parallel.
+`EPUB_WEB_WORKERS` bounds parallel image validation, and each build transforms one input at a time. Build, extract, inspection, and selected-image ZIPs share the process-wide `EPUB_WEB_MAX_CONVERSIONS` limit. Acquire a slot after reading the request body and hold it through conversion and scratch cleanup. `EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES` caps each conversion spool. The multipart body and storage ledger retain their own limits.
 
 ## Frontend conventions
 

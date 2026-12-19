@@ -120,6 +120,38 @@ func TestSupportedLanguages(t *testing.T) {
 	}
 }
 
+func TestConversionLimits(t *testing.T) {
+	for _, setting := range []struct {
+		name     string
+		get      func() int64
+		fallback int64
+	}{
+		{"EPUB_WEB_MAX_CONVERSIONS", MaxConversions, DefaultMaxConversions},
+		{"EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES", MaxConversionScratchBytes, DefaultMaxConversionScratchBytes},
+	} {
+		t.Run(setting.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				env  string
+				want int64
+			}{
+				{"", setting.fallback},
+				{"-1", setting.fallback},
+				{"invalid", setting.fallback},
+				{"9223372036854775808", setting.fallback},
+				{"0", 0},
+				{"4", 4},
+			} {
+				t.Run("env="+quote(tc.env), func(t *testing.T) {
+					t.Setenv(setting.name, tc.env)
+					if got := setting.get(); got != tc.want {
+						t.Fatalf("expected %d, got %d", tc.want, got)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestWorkers(t *testing.T) {
 	tests := []struct {
 		env  string

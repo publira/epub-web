@@ -15,13 +15,15 @@ import (
 )
 
 const (
-	DefaultMaxUploadSizeMB  = int64(64)
-	DefaultMaxPages         = 100
-	DefaultMaxAssetBytes    = int64(16 * 1024 * 1024)
-	DefaultMaxImagePixels   = int64(4_000_000)
-	DefaultMaxImageLongEdge = int64(2048)
-	DefaultWorkers          = 2
-	DefaultRequestTimeout   = 60 * time.Second
+	DefaultMaxUploadSizeMB           = int64(64)
+	DefaultMaxPages                  = 100
+	DefaultMaxAssetBytes             = int64(16 * 1024 * 1024)
+	DefaultMaxImagePixels            = int64(4_000_000)
+	DefaultMaxImageLongEdge          = int64(2048)
+	DefaultWorkers                   = 2
+	DefaultMaxConversions            = int64(2)
+	DefaultMaxConversionScratchBytes = int64(512 << 20)
+	DefaultRequestTimeout            = 60 * time.Second
 )
 
 // DefaultSupportedLanguages are the EPUB metadata languages offered when
@@ -91,6 +93,26 @@ func MaxImageLongEdge() int64 {
 	}
 
 	return px
+}
+
+// MaxConversions is the number of conversions that can run at once per
+// process. 0 means unlimited.
+func MaxConversions() int64 {
+	count, ok := nonNegativeInt64(os.Getenv("EPUB_WEB_MAX_CONVERSIONS"))
+	if !ok {
+		return DefaultMaxConversions
+	}
+	return count
+}
+
+// MaxConversionScratchBytes is the largest temporary file a conversion may
+// use for downloaded inputs, generated images, or archives. 0 means unlimited.
+func MaxConversionScratchBytes() int64 {
+	size, ok := nonNegativeInt64(os.Getenv("EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES"))
+	if !ok {
+		return DefaultMaxConversionScratchBytes
+	}
+	return size
 }
 
 // RequestTimeout bounds an API request, as a Go duration such as "60s". 0
