@@ -2,6 +2,7 @@ import { it, vi, afterEach, expect, describe, beforeEach } from "vitest";
 
 import { loadMessages } from "#locales/test-catalogs";
 
+import { getAppConfig } from "./config";
 import { createAppIntl } from "./i18n";
 import {
   ApiError,
@@ -224,10 +225,13 @@ describe("mutations", () => {
     });
   }, 1000);
 
+  const config = getAppConfig({});
+
   it("getApiErrorMessage maps code to localized message", () => {
     const message = getApiErrorMessage(
       new ApiError("request_too_large", "Request too large."),
-      { defaultMessageKey: "error.extractFailed", maxUploadMB: 8 }
+      "error.extractFailed",
+      { ...config, maxUploadMB: 8 }
     );
 
     expect(message(en)).toBe("Each request can be up to 8 MiB.");
@@ -247,24 +251,27 @@ describe("mutations", () => {
     ],
     ["conversion_busy", /busy.*try again/u, /変換を処理中.*お試しください/u],
   ])("gives recovery instructions for %s", (code, english, japanese) => {
-    const message = getApiErrorMessage(new ApiError(code, "Limit reached."), {
-      defaultMessageKey: "error.buildFailed",
-    });
+    const message = getApiErrorMessage(
+      new ApiError(code, "Limit reached."),
+      "error.buildFailed"
+    );
     expect(message(en)).toMatch(english);
     expect(message(ja)).toMatch(japanese);
   });
 
   it("getApiErrorMessage maps build option validation codes", () => {
     expect(
-      getApiErrorMessage(new ApiError("invalid_layout", "Invalid layout."), {
-        defaultMessageKey: "error.buildFailed",
-      })(en)
+      getApiErrorMessage(
+        new ApiError("invalid_layout", "Invalid layout."),
+        "error.buildFailed"
+      )(en)
     ).toBe("The layout setting is invalid.");
 
     expect(
-      getApiErrorMessage(new ApiError("invalid_spread", "Invalid spread."), {
-        defaultMessageKey: "error.buildFailed",
-      })(en)
+      getApiErrorMessage(
+        new ApiError("invalid_spread", "Invalid spread."),
+        "error.buildFailed"
+      )(en)
     ).toBe("The spread setting is invalid.");
 
     expect(
@@ -273,7 +280,8 @@ describe("mutations", () => {
           "image_long_edge_limit_exceeded",
           "Image long edge limit exceeded."
         ),
-        { defaultMessageKey: "error.buildFailed", maxImageLongEdge: 2048 }
+        "error.buildFailed",
+        { ...config, maxImageLongEdge: 2048 }
       )(en)
     ).toBe("The long edge of an image can be up to 2,048 px.");
   }, 1000);
@@ -282,16 +290,16 @@ describe("mutations", () => {
     const error = new ApiError("request_timeout", "Request timed out.");
 
     expect(
-      getApiErrorMessage(error, {
-        defaultMessageKey: "error.buildFailed",
+      getApiErrorMessage(error, "error.buildFailed", {
+        ...config,
         requestTimeoutMs: 1000,
       })(en)
     ).toBe(
       "Processing timed out after 1 second. Please wait a moment and try again."
     );
     expect(
-      getApiErrorMessage(error, {
-        defaultMessageKey: "error.buildFailed",
+      getApiErrorMessage(error, "error.buildFailed", {
+        ...config,
         requestTimeoutMs: 2500,
       })(en)
     ).toBe(
@@ -302,7 +310,7 @@ describe("mutations", () => {
   it("getApiErrorMessage preserves server message for unknown api codes", () => {
     const message = getApiErrorMessage(
       new ApiError("unexpected_code", "Server supplied message."),
-      { defaultMessageKey: "error.buildFailed" }
+      "error.buildFailed"
     );
 
     expect(message(en)).toBe("Server supplied message.");
@@ -311,7 +319,7 @@ describe("mutations", () => {
   it("getApiErrorMessage localizes client-side extraction failures", () => {
     const message = getApiErrorMessage(
       new ApiError("no_images_found", "No image files were found."),
-      { defaultMessageKey: "error.extractFailed" }
+      "error.extractFailed"
     );
 
     expect(message(ja)).toBe("画像ファイルが見つかりません。");

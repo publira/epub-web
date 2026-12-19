@@ -60,9 +60,7 @@ export const UploadErrors = ({
     <div className="flex flex-wrap items-center gap-2 text-sm">
       {showError && (
         <output className="m-0 text-destructive">
-          {getApiErrorMessage(progress.error, {
-            defaultMessageKey: "upload.incomplete",
-          })(intl)}
+          {getApiErrorMessage(progress.error, "upload.incomplete")(intl)}
         </output>
       )}
       <Button
@@ -119,9 +117,7 @@ export const DiscardUploads = ({
             {deletionError instanceof ApiError &&
             (deletionError.code === "upload_rate_limit" ||
               deletionError.code === "upload_request_limit")
-              ? getApiErrorMessage(deletionError, {
-                  defaultMessageKey: "upload.deletionFailed",
-                })(intl)
+              ? getApiErrorMessage(deletionError, "upload.deletionFailed")(intl)
               : t("upload.deletionFailed")}
           </output>
           <Button
@@ -152,9 +148,7 @@ export const FileUploadError = ({
   return (
     <div className="grid gap-1 text-xs">
       <output className="text-destructive">
-        {getApiErrorMessage(progress.error, {
-          defaultMessageKey: "upload.incomplete",
-        })(intl)}
+        {getApiErrorMessage(progress.error, "upload.incomplete")(intl)}
       </output>
       <Button
         aria-label={intl.t("upload.retryFile", {

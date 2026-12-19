@@ -7,14 +7,10 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/jpeg"
-	"image/png"
 	"io"
 	"log/slog"
 	"math"
 	"os"
-	"strconv"
-	"strings"
 
 	_ "image/gif"
 
@@ -41,46 +37,7 @@ var (
 	ErrImageLongEdge      = errors.New("image long edge limit exceeded")
 	ErrImageDimensions    = errors.New("failed to parse image dimensions")
 	ErrAddImage           = errors.New("failed to add image")
-	ErrScratchLimit       = errors.New("build scratch limit exceeded")
 )
-
-type Options struct {
-	Profile         string
-	Title           string
-	Authors         []string
-	Direction       string
-	Layout          string
-	Spread          string
-	Language        string
-	Cover           bool
-	CoverIndex      *int
-	Metadata        publication.Metadata
-	Chapters        []publication.Chapter
-	ViewportMode    string
-	ViewportWidth   string
-	ViewportHeight  string
-	NormalizeRaster bool
-	SplitPolicy     string
-	ImageOptions    []ImageOptions
-	BlankPages      []BlankPageOptions
-	ImageQualityOptions
-}
-
-// ImageOptions overrides the book defaults for a single input.
-type ImageOptions struct {
-	Split      string `json:"split"`
-	Placement  string `json:"placement"`
-	Rotation   int    `json:"rotation"`
-	Background string `json:"background"`
-}
-
-// BlankPageOptions inserts a logical page before a zero-based input index.
-// The input count denotes the end of the book.
-type BlankPageOptions struct {
-	BeforeImage *int   `json:"before_image"`
-	Placement   string `json:"placement"`
-	Background  string `json:"background"`
-}
 
 // Image is an input in the requested reading order. Reader must stay open
 // until EPUB encoding finishes.
@@ -141,117 +98,16 @@ type buildImageInfo struct {
 	format string
 }
 
-type buildPage struct {
-	dimensions image.Point
-	spread     string
-}
-
-type buildImagePlan struct {
-	pages      []buildPage
-	imageIndex int
-	cover      bool
-	blank      bool
-	rotation   int
-	background color.Color
-}
-
-// EPUB assets keep their readers until encoding finishes. Keep re-encoded
-// images in a single temporary file so they do not accumulate in memory.
-type buildScratch struct {
-	ctx   context.Context
-	file  *os.File
-	size  int64
-	limit int64
-}
-
-func (s *buildScratch) close() {
-	if s.file != nil {
-		_ = s.file.Close()
-		_ = os.Remove(s.file.Name())
-		s.file = nil
-	}
-}
-
-func (s *buildScratch) Write(p []byte) (int, error) {
-	if err := s.ctx.Err(); err != nil {
-		return 0, err
-	}
-	if s.limit > 0 && int64(len(p)) > s.limit-s.size {
-		return 0, ErrScratchLimit
-	}
-	if s.file == nil {
-		file, err := os.CreateTemp("", "epub-web-build-*")
-		if err != nil {
-			return 0, err
-		}
-		s.file = file
-	}
-	n, err := s.file.Write(p)
-	s.size += int64(n)
-	return n, err
-}
-
-type buildReader struct {
-	ctx context.Context
-	io.ReaderAt
-}
-
-func (r buildReader) ReadAt(p []byte, offset int64) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.ReaderAt.ReadAt(p, offset)
-}
-
 func buildDocument(ctx context.Context, req Options, images []Image, scratch *buildScratch) (*epub.Document, error) {
-	if len(images) == 0 {
-		return nil, ErrNoImages
-	}
-	if err := req.Metadata.Validate(); err != nil {
-		return nil, err
-	}
-	if err := publication.ValidateChapters(req.Chapters, len(images)); err != nil {
-		return nil, err
-	}
-	if req.CoverIndex != nil && (!req.Cover || *req.CoverIndex < 0 || *req.CoverIndex >= len(images)) {
-		return nil, ErrImageOptions
-	}
-	layout, spread, err := normalizeAndValidateBuildOptions(req.Layout, req.Spread)
+	options, err := validateBuildOptions(req, len(images))
 	if err != nil {
 		return nil, err
 	}
-	if err := req.ValidatePageOptions(len(images)); err != nil {
-		return nil, err
-	}
-	mode, viewport, err := parseBuildViewport(req, layout)
+	sources, err := validateBuildImages(ctx, images, options.limits)
 	if err != nil {
 		return nil, err
 	}
-	limits := buildDimensionLimits{config.MaxImagePixels(), config.MaxImageLongEdge()}
-	quality, err := parseImageQuality(req.ImageQualityOptions, limits)
-	if err != nil {
-		return nil, err
-	}
-	if req.NormalizeRaster {
-		if mode == "original" {
-			return nil, fmt.Errorf("%w: layout %q and viewport mode %q", ErrRasterMode, layout, req.ViewportMode)
-		}
-		// Keep raster allocations bounded even on deployments that disable
-		// the configurable image limits.
-		if limits.pixels == 0 || limits.pixels > maxBuildRasterPixels {
-			limits.pixels = maxBuildRasterPixels
-		}
-		if mode == "manual" {
-			if err := limits.validate(quality.resize(viewport), "raster canvas"); err != nil {
-				return nil, err
-			}
-		}
-	}
-	sources, err := validateBuildImages(ctx, images, limits)
-	if err != nil {
-		return nil, err
-	}
-	plan, pageCount, err := planBuildPages(sources, spread, req)
+	plan, pageCount, err := planBuildPages(sources, options.spread, req)
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +115,7 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 		return nil, err
 	}
 	var blankCanvas image.Point
+	mode, viewport := options.viewportMode, options.viewport
 	if mode == "auto" || (mode == "original" && len(req.BlankPages) > 0) {
 		blankCanvas = automaticBuildViewport(plan)
 	}
@@ -272,7 +129,7 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 	doc := &epub.Document{
 		Metadata:  req.Metadata.EPUB(req.Title, req.Language, req.Authors),
 		Direction: req.Direction,
-		Layout:    layout,
+		Layout:    options.layout,
 	}
 	if !req.Cover {
 		// An empty CoverAssetID makes epub.Encode use the first image.
@@ -290,11 +147,11 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 		firstPage := len(doc.Pages)
 		var err error
 		if entry.blank {
-			err = addBlankBuildPage(doc, entry, blankCanvas, viewport, quality, scratch)
+			err = addBlankBuildPage(doc, entry, blankCanvas, viewport, options.quality, scratch)
 		} else {
 			input := images[entry.imageIndex]
 			input.Reader = buildReader{ctx, input.Reader}
-			err = addBuildImage(doc, input, sources[entry.imageIndex], entry, viewport, req.NormalizeRaster, quality, scratch)
+			err = addBuildImage(doc, input, sources[entry.imageIndex], entry, viewport, req.NormalizeRaster, options.quality, scratch)
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -337,56 +194,6 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 	}
 	doc.TOC = publication.BuildTOC(req.Chapters, firstPages)
 	return doc, nil
-}
-
-func parseBuildViewport(req Options, layout epub.LayoutType) (string, image.Point, error) {
-	if layout != epub.LayoutPrePaginated {
-		return "original", image.Point{}, nil
-	}
-	mode := strings.ToLower(strings.TrimSpace(req.ViewportMode))
-	switch mode {
-	case "", "auto":
-		return "auto", image.Point{}, nil
-	case "original":
-		return mode, image.Point{}, nil
-	case "manual":
-		width, widthErr := strconv.ParseUint(strings.TrimSpace(req.ViewportWidth), 10, 31)
-		height, heightErr := strconv.ParseUint(strings.TrimSpace(req.ViewportHeight), 10, 31)
-		if widthErr == nil && heightErr == nil && width > 0 && height > 0 {
-			return mode, image.Pt(int(width), int(height)), nil
-		}
-		return "", image.Point{}, fmt.Errorf("%w: %q × %q", ErrViewportDimensions, req.ViewportWidth, req.ViewportHeight)
-	default:
-		return "", image.Point{}, fmt.Errorf("%w: %q", ErrViewportMode, req.ViewportMode)
-	}
-}
-
-// ValidatePageCount checks the configured page limit before inputs are opened.
-func ValidatePageCount(count int) error {
-	if maxPages := config.MaxPages(); maxPages > 0 && count > maxPages {
-		slog.Warn("build: too many pages", "pages", count, "maxPages", maxPages)
-		return fmt.Errorf("%w: %d pages exceeds %d", ErrPageLimit, count, maxPages)
-	}
-	return nil
-}
-
-type buildDimensionLimits struct {
-	pixels   int64
-	longEdge int64
-}
-
-func (limits buildDimensionLimits) validate(size image.Point, name string) error {
-	pixels := int64(size.X) * int64(size.Y)
-	longEdge := int64(max(size.X, size.Y))
-	if limits.pixels > 0 && pixels > limits.pixels {
-		slog.Warn("build: image pixels limit exceeded", "pixels", pixels, "maxPixels", limits.pixels)
-		return fmt.Errorf("%w: %s", ErrImagePixels, name)
-	}
-	if limits.longEdge > 0 && longEdge > limits.longEdge {
-		slog.Warn("build: image long edge limit exceeded", "longEdge", longEdge, "maxLongEdge", limits.longEdge)
-		return fmt.Errorf("%w: %s", ErrImageLongEdge, name)
-	}
-	return nil
 }
 
 func validateBuildImages(ctx context.Context, images []Image, limits buildDimensionLimits) ([]buildImageInfo, error) {
@@ -432,197 +239,6 @@ func validateBuildImages(ctx context.Context, images []Image, limits buildDimens
 	return sources, nil
 }
 
-// ValidatePageOptions checks the transport-independent shape before loading inputs.
-func (req Options) ValidatePageOptions(count int) error {
-	switch req.Profile {
-	case "", "none", "ebpaj", "kadokawa", "kindle":
-	default:
-		return ErrProfile
-	}
-	if err := ValidatePageCount(count + len(req.BlankPages)); err != nil {
-		return err
-	}
-	switch req.SplitPolicy {
-	case "", "auto", "keep":
-	default:
-		return fmt.Errorf("%w: %q", ErrSplitPolicy, req.SplitPolicy)
-	}
-	if req.ImageOptions != nil && len(req.ImageOptions) != count {
-		return fmt.Errorf("%w: expected %d entries, got %d", ErrImageOptions, count, len(req.ImageOptions))
-	}
-	for i, override := range req.ImageOptions {
-		switch override.Split {
-		case "", "auto", "split", "keep":
-		default:
-			return fmt.Errorf("%w: invalid split for image %d", ErrImageOptions, i+1)
-		}
-		if !validBuildPlacement(override.Placement) || !validBuildBackground(override.Background) ||
-			override.Rotation < 0 || override.Rotation >= 360 || override.Rotation%90 != 0 {
-			return fmt.Errorf("%w: invalid edits for image %d", ErrImageOptions, i+1)
-		}
-	}
-	last := 0
-	for i, blank := range req.BlankPages {
-		if blank.BeforeImage == nil || *blank.BeforeImage < last || *blank.BeforeImage > count ||
-			!validBuildPlacement(blank.Placement) || !validBuildBackground(blank.Background) {
-			return fmt.Errorf("%w: invalid blank page %d", ErrImageOptions, i+1)
-		}
-		last = *blank.BeforeImage
-	}
-	return nil
-}
-
-func validBuildPlacement(placement string) bool {
-	return placement == "" || placement == "auto" || placement == "left" || placement == "right" || placement == "center"
-}
-
-func validBuildBackground(background string) bool {
-	return background == "" || buildBackground(background) != nil
-}
-
-func buildBackground(background string) color.Color {
-	if len(background) != 7 || background[0] != '#' {
-		return nil
-	}
-	rgb, err := strconv.ParseUint(background[1:], 16, 24)
-	if err != nil {
-		return nil
-	}
-	return color.RGBA{R: uint8(rgb >> 16), G: uint8(rgb >> 8), B: uint8(rgb), A: 255}
-}
-
-func buildPlacement(override, previous, spread, nextSplitSide string) string {
-	if override != "" && override != "auto" {
-		return override
-	}
-	placement := calculatePageSpread(previous, spread)
-	if placement == nextSplitSide {
-		// Give the preceding page its own spread so the split halves can pair.
-		return "center"
-	}
-	return placement
-}
-
-func planBuildPages(sources []buildImageInfo, spread string, req Options) ([]buildImagePlan, int, error) {
-	plan := make([]buildImagePlan, 0, len(sources)+len(req.BlankPages))
-	pageCount := len(sources) + len(req.BlankPages)
-	coverIndex := 0
-	if req.CoverIndex != nil {
-		coverIndex = *req.CoverIndex
-	}
-	blanks := req.BlankPages
-	for i := 0; i <= len(sources); i++ {
-		for len(blanks) > 0 && *blanks[0].BeforeImage == i {
-			blank := blanks[0]
-			plan = append(plan, buildImagePlan{
-				blank: true, background: buildBackground(blank.Background),
-				pages: []buildPage{{spread: blank.Placement}},
-			})
-			blanks = blanks[1:]
-		}
-		if i == len(sources) {
-			break
-		}
-		var override ImageOptions
-		if req.ImageOptions != nil {
-			override = req.ImageOptions[i]
-		}
-		entry := buildImagePlan{imageIndex: i, rotation: override.Rotation, background: buildBackground(override.Background)}
-		size := sources[i].size
-		if entry.rotation%180 == 90 {
-			size.X, size.Y = size.Y, size.X
-		}
-		switch {
-		case req.Cover && i == coverIndex:
-			entry.cover = true
-			entry.pages = []buildPage{{size, "center"}}
-		case shouldSplitBuildImage(size, req.SplitPolicy, override.Split):
-			if size.X < 2 {
-				return nil, 0, fmt.Errorf("%w: image %d needs at least two columns to split", ErrImageOptions, i+1)
-			}
-			leftWidth := size.X / 2
-			entry.pages = []buildPage{
-				{image.Pt(leftWidth, size.Y), "left"},
-				{image.Pt(size.X-leftWidth, size.Y), "right"},
-			}
-			if req.Direction != "ltr" {
-				entry.pages[0], entry.pages[1] = entry.pages[1], entry.pages[0]
-			}
-			pageCount++
-		default:
-			entry.pages = []buildPage{{size, override.Placement}}
-		}
-		plan = append(plan, entry)
-	}
-	assignBuildSpreads(plan, spread)
-	return plan, pageCount, nil
-}
-
-func assignBuildSpreads(plan []buildImagePlan, spread string) {
-	previous := ""
-	for i, entry := range plan {
-		if entry.cover {
-			continue
-		}
-		if len(entry.pages) == 2 {
-			previous = entry.pages[1].spread
-			continue
-		}
-		nextSplitSide := ""
-		if i+1 < len(plan) && len(plan[i+1].pages) == 2 {
-			nextSplitSide = plan[i+1].pages[0].spread
-		}
-		page := &entry.pages[0]
-		page.spread = buildPlacement(page.spread, previous, spread, nextSplitSide)
-		previous = page.spread
-	}
-}
-
-func shouldSplitBuildImage(size image.Point, policy, override string) bool {
-	switch override {
-	case "split":
-		return true
-	case "keep":
-		return false
-	default:
-		return policy != "keep" && size.X > size.Y
-	}
-}
-
-func automaticBuildViewport(plan []buildImagePlan) image.Point {
-	counts := make(map[image.Point]int)
-	var viewport image.Point
-	for _, input := range plan {
-		if input.blank {
-			continue
-		}
-		if viewport == (image.Point{}) {
-			viewport = input.pages[0].dimensions
-		}
-		if input.cover {
-			continue
-		}
-		for _, page := range input.pages {
-			counts[page.dimensions]++
-		}
-	}
-
-	// Count first, then walk in spine order so a tie goes to the first page.
-	best := 0
-	for _, input := range plan {
-		if input.cover || input.blank {
-			continue
-		}
-		for _, page := range input.pages {
-			if count := counts[page.dimensions]; count > best {
-				best = count
-				viewport = page.dimensions
-			}
-		}
-	}
-	return viewport
-}
-
 func addBlankBuildPage(doc *epub.Document, plan buildImagePlan, canvas, viewport image.Point, quality imageQuality, scratch *buildScratch) error {
 	size := quality.resize(canvas)
 	if err := validateGeneratedBuildCanvas(size, "blank page"); err != nil {
@@ -638,14 +254,6 @@ func addBlankBuildPage(doc *epub.Document, plan buildImagePlan, canvas, viewport
 		format = "jpeg"
 	}
 	return addEncodedBuildPage(doc, img, format, quality.jpeg, plan.pages[0].spread, viewport, false, scratch)
-}
-
-func validateGeneratedBuildCanvas(size image.Point, name string) error {
-	pixels := config.MaxImagePixels()
-	if pixels == 0 || pixels > maxBuildRasterPixels {
-		pixels = maxBuildRasterPixels
-	}
-	return (buildDimensionLimits{pixels, config.MaxImageLongEdge()}).validate(size, name)
 }
 
 func addBuildImage(doc *epub.Document, input Image, source buildImageInfo, plan buildImagePlan, viewport image.Point, normalizeRaster bool, quality imageQuality, scratch *buildScratch) error {
@@ -716,20 +324,6 @@ func addBuildImage(doc *epub.Document, input Image, source buildImageInfo, plan 
 	return nil
 }
 
-func addEncodedBuildPage(doc *epub.Document, img image.Image, format string, jpegQuality int, spread string, viewport image.Point, cover bool, scratch *buildScratch) error {
-	offset := scratch.size
-	var writer io.Writer = scratch
-	if assetLimit := config.MaxAssetBytes(); assetLimit > 0 {
-		writer = &buildAssetWriter{scratch, assetLimit}
-	}
-	if err := encodeBuildImage(writer, img, format, jpegQuality); err != nil {
-		return err
-	}
-	size := scratch.size - offset
-	reader := io.NewSectionReader(buildReader{scratch.ctx, scratch.file}, offset, size)
-	return addBuildPage(doc, reader, size, spread, viewport, cover)
-}
-
 func splitBuildImage(img image.Image, firstSpread string) ([]image.Image, error) {
 	split, ok := img.(interface {
 		SubImage(image.Rectangle) image.Image
@@ -773,57 +367,4 @@ func addBuildPage(doc *epub.Document, reader io.ReaderAt, size int64, spread str
 	}
 	_, _, err := doc.AddPageWithAssetViewport(reader, size, viewport.X, viewport.Y, spread)
 	return err
-}
-
-func encodeBuildImage(w io.Writer, img image.Image, format string, quality int) error {
-	if format == "jpeg" {
-		if quality == 0 {
-			quality = 95
-		}
-		return jpeg.Encode(w, img, &jpeg.Options{Quality: quality})
-	}
-	return png.Encode(w, img)
-}
-
-func normalizeAndValidateBuildOptions(layout string, spread string) (epub.LayoutType, string, error) {
-	layoutNormalized := strings.ToLower(strings.TrimSpace(layout))
-	spreadNormalized := strings.ToLower(strings.TrimSpace(spread))
-	if layoutNormalized == "" {
-		layoutNormalized = "pre-paginated"
-	}
-	if spreadNormalized == "" {
-		spreadNormalized = "right"
-	}
-
-	var layoutType epub.LayoutType
-	switch layoutNormalized {
-	case "pre-paginated":
-		layoutType = epub.LayoutPrePaginated
-	case "reflowable":
-		layoutType = epub.LayoutReflowable
-	default:
-		return epub.LayoutUnknown, "", fmt.Errorf("%w: %q", ErrLayout, layout)
-	}
-
-	switch spreadNormalized {
-	case "right", "left", "center":
-		return layoutType, spreadNormalized, nil
-	default:
-		return epub.LayoutUnknown, "", fmt.Errorf("%w: %q", ErrSpread, spread)
-	}
-}
-
-func calculatePageSpread(previous, spread string) string {
-	if previous == "" || spread == "center" {
-		return "center"
-	}
-
-	switch previous {
-	case "right":
-		return "left"
-	case "left":
-		return "right"
-	default:
-		return spread
-	}
 }
