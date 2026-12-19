@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
 import type { ExtractedPage } from "#lib/publication";
@@ -80,7 +80,6 @@ export const ExtractedImagesGallery = ({
   viewerTitle,
 }: ExtractedImagesGalleryProps) => {
   const t = useClientMessages();
-  const viewerDialogRef = useRef<HTMLDialogElement>(null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
   const viewerPages = items.map((image) => ({
     id: image.key,
@@ -88,13 +87,6 @@ export const ExtractedImagesGallery = ({
     src: image.url,
     title: image.name,
   }));
-
-  useEffect(() => {
-    const dialog = viewerDialogRef.current;
-    if (isViewerOpen && dialog && !dialog.open) {
-      dialog.showModal();
-    }
-  }, [isViewerOpen]);
 
   return (
     <div className="mt-6 min-w-0 border-t border-border pt-6">
@@ -106,7 +98,11 @@ export const ExtractedImagesGallery = ({
           size="sm"
           variant="ghost"
           disabled={items.length === 0}
-          onClick={() => setIsViewerOpen(true)}
+          onClick={(event) => {
+            // Make this the focus target restored by the native dialog.
+            event.currentTarget.focus();
+            setIsViewerOpen(true);
+          }}
         >
           {t("common.openInComicViewer")}
         </Button>
@@ -174,7 +170,6 @@ export const ExtractedImagesGallery = ({
       </ScrollRow>
       {isViewerOpen && (
         <ComicViewerDialog
-          dialogRef={viewerDialogRef}
           onClose={() => setIsViewerOpen(false)}
           pages={viewerPages}
           readingDirection={readingDirection}
