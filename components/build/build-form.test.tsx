@@ -153,6 +153,26 @@ describe("build form EPUB language", () => {
     document.cookie = `${localeCookieName}=; Path=/; Max-Age=0`;
   });
 
+  it("keeps distinct feedback for invalid picker files and card drops", async () => {
+    await renderBuildForm("en");
+    const picker = getImagePicker();
+    const submit = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Generate and download EPUB",
+    });
+    const files = [new File(["text"], "notes.txt", { type: "text/plain" })];
+
+    fireEvent.change(picker, { target: { files } });
+    expect(screen.getByText("Please select image files.")).toBeTruthy();
+    expect(submit.disabled).toBeFalsy();
+
+    if (!picker.form) {
+      throw new Error("Expected the image picker to have a form");
+    }
+    fireEvent.drop(picker.form, { dataTransfer: { files } });
+    expect(screen.getByText("Drop image files here.")).toBeTruthy();
+    expect(submit.disabled).toBeTruthy();
+  });
+
   it("defaults to the interface language and follows a later switch", async () => {
     const switchLocale = await renderBuildForm("en");
     openDisclosure("Publication details");

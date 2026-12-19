@@ -9,6 +9,10 @@ import {
   ConversionControls,
   ConversionSubmit,
 } from "#components/editor/conversion-controls";
+import {
+  ConversionFeedback,
+  useConversionFeedback,
+} from "#components/editor/conversion-feedback";
 import { UploadPicker } from "#components/editor/upload-picker";
 import {
   DiscardUploads,
@@ -16,6 +20,7 @@ import {
   UploadErrors,
   useUploadProgress,
 } from "#components/editor/upload-status";
+import { useConversionInput } from "#components/editor/use-conversion-input";
 import { createBuildAsset, isBuildAsset } from "#lib/build";
 import { importChapterMarkers } from "#lib/build-chapters";
 import type { BuildImport } from "#lib/build-draft";
@@ -31,7 +36,6 @@ import {
   downloadExtractedSelection,
   extractedAssetURL,
   extractMutationFn,
-  getApiErrorMessage,
   inspectMutationFn,
 } from "#lib/mutations";
 import type { UploadSource } from "#lib/uploads";
@@ -40,7 +44,6 @@ import { zipAsync } from "#lib/zip";
 
 import {
   useDraftState,
-  useDraftUploads,
   useFormDraft,
   useSelectionOrder,
   whileRunning,
@@ -50,8 +53,6 @@ import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { ExtractedImagesGallery } from "./extracted-images-gallery";
 import { InspectionReport } from "./inspection-report";
-
-const uploadFile = (file: File) => Promise.resolve(file);
 
 const downloadAllHandler = (result: ExtractResult, download: () => void) =>
   "project" in result && !result.archive ? undefined : download;
@@ -93,14 +94,17 @@ export const ExtractForm = () => {
     "extract.result",
     null
   );
-  // Messages are kept as formatters, so they are set through an updater
-  // function and re-rendered in the current locale.
-  const [error, setError] = useDraftState<LocalizedText | null>(
-    "extract.error",
-    null
-  );
-  const [isClientValidationBlocked, setIsClientValidationBlocked] =
-    useDraftState("extract.isClientValidationBlocked", false);
+  const {
+    error,
+    success,
+    isClientValidationBlocked,
+    setError,
+    setSuccess,
+    setIsClientValidationBlocked,
+    clearMessages,
+    setValidationError,
+    reportError,
+  } = useConversionFeedback("extract");
   // A language switch mounts the form again while a request may be running,
   // so the request and the reset after it are shared state too.
   const [isSending, setIsSending] = useDraftState("extract.isSending", false);
@@ -108,11 +112,6 @@ export const ExtractForm = () => {
     "extract.shouldResetForm",
     false
   );
-  const [success, setSuccess] = useDraftState<LocalizedText | null>(
-    "extract.success",
-    null
-  );
-
   const [inspection, setInspection] = useDraftState<Inspection | null>(
     "extract.inspection",
     null
@@ -122,8 +121,9 @@ export const ExtractForm = () => {
     false
   );
   const config = useAppConfigPromise();
-  const uploads = useDraftUploads("extract");
-  const [upload] = useUploadProgress(uploads.queue).files;
+  const { queue, readQueue, syncUploads, prepareUploads } =
+    useConversionInput("extract");
+  const [upload] = useUploadProgress(queue).files;
 
   const [selected, setSelected] = useDraftState<string[]>(
     "extract.selected",
@@ -175,39 +175,15 @@ export const ExtractForm = () => {
     return null;
   };
 
-  const reportError = async (
-    caughtError: unknown,
-    defaultMessageKey:
-      | "error.extractFailed"
-      | "inspection.failed" = "error.extractFailed"
-  ) => {
-    const limits = await config;
-    setError(() =>
-      getApiErrorMessage(caughtError, {
-        defaultMessageKey,
-        maxAssetBytes: limits.maxAssetBytes,
-        maxImageLongEdge: limits.maxImageLongEdge,
-        maxImagePixels: limits.maxImagePixels,
-        maxPages: limits.maxPages,
-        maxUploadMB: limits.maxUploadMB,
-        requestTimeoutMs: limits.requestTimeoutMs,
-      })
-    );
-  };
-
   const getConversionInput = async (file: UploadSource) => {
-    const { directUploads } = await config;
-    if (!directUploads) {
-      if ("project" in file) {
-        throw new ApiError("upload_unavailable", "");
-      }
-      return { file };
+    const uploads = await prepareUploads([file]);
+    if (uploads) {
+      return { file, uploads };
     }
-    const queue = uploads.sync([file], uploadFile);
-    if (!queue) {
-      throw new ApiError("missing_epub_file", "");
+    if ("project" in file) {
+      throw new ApiError("upload_unavailable", "");
     }
-    return { file, uploads: await queue.ready() };
+    return { file };
   };
 
   const mutation = useMutation({
@@ -224,11 +200,9 @@ export const ExtractForm = () => {
       }
       // The gallery and any Build inputs retain the successful project for
       // the remainder of the storage session.
-      uploads.read()?.reset(false);
+      readQueue()?.reset(false);
       setExtractResult(result);
-      setSuccess(() =>
-        localized("extract.success", { count: result.images.length })
-      );
+      setSuccess(localized("extract.success", { count: result.images.length }));
       draft.write({ extractFile: null });
       setShouldResetForm(true);
     },
@@ -247,16 +221,14 @@ export const ExtractForm = () => {
           return;
         }
         if (validationError || !file) {
-          setError(
-            () => validationError ?? localized("extract.error.selectEpub")
+          setValidationError(
+            validationError ?? localized("extract.error.selectEpub")
           );
-          setIsClientValidationBlocked(true);
           return;
         }
 
         setIsClientValidationBlocked(false);
-        setError(null);
-        setSuccess(null);
+        clearMessages();
         clearResult();
         await mutation.mutateAsync(file).catch(() => {
           // The mutation reports failures to the form.
@@ -281,18 +253,18 @@ export const ExtractForm = () => {
     }
   }, [extractFile]);
 
-  const syncUploads = useEffectEvent(async (signal: AbortSignal) => {
+  const syncSelectedUploads = useEffectEvent(async (signal: AbortSignal) => {
     const { directUploads } = await config;
     const file = draft.read().extractFile;
     const validationError = await getExtractClientValidationError(file);
     if (directUploads && !signal.aborted && file === draft.read().extractFile) {
-      uploads.sync(file && !validationError ? [file] : [], uploadFile);
+      syncUploads(file && !validationError ? [file] : []);
     }
   });
 
   useEffect(() => {
     const controller = new AbortController();
-    void syncUploads(controller.signal);
+    void syncSelectedUploads(controller.signal);
     return () => controller.abort();
   }, [config, extractFile]);
 
@@ -318,8 +290,7 @@ export const ExtractForm = () => {
         return;
       }
       if (validationError) {
-        setError(() => validationError);
-        setIsClientValidationBlocked(true);
+        setValidationError(validationError);
         return;
       }
 
@@ -341,18 +312,16 @@ export const ExtractForm = () => {
     draft.write({ extractFile: file });
     setInspection(null);
     clearResult();
-    setSuccess(null);
-    setError(null);
+    clearMessages();
     setIsClientValidationBlocked(false);
     if (!file) {
-      uploads.read()?.reset();
+      readQueue()?.reset();
       return;
     }
 
     const validationError = await getExtractClientValidationError(file);
     if (isLatest() && validationError) {
-      setError(() => validationError);
-      setIsClientValidationBlocked(true);
+      setValidationError(validationError);
     }
   };
 
@@ -361,7 +330,7 @@ export const ExtractForm = () => {
       /\.epub$/iu.test(file.name)
     );
     if (!droppedEpub) {
-      setError(() => localized("extract.dropEpub"));
+      setError(localized("extract.dropEpub"));
       return;
     }
     await handleExtractFileChange(droppedEpub);
@@ -537,7 +506,7 @@ export const ExtractForm = () => {
     <Card className="relative grid min-w-0 gap-4 p-fluid-sm" {...dragProps}>
       {isFormDragOver && <DropOverlay message={t("extract.dropOverlay")} />}
 
-      <UploadErrors queue={uploads.queue} disabled={busy} />
+      <UploadErrors queue={queue} disabled={busy} />
 
       <form onSubmit={handleSubmit}>
         <ConversionControls
@@ -597,30 +566,15 @@ export const ExtractForm = () => {
               >
                 {t(inspecting ? "inspection.running" : "inspection.submit")}
               </Button>
-              {error && (
-                <p
-                  aria-live="polite"
-                  className="m-0 text-sm font-medium text-destructive"
-                >
-                  {error(intl)}
-                </p>
-              )}
-              {success && (
-                <p
-                  aria-live="polite"
-                  className="m-0 text-sm font-medium text-success"
-                >
-                  {success(intl)}
-                </p>
-              )}
+              <ConversionFeedback error={error} success={success} />
             </>
           }
         >
           <DiscardUploads
-            queue={uploads.queue}
+            queue={queue}
             disabled={busy || downloading || building}
             onDiscard={() => {
-              uploads.read()?.discardAll();
+              readQueue()?.discardAll();
               void handleExtractFileChange(null);
               setBuildValues((previous) => ({
                 ...previous,

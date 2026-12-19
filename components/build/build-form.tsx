@@ -24,15 +24,19 @@ import {
   ConversionControls,
   ConversionSubmit,
 } from "#components/editor/conversion-controls";
+import {
+  ConversionFeedback,
+  useConversionFeedback,
+} from "#components/editor/conversion-feedback";
 import { UploadPicker } from "#components/editor/upload-picker";
 import { DiscardUploads, UploadErrors } from "#components/editor/upload-status";
+import { useConversionInput } from "#components/editor/use-conversion-input";
 import { useClientLocale } from "#components/i18n/client-messages";
 import {
   compareFilesByLastModified,
   compareFilesByName,
   createBuildAsset,
   createBuildBlank,
-  getBuildBlankPages,
   isBuildAsset,
   isBuildImageFile,
   validateSelectedBuildFiles,
@@ -48,12 +52,9 @@ import {
   getChapterRows,
   maxChapters,
 } from "#lib/build-chapters";
-import {
-  applyBuildImport,
-  getBuildMetadata,
-  getEmptyBuildValues,
-} from "#lib/build-draft";
+import { applyBuildImport, getEmptyBuildValues } from "#lib/build-draft";
 import type { BuildImport } from "#lib/build-draft";
+import { getBuildPayload } from "#lib/build-payload";
 import { applyBuildPresetLimits } from "#lib/build-presets";
 import { getBuildImageQuality } from "#lib/build-quality";
 import { buildSettingsSchema } from "#lib/build-settings";
@@ -66,14 +67,13 @@ import {
 } from "#lib/hooks";
 import { localized, resolveEpubLanguage } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
-import { ApiError, buildMutationFn, getApiErrorMessage } from "#lib/mutations";
+import { buildMutationFn } from "#lib/mutations";
 import type { UploadSource } from "#lib/uploads";
 import { triggerDownload, triggerURLDownload } from "#lib/utils";
 
 import {
   useDraftState,
   useDrafts,
-  useDraftUploads,
   useFormDraft,
   useSelectionOrder,
   whileRunning,
@@ -104,8 +104,6 @@ import {
 } from "./build-viewport-controls";
 import { SortableImagePreviewList } from "./sortable-image-preview-list";
 import { useBuildImagePreviews } from "./use-build-image-previews";
-
-const uploadFile = (file: File) => Promise.resolve(file);
 
 const openDetails = (details: HTMLDetailsElement | null) => {
   if (details) {
@@ -180,27 +178,27 @@ export const BuildForm = () => {
   const fileInput = useRef<HTMLInputElement>(null);
   const intl = useAppIntl();
   const { locale, t } = intl;
-  // Messages are kept as formatters, so they are set through an updater
-  // function and re-rendered in the current locale.
-  const [error, setError] = useDraftState<LocalizedText | null>(
-    "build.error",
-    null
-  );
-  const [isClientValidationBlocked, setIsClientValidationBlocked] =
-    useDraftState("build.isClientValidationBlocked", false);
+  const {
+    error,
+    success,
+    isClientValidationBlocked,
+    setError,
+    setSuccess,
+    setIsClientValidationBlocked,
+    clearMessages,
+    setValidationError,
+    reportError,
+  } = useConversionFeedback("build");
   // A language switch mounts the form again while a request may be running.
   const [isSending, setIsSending] = useDraftState("build.isSending", false);
-  const [success, setSuccess] = useDraftState<LocalizedText | null>(
-    "build.success",
-    null
-  );
 
   const [profileResult, setProfileResult] =
     useDraftState<BuildProfileResult | null>("build.profileResult", null);
 
   const { recordOutput, clearOutput } = useBuildResult();
   const config = useAppConfigPromise();
-  const uploads = useDraftUploads("build");
+  const { queue, readQueue, syncUploads, prepareUploads } =
+    useConversionInput("build");
 
   const getBuildClientValidationError = async (
     entries: BuildEntry[]
@@ -222,9 +220,8 @@ export const BuildForm = () => {
   };
 
   const setClientValidationError = (message: LocalizedText) => {
-    setError(() => message);
+    setValidationError(message);
     setSuccess(null);
-    setIsClientValidationBlocked(true);
   };
 
   const clearClientValidationBlock = () => {
@@ -233,30 +230,12 @@ export const BuildForm = () => {
 
   const mutation = useMutation({
     mutationFn: async (params: Parameters<typeof buildMutationFn>[0]) => {
-      const { directUploads } = await config;
-      if (!directUploads) {
-        return buildMutationFn(params);
-      }
-      const queue = uploads.sync(params.files, uploadFile);
-      if (!queue) {
-        throw new ApiError("no_images_provided", "");
-      }
-      return buildMutationFn({ ...params, uploads: await queue.ready() });
+      const uploads = await prepareUploads(params.files);
+      return buildMutationFn(uploads ? { ...params, uploads } : params);
     },
     onError: async (caughtError) => {
       clearClientValidationBlock();
-      const limits = await config;
-      setError(() =>
-        getApiErrorMessage(caughtError, {
-          defaultMessageKey: "error.buildFailed",
-          maxAssetBytes: limits.maxAssetBytes,
-          maxImageLongEdge: limits.maxImageLongEdge,
-          maxImagePixels: limits.maxImagePixels,
-          maxPages: limits.maxPages,
-          maxUploadMB: limits.maxUploadMB,
-          requestTimeoutMs: limits.requestTimeoutMs,
-        })
-      );
+      await reportError(caughtError);
       setSuccess(null);
     },
     onSuccess: (result, { profile }) => {
@@ -278,7 +257,7 @@ export const BuildForm = () => {
         translate("build.success", {
           size: formatSizeLabel(messageLocale, size),
         });
-      setSuccess(() => message);
+      setSuccess(message);
     },
   });
 
@@ -306,45 +285,33 @@ export const BuildForm = () => {
       }
 
       await whileRunning(setIsSending, async () => {
-        setError(null);
-        setSuccess(null);
+        clearMessages();
         setProfileResult(null);
-
-        const title = value.title.trim();
-        const authors = value.authors
-          .map((author) => author.value.trim())
-          .filter((name) => name.length > 0);
 
         if (
           value.metadata.reuseIdentifier &&
           !value.metadata.identifier?.trim()
         ) {
           openDetails(metadataDetails.current);
-          setError(() => localized("build.metadata.identifierRequired"));
+          setError(localized("build.metadata.identifierRequired"));
           return;
         }
-        const metadata = getBuildMetadata(value.metadata, value.authors);
         const assets = value.buildAssets.filter(isBuildAsset);
         const chapters = getChapterEntries(
           getChapterRows(value.chapters, assets)
         );
         if (chapters.length > maxChapters || !chapterTitlesFit(chapters)) {
-          setError(() => localized("build.chapters.invalid"));
+          setError(localized("build.chapters.invalid"));
           return;
         }
-        const coverIndex = assets.findIndex(
-          ({ id }) => id === value.coverAssetId
-        );
-        const cover = value.cover && (!value.coverAssetId || coverIndex !== -1);
         const limits = await config;
         const quality = getBuildImageQuality(value.imageQuality, limits);
         if (!quality) {
           openDetails(settingsDetails.current);
-          setError(() => localized("build.imageQuality.invalid"));
+          setError(localized("build.imageQuality.invalid"));
           return;
         }
 
-        const files = assets.map(({ file }) => file);
         const selectionError = await getBuildClientValidationError(
           value.buildAssets
         );
@@ -355,38 +322,16 @@ export const BuildForm = () => {
 
         clearClientValidationBlock();
 
-        const imageOptions = assets.map(({ options }) => options);
-        const blankPages = getBuildBlankPages(value.buildAssets);
         await mutation
-          .mutateAsync({
-            authors,
-            ...(blankPages.length > 0 && { blankPages }),
-            ...(chapters.length > 0 && { chapters }),
-            cover,
-            ...(cover && coverIndex !== -1 && { cover_index: coverIndex }),
-            ...(metadata && { metadata }),
-            direction: value.direction,
-            files,
-            ...(imageOptions.some(
-              ({ split, placement, rotation, background }) =>
-                rotation ||
-                background ||
-                (split && split !== "auto") ||
-                (placement && placement !== "auto")
-            ) && { imageOptions }),
-            language:
-              value.language ||
-              resolveEpubLanguage(locale, limits.supportedLanguages),
-            layout: value.layout,
-            ...(value.profile !== "none" && { profile: value.profile }),
-            quality,
-            spread: value.spread,
-            ...(value.splitPolicy !== "auto" && {
-              splitPolicy: value.splitPolicy,
-            }),
-            title,
-            ...(value.layout === "pre-paginated" && { viewport }),
-          })
+          .mutateAsync(
+            getBuildPayload(value, {
+              chapters,
+              locale,
+              quality,
+              supportedLanguages: limits.supportedLanguages,
+              viewport,
+            })
+          )
           .catch(() => {
             // The mutation exposes the failure as a localized form error.
           });
@@ -400,22 +345,21 @@ export const BuildForm = () => {
 
   const buildAssets = useStore(form.store, (s) => s.values.buildAssets);
 
-  const syncUploads = useEffectEvent(async (signal: AbortSignal) => {
+  const syncSelectedUploads = useEffectEvent(async (signal: AbortSignal) => {
     const { directUploads } = await config;
     if (directUploads && !signal.aborted) {
-      uploads.sync(
+      syncUploads(
         draft
           .read()
           .buildAssets.filter(isBuildAsset)
-          .map(({ file }) => file),
-        uploadFile
+          .map(({ file }) => file)
       );
     }
   });
 
   useEffect(() => {
     const controller = new AbortController();
-    void syncUploads(controller.signal);
+    void syncSelectedUploads(controller.signal);
     return () => controller.abort();
   }, [buildAssets, config]);
 
@@ -483,15 +427,22 @@ export const BuildForm = () => {
     form.setFieldValue("authors", nextAuthors);
   };
 
-  const handleAddBuildFiles = async (files: File[]) => {
+  const handleAddBuildFiles = async (
+    files: readonly File[],
+    source: "picker" | "drop"
+  ) => {
     if (isSubmitting) {
       return;
     }
 
     const imageFiles = files.filter(isBuildImageFile);
     if (imageFiles.length === 0) {
-      setError(() => localized("build.error.selectImages"));
-      setSuccess(null);
+      if (source === "drop") {
+        setClientValidationError(localized("build.dropImages"));
+      } else {
+        setError(localized("build.error.selectImages"));
+        setSuccess(null);
+      }
       return;
     }
 
@@ -511,52 +462,18 @@ export const BuildForm = () => {
     }
 
     clearClientValidationBlock();
-    setError(null);
-    setSuccess(null);
-    draft.write({ ...values, buildAssets: nextAssets });
-  };
-
-  const handleCardDropFiles = async (droppedFiles: readonly File[]) => {
-    if (isSubmitting) {
-      return;
-    }
-
-    const droppedImages = droppedFiles.filter(isBuildImageFile);
-    if (droppedImages.length === 0) {
-      setClientValidationError(localized("build.dropImages"));
-      return;
-    }
-
-    // Another batch, or a language switch, may come while the limits are on
-    // the way, so the batch joins the draft as it is then.
-    const { maxPages } = await config;
-    const values = draft.read();
-    const nextAssets = [
-      ...values.buildAssets,
-      ...droppedImages.toSorted(compareFilesByName).map(createBuildAsset),
-    ];
-    if (maxPages > 0 && nextAssets.length > maxPages) {
-      setClientValidationError(
-        localized("error.pageLimit.known", { max: maxPages })
-      );
-      return;
-    }
-
-    clearClientValidationBlock();
-    setError(null);
-    setSuccess(null);
+    clearMessages();
     draft.write({ ...values, buildAssets: nextAssets });
   };
 
   const { isDragOver: isFormDragOver, dragProps } = useDrop((files) => {
     if (fileInput.current?.disabled === false) {
-      return handleCardDropFiles(files);
+      return handleAddBuildFiles(files, "drop");
     }
   }, isSubmitting);
 
   const handleRemoveImage = (id: string) => {
-    setError(null);
-    setSuccess(null);
+    clearMessages();
     const values = draft.read();
     const assets = values.buildAssets.filter((asset) => asset.id !== id);
     draft.write({
@@ -572,12 +489,11 @@ export const BuildForm = () => {
 
   const handleReplaceImage = (id: string, file: File) => {
     if (!isBuildImageFile(file)) {
-      setError(() => localized("build.error.selectImages"));
+      setError(localized("build.error.selectImages"));
       setSuccess(null);
       return;
     }
-    setError(null);
-    setSuccess(null);
+    clearMessages();
     form.setFieldValue("buildAssets", (assets) =>
       assets.map((asset) =>
         asset.id === id && isBuildAsset(asset) ? { ...asset, file } : asset
@@ -586,8 +502,7 @@ export const BuildForm = () => {
   };
 
   const handleImageOptions = (id: string, options: BuildImageOptions) => {
-    setError(null);
-    setSuccess(null);
+    clearMessages();
     form.setFieldValue("buildAssets", (assets) =>
       assets.map((asset) =>
         asset.id === id
@@ -598,8 +513,7 @@ export const BuildForm = () => {
   };
 
   const handleRemoveAllImages = () => {
-    setError(null);
-    setSuccess(null);
+    clearMessages();
     draft.write({ ...draft.read(), buildAssets: [], chapters: [] });
   };
 
@@ -611,12 +525,11 @@ export const BuildForm = () => {
       return;
     }
     if (maxPages > 0 && values.buildAssets.length >= maxPages) {
-      setError(() => localized("error.pageLimit.known", { max: maxPages }));
+      setError(localized("error.pageLimit.known", { max: maxPages }));
       setSuccess(null);
       return;
     }
-    setError(null);
-    setSuccess(null);
+    clearMessages();
     draft.write({
       ...values,
       buildAssets: values.buildAssets.toSpliced(
@@ -662,7 +575,7 @@ export const BuildForm = () => {
       const message = await getBuildClientValidationError(entries);
       if (!signal.aborted) {
         setIsClientValidationBlocked(Boolean(message));
-        setError(() => message);
+        setError(message);
       }
     }
   );
@@ -706,8 +619,7 @@ export const BuildForm = () => {
       return;
     }
 
-    setError(null);
-    setSuccess(null);
+    clearMessages();
     form.setFieldValue(
       "buildAssets",
       arrayMove(buildAssets, oldIndex, newIndex)
@@ -718,11 +630,7 @@ export const BuildForm = () => {
     <Card className="relative grid min-w-0 gap-4 p-fluid-sm" {...dragProps}>
       {isFormDragOver && <DropOverlay message={t("build.dropOverlay")} />}
 
-      <UploadErrors
-        queue={uploads.queue}
-        disabled={isSubmitting}
-        showError={false}
-      />
+      <UploadErrors queue={queue} disabled={isSubmitting} showError={false} />
 
       <form className="grid gap-4" onSubmit={handleSubmit}>
         {buildImport && (
@@ -733,8 +641,7 @@ export const BuildForm = () => {
               setIsLanguagePicked(!!buildImport.metadata.language);
               draft.write(applyBuildImport(draft.read(), buildImport));
               setBuildImport(null);
-              setError(null);
-              setSuccess(null);
+              clearMessages();
               openDetails(metadataDetails.current);
             }}
             onKeep={() => setBuildImport(null)}
@@ -792,7 +699,9 @@ export const BuildForm = () => {
                     count: imageAssets.length,
                   })}
                   disabled={isSubmitting}
-                  onFilesChange={handleAddBuildFiles}
+                  onFilesChange={(files) =>
+                    handleAddBuildFiles(files, "picker")
+                  }
                 />
               )}
             </form.Field>
@@ -853,23 +762,8 @@ export const BuildForm = () => {
               <p className="m-0 text-sm text-destructive" hidden={!!viewport}>
                 {t("build.viewport.invalidDimensions")}
               </p>
-              <BuildResultDownload queue={uploads.queue} />
-              {error && (
-                <p
-                  aria-live="polite"
-                  className="m-0 text-sm font-medium text-destructive"
-                >
-                  {error(intl)}
-                </p>
-              )}
-              {success && (
-                <p
-                  aria-live="polite"
-                  className="m-0 text-sm font-medium text-success"
-                >
-                  {success(intl)}
-                </p>
-              )}
+              <BuildResultDownload queue={queue} />
+              <ConversionFeedback error={error} success={success} />
             </>
           }
         >
@@ -921,7 +815,7 @@ export const BuildForm = () => {
                   entries={buildAssets}
                   activeId={activeId}
                   isSubmitting={isSubmitting}
-                  uploads={uploads.queue}
+                  uploads={queue}
                   onDragStart={handleDragStart}
                   onDragEnd={handleDragEnd}
                   onRemoveImage={handleRemoveImage}
@@ -971,17 +865,16 @@ export const BuildForm = () => {
             </div>
           )}
           <DiscardUploads
-            queue={uploads.queue}
+            queue={queue}
             disabled={isSubmitting}
             onDiscard={() => {
-              uploads.read()?.discardAll();
+              readQueue()?.discardAll();
               draft.write(getEmptyBuildValues());
               setBuildImport(null);
               clearOutput();
               setProfileResult(null);
               setIsLanguagePicked(false);
-              setError(null);
-              setSuccess(null);
+              clearMessages();
               clearClientValidationBlock();
               if (fileInput.current) {
                 fileInput.current.value = "";

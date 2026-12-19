@@ -11,6 +11,7 @@ import { buildProfileReportSchema } from "./build-profile";
 import type { BuildProfileReport, PublicationProfile } from "./build-profile";
 import type { BuildImageQuality } from "./build-quality";
 import type { BuildViewport } from "./build-viewport";
+import type { AppConfig } from "./config";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
 import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
 import { inspectionSchema } from "./inspection";
@@ -115,7 +116,7 @@ type ExtractMutationParams =
   | { file: File; uploads?: undefined }
   | { file: UploadSource; uploads: UploadRefs };
 
-interface BuildMutationParams {
+export interface BuildMutationParams {
   title: string;
   authors: string[];
   direction: string;
@@ -136,22 +137,12 @@ interface BuildMutationParams {
   uploads?: UploadRefs;
 }
 
-interface ErrorMessageOptions {
-  defaultMessageKey: MessageKey;
-  maxPages?: number;
-  maxUploadMB?: number;
-  maxAssetBytes?: number;
-  maxImagePixels?: number;
-  maxImageLongEdge?: number;
-  requestTimeoutMs?: number;
-}
-
 const isPositive = (value: number | undefined): value is number =>
   value !== undefined && value > 0;
 
 const apiErrorMessageResolvers: Record<
   string,
-  (intl: AppIntl, options: ErrorMessageOptions) => string
+  (intl: AppIntl, config: Partial<AppConfig>) => string
 > = {
   asset_size_limit_exceeded: (intl, { maxAssetBytes }) =>
     isPositive(maxAssetBytes)
@@ -234,22 +225,26 @@ export const toApiError = async (
 };
 
 export const getApiErrorMessage =
-  (error: unknown, options: ErrorMessageOptions): LocalizedText =>
+  (
+    error: unknown,
+    defaultMessageKey: MessageKey,
+    config?: AppConfig
+  ): LocalizedText =>
   (intl) => {
     if (error instanceof ApiError) {
       const resolver = apiErrorMessageResolvers[error.code];
       if (resolver) {
-        return resolver(intl, options);
+        return resolver(intl, config ?? {});
       }
 
-      return error.message || intl.t(options.defaultMessageKey);
+      return error.message || intl.t(defaultMessageKey);
     }
 
     if (error instanceof Error && error.message) {
       return error.message;
     }
 
-    return intl.t(options.defaultMessageKey);
+    return intl.t(defaultMessageKey);
   };
 
 const sendConversion = async (path: string, body: FormData | object) => {
