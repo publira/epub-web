@@ -27,14 +27,14 @@ func TestLoadInterfaceLanguages_RequiresTheFallback(t *testing.T) {
 }
 
 func TestInterfaceLanguages_AreAllExportedToTheApp(t *testing.T) {
-	index, err := os.ReadFile("locales/index.ts")
+	catalogs, err := os.ReadFile("locales/catalogs.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, lang := range interfaceLanguages {
-		if !strings.Contains(string(index), `"./`+lang+`.json"`) {
-			t.Errorf("locales/index.ts does not import %s.json, so the app cannot offer it", lang)
+		if !strings.Contains(string(catalogs), `import("./`+lang+`.json")`) {
+			t.Errorf("locales/catalogs.ts does not load %s.json, so the app cannot offer it", lang)
 		}
 	}
 }
