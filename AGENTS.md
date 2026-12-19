@@ -18,7 +18,7 @@ After a TypeScript change, run `pnpm check`, `pnpm typecheck`, and `pnpm test`; 
 
 ## Language
 
-Everything in the repository is **English** apart from the translated UI copy and the test data that exercises non-ASCII text: `README.md`, `CONTRIBUTING.md`, code comments, test labels (`describe` / `it`, `t.Run`), commit messages, Issues, and pull requests. The UI catalogs are `locales/*.json`: `en.json` defines the message keys, every file carries the same nested keys, and a new language also needs its entry in `locales/index.ts`. `EPUB_WEB_SUPPORTED_LANGUAGES` selects EPUB metadata languages, not the interface language.
+Everything in the repository is **English** apart from the translated UI copy and the test data that exercises non-ASCII text: `README.md`, `CONTRIBUTING.md`, code comments, test labels (`describe` / `it`, `t.Run`), commit messages, Issues, and pull requests. The UI catalogs are `locales/*.json`: `en.json` defines the message keys, every file carries the same nested keys, and a new language also needs entries in `locales/index.ts` and `locales/catalogs.ts`. `EPUB_WEB_SUPPORTED_LANGUAGES` selects EPUB metadata languages, not the interface language.
 
 Answer the user in the language of their own prose — quoted logs or UI strings do not decide it — and in English when no user prose settles it, such as a scheduled or CI-started run.
 
@@ -65,7 +65,9 @@ The React Compiler is enabled, so do not hand-write `useMemo`, `useCallback`, or
 
 ### Localization
 
-UI copy goes through next-intl, never as a literal in a component: `getTranslations` from `next-intl/server` in Server Components, `useTranslations` in Client Components. `i18n/request.ts` loads the catalog of the `[locale]` root param, and `NextIntlClientProvider` passes only that catalog to the client. A message kept in state is a `LocalizedText` formatter rather than a string, so it re-renders in the new language after a switch; set it through an updater (`setError(() => message)`), since React would call a bare function. A component test renders under `TestIntlProvider` and asserts the English copy unless switching language is what it tests.
+UI copy uses `@publira/intl` and Unicode MessageFormat 2. Server Components call `getMessages` from `#lib/server-i18n`, which resolves the `[locale]` root param through `getPageLocale`. Pass a locale explicitly when formatting metadata for another language. Client Components call `useClientMessages` or `useClientLocale` from `#components/i18n/client-messages`. Add client messages to the selection in `locales/client.ts` and keep full catalog loaders server-only. Use `formatRichMessage` with app-owned React renderers for markup such as links. The unit suite validates MF2 syntax, keys, and variables against the English catalog with `validateCatalogs`.
+
+A message kept in state is a `LocalizedText` formatter so it re-renders in the new language after a switch. Set it through an updater (`setError(() => message)`), since React would call a bare function. A component test renders under `TestIntlProvider` and asserts the English copy unless switching language is what it tests.
 
 ### Imports and tests
 

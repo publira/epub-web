@@ -1,9 +1,10 @@
 import * as ComicViewer from "@publira/comic-viewer";
 import type { ViewerPage } from "@publira/comic-viewer";
 import { X } from "lucide-react";
-import { useTranslations } from "next-intl";
 import { useId } from "react";
 import type { ReactNode } from "react";
+
+import { useClientMessages } from "#components/i18n/client-messages";
 
 import { Dialog } from "../ui/dialog";
 import { ReaderPageNavigation, ReaderToolbar } from "./reader-page-navigation";
@@ -34,7 +35,7 @@ const ReaderPage = () => (
 );
 
 const ReaderViewport = ({ preview }: { preview?: ComicViewerPreview }) => {
-  const t = useTranslations();
+  const t = useClientMessages();
 
   return (
     <ComicViewer.Viewport
@@ -77,7 +78,7 @@ export const ComicViewerDialog = ({
   spreadStartIndex,
   title,
 }: ComicViewerDialogProps) => {
-  const t = useTranslations();
+  const t = useClientMessages();
   const titleId = useId();
 
   return (

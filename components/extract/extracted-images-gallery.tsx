@@ -1,6 +1,6 @@
-import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
+import { useClientMessages } from "#components/i18n/client-messages";
 import type { ExtractedPage } from "#lib/publication";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
@@ -34,7 +34,7 @@ interface ExtractedImagesGalleryProps {
 }
 
 const GalleryImage = ({ image }: { image: ExtractedPreviewItem }) => {
-  const t = useTranslations("gallery");
+  const t = useClientMessages();
   const [dimensions, setDimensions] = useState("...");
   return (
     <>
@@ -57,7 +57,7 @@ const GalleryImage = ({ image }: { image: ExtractedPreviewItem }) => {
       </p>
       <p className="m-0 mt-1 text-[11px] text-muted-foreground/90">
         {image.sizeLabel} / {dimensions}
-        {image.page?.cover && <> · {t("cover")}</>}
+        {image.page?.cover && <> · {t("gallery.cover")}</>}
       </p>
     </>
   );
@@ -79,7 +79,7 @@ export const ExtractedImagesGallery = ({
   spreadStartIndex,
   viewerTitle,
 }: ExtractedImagesGalleryProps) => {
-  const t = useTranslations();
+  const t = useClientMessages();
   const viewerDialogRef = useRef<HTMLDialogElement>(null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
   const viewerPages = items.map((image) => ({

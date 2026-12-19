@@ -1,11 +1,11 @@
 "use client";
 
-import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { Suspense, useId } from "react";
 import type { ReactNode } from "react";
 
+import { useClientMessages } from "#components/i18n/client-messages";
 import { getModeHref, modeOfSegment, modes } from "#lib/mode";
 
 import { buttonVariants } from "../ui/button";
@@ -20,7 +20,7 @@ interface ModeTabsProps {
 // Each tab links to the page's public URL with its `?mode=`, which proxy.go
 // routes to app/[locale]/(editor).
 const ModeTabs = ({ idPrefix, query }: ModeTabsProps) => {
-  const t = useTranslations();
+  const t = useClientMessages();
   const mode = modeOfSegment(useSelectedLayoutSegment());
 
   return (

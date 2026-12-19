@@ -1,8 +1,9 @@
 import * as ComicViewer from "@publira/comic-viewer";
 import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+
+import { useClientMessages } from "#components/i18n/client-messages";
 
 interface ReaderNavigationButtonProps {
   children: ReactNode;
@@ -19,7 +20,7 @@ const ReaderNavigationButton = ({
   className,
   direction,
 }: ReaderNavigationButtonProps) => {
-  const t = useTranslations();
+  const t = useClientMessages();
   const buttonClassName = cn(
     "pointer-events-auto absolute top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-white/15 bg-slate-950/80 text-slate-50 shadow-floating backdrop-blur transition-colors duration-state ease-state hover:bg-primary focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40",
     className
@@ -56,7 +57,7 @@ const ReaderNavigationIcon = ({ direction }: ReaderNavigationIconProps) =>
   );
 
 export const ReaderPageNavigation = () => {
-  const t = useTranslations();
+  const t = useClientMessages();
   const { readingDirection } = ComicViewer.useViewerContext();
 
   return (
@@ -87,7 +88,7 @@ export const ReaderToolbar = ({
 }: {
   preview?: { count: number; numberAt: (index: number) => number };
 }) => {
-  const t = useTranslations();
+  const t = useClientMessages();
   const { currentIndex, pages } = ComicViewer.useViewerContext();
   const next = pages[currentIndex + 1];
   const lastIndex =

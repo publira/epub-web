@@ -1,3 +1,5 @@
+import { readdir, readFile } from "node:fs/promises";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { startServer } from "./server";
@@ -84,6 +86,68 @@ describe("the page", () => {
     expect(html.match(/<a[^>]*aria-selected="true"[^>]*>/u)?.[0]).toMatch(
       /href="\?[^"]*mode=extract"/u
     );
+  });
+
+  it.each([
+    {
+      locale: "en",
+      mode: "build",
+      ownMessage: "Discard draft and delete files",
+      otherMessage: "下書きを破棄してファイルを削除",
+    },
+    {
+      locale: "ja",
+      mode: "extract",
+      ownMessage: "下書きを破棄してファイルを削除",
+      otherMessage: "Discard draft and delete files",
+    },
+  ])(
+    "renders the $locale $mode page with its selected messages",
+    async ({ locale, mode, ownMessage, otherMessage }) => {
+      const path = `/?lang=${locale}&mode=${mode}`;
+      const { html, response } = await getPage(server, path);
+      const segment = mode === "extract" ? `${locale}/extract` : locale;
+      const flight = await readFile(
+        new URL(
+          `../.next/server/app/${segment}.segments/_full.segment.rsc`,
+          import.meta.url
+        ),
+        "utf-8"
+      );
+
+      expect(response.status).toBe(200);
+      expect(html).toContain(`<html lang="${locale}">`);
+      expect(html).toMatch(
+        /<a [^>]*href="https:\/\/pkg\.go\.dev\/github\.com\/publira\/epub"[^>]*>github\.com\/publira\/epub<\/a>/u
+      );
+      for (const payload of [html, flight]) {
+        expect(payload).toContain(ownMessage);
+        expect(payload).not.toContain(otherMessage);
+        // The formatted footer is rendered on the server. Its source never
+        // becomes a client message.
+        expect(payload).not.toContain("{#link}");
+      }
+      for (const namespace of ["document", "footer", "noscript"]) {
+        expect(flight).not.toContain(`"${namespace}":{`);
+      }
+    }
+  );
+
+  it("keeps both catalogs out of the client JavaScript", async () => {
+    const chunks = new URL("../.next/static/chunks/", import.meta.url);
+    const files = await readdir(chunks, { recursive: true });
+    const scripts = await Promise.all(
+      files
+        .filter((file) => file.endsWith(".js"))
+        .map((file) => readFile(new URL(file, chunks), "utf-8"))
+    );
+
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const script of scripts) {
+      expect(script).not.toContain("Discard draft and delete files");
+      expect(script).not.toContain("下書きを破棄してファイルを削除");
+      expect(script).not.toContain("{#link}github.com/publira/epub{/link}");
+    }
   });
 
   it("takes the remembered language over Accept-Language", async () => {

@@ -8,20 +8,21 @@ import type { Inspection } from "#lib/inspection";
 type Summary = NonNullable<Inspection["summary"]>;
 
 const InspectionDetails = ({ summary }: { summary: Summary }) => {
-  const { format, t } = useAppIntl();
+  const { locale, t } = useAppIntl();
+  const numberFormat = new Intl.NumberFormat(locale);
   const fields = [
     [t("inspection.layout.label"), t(`inspection.layout.${summary.layout}`)],
     [
       t("inspection.direction.label"),
       t(`inspection.direction.${summary.direction}`),
     ],
-    [t("inspection.spineCount"), format.number(summary.spineCount)],
-    [t("inspection.imageCount"), format.number(summary.imageCount)],
+    [t("inspection.spineCount"), numberFormat.format(summary.spineCount)],
+    [t("inspection.imageCount"), numberFormat.format(summary.imageCount)],
     [
       t("inspection.spineImageCount"),
       summary.spineImageCount === undefined
         ? t("inspection.unavailable")
-        : format.number(summary.spineImageCount),
+        : numberFormat.format(summary.spineImageCount),
     ],
     [t("inspection.cover"), summary.cover ?? t("inspection.coverMissing")],
     [t("inspection.title"), summary.title],

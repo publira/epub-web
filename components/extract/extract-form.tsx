@@ -88,7 +88,7 @@ export const ExtractForm = () => {
   const fieldId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const intl = useAppIntl();
-  const { format, t } = intl;
+  const { locale, t } = intl;
   const [extractResult, setExtractResult] = useDraftState<ExtractResult | null>(
     "extract.result",
     null
@@ -379,7 +379,7 @@ export const ExtractForm = () => {
       sourceIndex: image.sourceIndex ?? index,
       key: "source" in image ? image.source.id : image.url + index,
       sizeLabel: formatSizeLabel(
-        format,
+        locale,
         "blob" in image ? image.blob.size : image.source.size
       ),
     })

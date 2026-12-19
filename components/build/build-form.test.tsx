@@ -9,7 +9,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { Locale } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
@@ -24,6 +23,7 @@ import { createDrafts } from "#lib/editor-drafts";
 import type { Drafts } from "#lib/editor-drafts";
 import { AppConfigContext } from "#lib/hooks";
 import { localeCookieName } from "#lib/i18n";
+import type { Locale } from "#locales";
 
 import { EditorStateProvider } from "../editor/editor-state";
 import { BuildForm } from "./build-form";

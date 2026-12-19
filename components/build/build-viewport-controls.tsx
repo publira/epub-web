@@ -1,5 +1,4 @@
-import { useTranslations } from "next-intl";
-
+import { useClientMessages } from "#components/i18n/client-messages";
 import { InfoPopover } from "#components/ui/info-popover";
 import type { ViewportValues } from "#lib/build-settings";
 import { parseViewportDimensions } from "#lib/build-viewport";
@@ -35,15 +34,14 @@ export const BuildViewportControls = ({
   onChange,
   disabled,
 }: ViewportControlsProps) => {
-  const t = useTranslations("build.viewport");
-  const common = useTranslations("common");
+  const t = useClientMessages();
   const viewport = getBuildViewport(value);
   const invalid = viewport === null;
 
   return (
     <div className="grid gap-2">
       <label className="font-medium" htmlFor={id}>
-        {t("label")}
+        {t("build.viewport.label")}
       </label>
       <SelectInput
         id={id}
@@ -55,15 +53,15 @@ export const BuildViewportControls = ({
         }}
         disabled={disabled}
       >
-        <option value="auto">{t("automatic")}</option>
-        <option value="manual">{t("manual")}</option>
-        <option value="original">{t("original")}</option>
+        <option value="auto">{t("build.viewport.automatic")}</option>
+        <option value="manual">{t("build.viewport.manual")}</option>
+        <option value="original">{t("build.viewport.original")}</option>
       </SelectInput>
       {value.mode === "manual" && (
         <div className="grid grid-cols-2 gap-2">
           {(["width", "height"] as const).map((axis) => (
             <label key={axis} className="grid gap-1 text-sm">
-              {t(axis)}
+              {t(`build.viewport.${axis}`)}
               <TextInput
                 value={value[axis]}
                 onValueChange={(dimension) =>
@@ -81,12 +79,12 @@ export const BuildViewportControls = ({
               id={`${id}-error`}
               className="col-span-2 m-0 text-sm text-destructive"
             >
-              {t("invalidDimensions")}
+              {t("build.viewport.invalidDimensions")}
             </p>
           )}
           {viewport?.mode === "manual" && (
             <output className="col-span-2 m-0 text-sm text-muted-foreground">
-              {t("dimensions", { ...viewport.dimensions })}
+              {t("build.viewport.dimensions", { ...viewport.dimensions })}
             </output>
           )}
         </div>
@@ -104,13 +102,15 @@ export const BuildViewportControls = ({
               aria-describedby={`${id}-raster-description`}
               className="size-4 shrink-0 rounded-control border-input accent-primary"
             />
-            {t("normalizeRaster")}
+            {t("build.viewport.normalizeRaster")}
           </label>
           <InfoPopover
-            label={common("infoFor", { topic: t("normalizeRaster") })}
+            label={t("common.infoFor", {
+              topic: t("build.viewport.normalizeRaster"),
+            })}
           >
             <p id={`${id}-raster-description`} className="m-0">
-              {t("normalizeRasterDescription")}
+              {t("build.viewport.normalizeRasterDescription")}
             </p>
           </InfoPopover>
         </div>

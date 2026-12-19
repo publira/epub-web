@@ -16,8 +16,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, X } from "lucide-react";
-import { useTranslations } from "next-intl";
 import { useCallback, useId, useMemo } from "react";
+
+import { useClientMessages } from "#components/i18n/client-messages";
 
 import { Button } from "./button";
 import { TextInput } from "./text-input";
@@ -54,7 +55,7 @@ const SortableTextFieldRow = ({
   onChange,
   onRemove,
 }: SortableTextFieldRowProps) => {
-  const t = useTranslations();
+  const t = useClientMessages();
   const itemName = item.value || t("sortableFields.item", { index: index + 1 });
   const dragDisabled = disabled || item.value.trim().length === 0;
   const { attributes, listeners, setNodeRef, transform, transition } =

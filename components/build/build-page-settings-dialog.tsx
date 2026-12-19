@@ -1,7 +1,7 @@
 import { cn } from "cn";
-import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef } from "react";
 
+import { useClientMessages } from "#components/i18n/client-messages";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Dialog, DialogContent } from "#components/ui/dialog";
 import { SelectInput } from "#components/ui/select-input";
@@ -37,17 +37,19 @@ const PageBackgroundControl = ({
   BuildPageSettingsDialogProps,
   "preview" | "disabled" | "onOptions"
 >) => {
-  const t = useTranslations("build.pageEdits");
+  const t = useClientMessages();
   const colorId = useId();
   const { background } = preview.options;
   return (
     <div className="grid content-start gap-1.5">
       <label className="font-medium" htmlFor={colorId}>
-        {t("background")}
+        {t("build.pageEdits.background")}
       </label>
       <div className="flex items-center gap-2">
         <input
-          aria-label={t("backgroundFor", { name: preview.name })}
+          aria-label={t("build.pageEdits.backgroundFor", {
+            name: preview.name,
+          })}
           id={colorId}
           className="size-9 cursor-pointer rounded-control border border-input bg-card p-1 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
           disabled={disabled}
@@ -68,7 +70,11 @@ const PageBackgroundControl = ({
             size="sm"
             variant="outline"
           >
-            {t(background ? "resetBackground" : "setBackground")}
+            {t(
+              background
+                ? "build.pageEdits.resetBackground"
+                : "build.pageEdits.setBackground"
+            )}
           </Button>
         )}
       </div>
@@ -87,7 +93,7 @@ export const BuildPageSettingsDialog = ({
   onReplace,
   onOptions,
 }: BuildPageSettingsDialogProps) => {
-  const t = useTranslations("build");
+  const t = useClientMessages();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { id, file, name, options } = preview;
@@ -119,7 +125,7 @@ export const BuildPageSettingsDialog = ({
           </div>
           <div className="min-w-0">
             <h2 id={titleId} className="m-0 text-lg font-medium">
-              {t("pageEdits.settings")}
+              {t("build.pageEdits.settings")}
             </h2>
             <p
               id={`${titleId}-page`}
@@ -133,28 +139,28 @@ export const BuildPageSettingsDialog = ({
         <div className="grid gap-3 sm:grid-cols-2">
           {file && !isCover && (
             <label className="grid content-start gap-1.5 font-medium">
-              {t("imageOptions.splitLabel")}
+              {t("build.imageOptions.splitLabel")}
               <SelectInput
-                aria-label={t("imageOptions.splitFor", { name })}
+                aria-label={t("build.imageOptions.splitFor", { name })}
                 disabled={disabled}
                 onValueChange={(value) =>
                   onOptions(id, { split: value as BuildImageSplit })
                 }
                 value={options.split ?? "auto"}
               >
-                <option value="auto">{t("imageOptions.auto")}</option>
+                <option value="auto">{t("build.imageOptions.auto")}</option>
                 <option value="split" disabled={!canSplit}>
-                  {t("imageOptions.split")}
+                  {t("build.imageOptions.split")}
                 </option>
-                <option value="keep">{t("imageOptions.keep")}</option>
+                <option value="keep">{t("build.imageOptions.keep")}</option>
               </SelectInput>
             </label>
           )}
           {file && (
             <label className="grid content-start gap-1.5 font-medium">
-              {t("pageEdits.rotation")}
+              {t("build.pageEdits.rotation")}
               <SelectInput
-                aria-label={t("pageEdits.rotationFor", { name })}
+                aria-label={t("build.pageEdits.rotationFor", { name })}
                 disabled={disabled}
                 onValueChange={(value) =>
                   onOptions(id, { rotation: Number(value) as BuildRotation })
@@ -163,7 +169,7 @@ export const BuildPageSettingsDialog = ({
               >
                 {buildRotations.map((angle) => (
                   <option key={angle} value={angle}>
-                    {t("pageEdits.angle", { angle })}
+                    {t("build.pageEdits.angle", { angle })}
                   </option>
                 ))}
               </SelectInput>
@@ -171,9 +177,9 @@ export const BuildPageSettingsDialog = ({
           )}
           {!isCover && (
             <label className="grid content-start gap-1.5 font-medium">
-              {t("imageOptions.placementLabel")}
+              {t("build.imageOptions.placementLabel")}
               <SelectInput
-                aria-label={t("imageOptions.placementFor", { name })}
+                aria-label={t("build.imageOptions.placementFor", { name })}
                 disabled={
                   disabled ||
                   options.split === "split" ||
@@ -186,10 +192,12 @@ export const BuildPageSettingsDialog = ({
                 }
                 value={options.placement ?? "auto"}
               >
-                <option value="auto">{t("imageOptions.autoPlacement")}</option>
-                <option value="center">{t("spread.center")}</option>
-                <option value="left">{t("spread.left")}</option>
-                <option value="right">{t("spread.right")}</option>
+                <option value="auto">
+                  {t("build.imageOptions.autoPlacement")}
+                </option>
+                <option value="center">{t("build.spread.center")}</option>
+                <option value="left">{t("build.spread.left")}</option>
+                <option value="right">{t("build.spread.right")}</option>
               </SelectInput>
             </label>
           )}
@@ -207,10 +215,10 @@ export const BuildPageSettingsDialog = ({
                 "focus-within:ring-2 focus-within:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-50"
               )}
             >
-              {t("imageOptions.replace")}
+              {t("build.imageOptions.replace")}
               <input
                 accept="image/*"
-                aria-label={t("imageOptions.replaceNamed", { name })}
+                aria-label={t("build.imageOptions.replaceNamed", { name })}
                 className="sr-only"
                 disabled={disabled}
                 onChange={(event) => {
@@ -225,7 +233,7 @@ export const BuildPageSettingsDialog = ({
             </label>
           )}
           <Button className="ml-auto" onClick={close}>
-            {t("pageEdits.closeSettings")}
+            {t("build.pageEdits.closeSettings")}
           </Button>
         </div>
       </DialogContent>

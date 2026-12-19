@@ -1,14 +1,17 @@
 "use client";
 
 import { Languages } from "lucide-react";
-import type { Locale } from "next-intl";
-import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useId, useRef } from "react";
 
+import {
+  useClientLocale,
+  useClientMessages,
+} from "#components/i18n/client-messages";
 import { interfaceLocales, localeQueryParam } from "#lib/i18n";
 import { getQueryHref } from "#lib/utils";
+import type { Locale } from "#locales";
 
 // Each entry names its language in that language, so it stays recognisable
 // whichever locale is active.
@@ -21,8 +24,8 @@ interface LanguageMenuProps {
 }
 
 const LanguageMenu = ({ query }: LanguageMenuProps) => {
-  const t = useTranslations();
-  const locale = useLocale();
+  const t = useClientMessages();
+  const locale = useClientLocale();
   const menuId = useId();
   const menuRef = useRef<HTMLUListElement>(null);
   const label = t("app.languageSwitcher.label");

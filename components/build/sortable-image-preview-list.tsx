@@ -9,9 +9,9 @@ import {
   SortableContext,
   horizontalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { useClientMessages } from "#components/i18n/client-messages";
 import { isBuildAsset } from "#lib/build";
 import type { BuildEntry, BuildImageOptions } from "#lib/build";
 import { getBuildImageQuality } from "#lib/build-quality";
@@ -133,7 +133,7 @@ export const SortableImagePreviewList = ({
 }: SortableImagePreviewListProps) => {
   // Named for hydration, as in AddableSortableTextFields.
   const dndContextId = useId();
-  const t = useTranslations();
+  const t = useClientMessages();
   const [settingsId, setSettingsId] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const viewerDialogRef = useRef<HTMLDialogElement>(null);

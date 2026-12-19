@@ -9,6 +9,8 @@ A web application that builds EPUB files from images and extracts the images fro
 
 The interface is available in English and Japanese. On the first visit it follows the browser's language setting (`Accept-Language`). A language chosen from the on-screen language menu or with `/?lang=ja` or `/?lang=en` is reflected in the URL's `lang` parameter and saved in the `epub-web-locale` cookie for a year, so the server renders later visits in it.
 
+Interface translations use [Unicode MessageFormat 2](https://messageformat.unicode.org/) with [`@publira/intl`](https://github.com/publira/intl). The catalogs are in `locales/`, with `en.json` as the reference for keys and variables. Run `pnpm test` to validate the catalogs. The page sends the active language's messages selected in `locales/client.ts` to Client Components.
+
 ## Running with Docker
 
 Resource limits, timeouts, and other settings are configured with environment variables.

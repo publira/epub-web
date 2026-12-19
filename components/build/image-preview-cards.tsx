@@ -1,9 +1,12 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Plus, Settings, X } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
+import {
+  useClientLocale,
+  useClientMessages,
+} from "#components/i18n/client-messages";
 import { Button } from "#components/ui/button";
 import type { BuildImageOptions } from "#lib/build";
 import { formatLastModified } from "#lib/format";
@@ -49,7 +52,7 @@ export const ImagePreviewCard = ({
   layout?: BuildImagePreviewLayout;
   thumbnail?: BuildThumbnailURLs;
 }) => {
-  const format = useFormatter();
+  const locale = useClientLocale();
 
   return (
     <div className="w-32 shrink-0">
@@ -68,7 +71,7 @@ export const ImagePreviewCard = ({
       </p>
       {preview.file && (
         <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
-          {formatLastModified(format, preview.lastModified)}
+          {formatLastModified(locale, preview.lastModified)}
         </p>
       )}
     </div>
@@ -80,15 +83,14 @@ const PageDetails = ({
   layout,
   isCover,
 }: Pick<SortableImagePreviewCardProps, "preview" | "layout" | "isCover">) => {
-  const format = useFormatter();
-  const t = useTranslations("build");
+  const t = useClientMessages();
   return (
     <>
       {layout?.quality && layout.quality.preset !== "original" && (
         <p className="m-0 text-xs text-muted-foreground">
           {layout.pages
             .map((page) =>
-              t("imageQuality.rasterSize", {
+              t("build.imageQuality.rasterSize", {
                 ...getPageRasterSize(layout, page),
               })
             )
@@ -97,12 +99,12 @@ const PageDetails = ({
       )}
       {isCover && (
         <p className="m-0 text-xs text-muted-foreground">
-          {t("viewport.cover")}
+          {t("build.viewport.cover")}
         </p>
       )}
       {preview.file && (
         <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
-          {formatLastModified(format, preview.lastModified)}
+          {formatLastModified(t.locale, preview.lastModified)}
         </p>
       )}
     </>
@@ -121,7 +123,7 @@ export const SortableImagePreviewCard = ({
   uploadError,
   uploadBar,
 }: SortableImagePreviewCardProps) => {
-  const t = useTranslations();
+  const t = useClientMessages();
   const {
     attributes,
     listeners,

@@ -2,7 +2,7 @@
   "app": {
     "description": "画像ファイルからEPUBを作成したり、EPUBに含まれる画像をまとめて取り出したりできます。変換はサーバー側で処理され、結果はそのままダウンロードできます。",
     "footer": {
-      "about": "このアプリは<link>github.com/publira/epub</link>のデモWebアプリです。",
+      "about": "このアプリは{#link}github.com/publira/epub{/link}のデモWebアプリです。",
       "consent": "本サービスの利用をもって、利用規約およびプライバシーポリシーに同意したものとみなします。",
       "source": "ソースコード"
     },
@@ -46,14 +46,14 @@
         "kadokawa": "素材のフォルダー、英小文字で始まる画像のファイル名（JPEG・PNG・GIF）、画像ごとの 4 MiB・400 万画素の上限、プログレッシブ JPEG の有無、XHTML ごとの 256 KiB の上限を確認します。",
         "kindle": "画像ごとの 5 MiB の上限、プログレッシブ JPEG の有無、XHTML ごとの 256 KiB の上限を確認します。"
       },
-      "examples": "{count, number} 件（例：{path}）。",
+      "examples": "{$count :number} 件（例：{$path}）。",
       "findings": {
         "assetPath": "この素材はプロファイルで指定されたフォルダーにありません。EPUB 内部のフォルダーを編集できる制作ツールで調整してください。",
         "imageName": "この画像のパスまたは形式は、選択したプロファイルの命名規則に適合していません。JPEG または PNG で出力し、再度指摘された場合は制作ツールで EPUB 内部のファイル名を調整してください。",
         "imagePixels": "この画像は 400 万画素を超えています。画像設定で長辺の上限を下げて再生成してください。",
         "imageSize": "この画像はプロファイルのファイルサイズ上限を超えています。長辺の上限または JPEG の画質を下げて再生成してください。",
         "imageUnchecked": "処理量の上限に達したため、一部の画像チェックを省略しました。画像のサイズを下げるか、該当する画像を別途確認してください。",
-        "other": "ライブラリがプロファイルの要件を指摘しました。{profile} の最新のガイドラインを確認してください。",
+        "other": "ライブラリがプロファイルの要件を指摘しました。{$profile} の最新のガイドラインを確認してください。",
         "progressiveJPEG": "この画像はプログレッシブ JPEG です。出力形式で JPEG を選び、ベースライン JPEG に変換して再生成してください。",
         "xhtmlSize": "XHTML ファイルが 256 KiB を超えています。目次ファイルの場合は章タイトルを短くするか、章の数を減らしてください。再度指摘された場合は別途確認してください。"
       },
@@ -67,31 +67,31 @@
       },
       "noFindings": "プロファイルチェックで指摘はありませんでした。",
       "none": "なし",
-      "result": "直近に生成した EPUB の {profile} チェック",
+      "result": "直近に生成した EPUB の {$profile} チェック",
       "scope": "上記の項目を確認します。配信先のその他の要件は別途確認してください。EPUBCheck やリーダーの互換性診断とは別のチェックで、配信先での受理を保証するものではありません。",
       "severity": {
         "error": "エラー",
         "warning": "警告"
       },
-      "unavailable": "{profile} のチェック結果を取得できませんでした。再生成してもう一度確認してください。"
+      "unavailable": "{$profile} のチェック結果を取得できませんでした。再生成してもう一度確認してください。"
     },
     "chapters": {
       "add": "章を追加",
       "automatic": "目次にはページ番号が使われます。",
       "help": "章は画像の順番に並びます。画像を分割した場合、章は読み順で最初のページから始まります。タイトルが空の項目は目次に含まれません。",
-      "image": "{index}. {name}",
+      "image": "{$index :string}. {$name}",
       "invalid": "章は256件まで、タイトルは1件あたり1 KiBまで、全タイトルの合計は16 KiBまでです。",
       "label": "章と目次",
       "nest": "前の章の下に移動",
-      "nestEntry": "章 {entry} を前の章の下に移動",
+      "nestEntry": "章 {$entry :string} を前の章の下に移動",
       "preview": "目次のプレビュー",
-      "previewTarget": "画像 {index} ・ {name}",
+      "previewTarget": "画像 {$index :string} ・ {$name}",
       "promote": "階層を1つ上げる",
-      "promoteEntry": "章 {entry} の階層を1つ上げる",
+      "promoteEntry": "章 {$entry :string} の階層を1つ上げる",
       "remove": "削除",
-      "removeEntry": "章 {entry} を削除",
-      "start": "章 {entry} の開始画像",
-      "title": "章 {entry} のタイトル"
+      "removeEntry": "章 {$entry :string} を削除",
+      "start": "章 {$entry :string} の開始画像",
+      "title": "章 {$entry :string} のタイトル"
     },
     "viewport": {
       "label": "固定レイアウトのページサイズ",
@@ -100,7 +100,7 @@
       "original": "元のページサイズを維持",
       "width": "幅（px）",
       "height": "高さ（px）",
-      "dimensions": "ページサイズ: {width, number} × {height, number} px",
+      "dimensions": "ページサイズ: {$width :number} × {$height :number} px",
       "pending": "画像のサイズを読み取り中…",
       "unreadable": "サイズを読み取れない画像があります。",
       "cover": "表紙",
@@ -129,18 +129,18 @@
       "blank": "空白ページ",
       "closeSettings": "閉じる",
       "settings": "ページ設定",
-      "settingsFor": "{name} のページ設定",
+      "settingsFor": "{$name} のページ設定",
       "insertBlank": "後ろに空白を挿入",
-      "insertAfter": "{name} の後ろに空白ページを挿入",
+      "insertAfter": "{$name} の後ろに空白ページを挿入",
       "removeBlank": "空白ページを削除",
       "rotation": "回転",
-      "rotationFor": "{name} の回転",
-      "angle": "{angle, number}°",
+      "rotationFor": "{$name} の回転",
+      "angle": "{$angle :number}°",
       "background": "背景",
-      "backgroundFor": "{name} の背景色",
+      "backgroundFor": "{$name} の背景色",
       "setBackground": "白に設定",
       "resetBackground": "リセット",
-      "previewDetails": "{width, number} × {height, number} px ・ {side}"
+      "previewDetails": "{$width :number} × {$height :number} px ・ {$side}"
     },
     "imageOptions": {
       "auto": "本全体の設定に従う",
@@ -148,13 +148,13 @@
       "invalid": "画像と空白ページの編集設定を確認してください。",
       "invalidPolicy": "横長画像の処理方法を選択してください。",
       "keep": "分割しない",
-      "placementFor": "{name}のページ配置",
+      "placementFor": "{$name}のページ配置",
       "placementLabel": "配置",
       "policy": "横長画像の処理",
       "replace": "画像を差し替え",
-      "replaceNamed": "{name}を差し替え",
+      "replaceNamed": "{$name}を差し替え",
       "split": "左右に分割",
-      "splitFor": "{name}の分割設定",
+      "splitFor": "{$name}の分割設定",
       "splitLabel": "分割",
       "splitLandscape": "横長画像を自動で分割",
       "tooNarrow": "分割するには画像の幅が2ピクセル以上必要です。"
@@ -169,8 +169,8 @@
       "title": "変換時の制限"
     },
     "removeAll": "全削除",
-    "removeImage": "{name} を選択から削除",
-    "selectedCount": "選択中: {count, number} ファイル",
+    "removeImage": "{$name} を選択から削除",
+    "selectedCount": "選択中: {$count :number} ファイル",
     "settings": "レイアウトと画像の設定",
     "sortByDate": "更新日順",
     "sortByName": "名前順",
@@ -182,7 +182,7 @@
     },
     "submit": "EPUBを生成してダウンロード",
     "submitting": "生成中...",
-    "success": "EPUB（{size}）をダウンロードしました。",
+    "success": "EPUB（{$size}）をダウンロードしました。",
     "title": "タイトル",
     "untitled": "無題",
     "imageQuality": {
@@ -195,9 +195,9 @@
       "originalHelp": "ページの分割やサイズ変更で画像を書き換える必要がある場合を除き、元の画像データを保持します。",
       "longEdge": "長辺の上限（px）",
       "jpegQuality": "JPEGの画質",
-      "limits": "長辺は1〜{max, number} px、JPEGの画質は1〜100の整数を入力してください。",
-      "settings": "長辺は最大 {edge, number} px、JPEGの画質は {quality, number} です。",
-      "resolution": "長辺は最大 {edge, number} px です。",
+      "limits": "長辺は1〜{$max :number} px、JPEGの画質は1〜100の整数を入力してください。",
+      "settings": "長辺は最大 {$edge :number} px、JPEGの画質は {$quality :number} です。",
+      "resolution": "長辺は最大 {$edge :number} px です。",
       "format": "出力形式",
       "auto": "自動（元画像がJPEGの場合のみJPEG）",
       "autoHelp": "JPEGは指定した画質で再圧縮します。その他の形式は可能な限り保持し、変換が必要な場合は透過を保ったPNGにします。GIFを変換する場合は最初のフレームを使います。",
@@ -207,16 +207,16 @@
       "pngHelp": "すべてのページをPNGにし、透過を保ちます。GIFを変換する場合は最初のフレームを使います。",
       "invalid": "画像のプリセット、出力形式、長辺の上限、JPEGの画質を確認してください。",
       "previewHelp": "プレビューでは元画像を使ってページ内の配置と出力サイズを表示します。JPEG圧縮後の画質は生成したEPUBで確認できます。",
-      "rasterSize": "{width, number} × {height, number} px"
+      "rasterSize": "{$width :number} × {$height :number} px"
     },
     "metadata": {
-      "addEntry": "{field}の項目を追加",
+      "addEntry": "{$field}の項目を追加",
       "apply": "取り込んだメタデータと設定を適用",
       "auto": "自動",
       "both": "縦向きと横向き",
       "contributors": "寄与者",
       "coverImage": "表紙画像",
-      "creatorSortKey": "{name}の並べ替え用の名前",
+      "creatorSortKey": "{$name}の並べ替え用の名前",
       "default": "EPUB の既定値を使用",
       "descriptions": "説明",
       "firstImage": "選択した画像の先頭",
@@ -229,7 +229,7 @@
       "keepDraft": "下書き設定を保持",
       "label": "書誌情報",
       "landscape": "横向き",
-      "listEntry": "{field}の項目 {index}",
+      "listEntry": "{$field}の項目 {$index :string}",
       "newIdentifier": "新しい識別子を生成",
       "none": "見開きなし",
       "omitted": "サイズ制限を超えたメタデータの一部は取り込まれませんでした。",
@@ -238,7 +238,7 @@
       "publishers": "出版社",
       "rebuildLimits": "選択した画像から EPUB を再構築します。元のテキスト、スタイルシート、注釈、対応していないナビゲーションは引き継がれません。",
       "remove": "削除",
-      "removeEntry": "{field}の項目 {index} を削除",
+      "removeEntry": "{$field}の項目 {$index :string} を削除",
       "renditionOrientation": "閲覧時の画面の向き",
       "renditionSpread": "見開きを表示する画面の向き",
       "reuseIdentifier": "出版物の識別子を再利用",
@@ -256,15 +256,15 @@
     "close": "コミックビューアーを閉じる",
     "navigation": "ページ移動",
     "nextPage": "次のページ",
-    "pageCount": "全 {count, number} ページ",
-    "pageRange": "{first}–{last} / {count} ページ",
-    "pageSingle": "{first} / {count} ページ",
+    "pageCount": "全 {$count :number} ページ",
+    "pageRange": "{$first :string}–{$last :string} / {$count :string} ページ",
+    "pageSingle": "{$first :string} / {$count :string} ページ",
     "pages": "コミックのページ",
     "previousPage": "前のページ",
     "progress": "読書の進行状況"
   },
   "common": {
-    "infoFor": "{topic}について",
+    "infoFor": "{$topic}について",
     "openInComicViewer": "コミックビューアーで開く",
     "required": "必須"
   },
@@ -275,18 +275,18 @@
   },
   "error": {
     "assetSizeLimit": {
-      "known": "画像1枚あたり最大 {size} です。",
+      "known": "画像1枚あたり最大 {$size} です。",
       "unknown": "画像ファイルのサイズ上限を超えています。"
     },
     "buildFailed": "EPUBの生成に失敗しました。",
     "conversionBusy": "サーバーが他の変換を処理中です。少し待ってからもう一度お試しください。",
     "extractFailed": "画像抽出に失敗しました。",
     "imageLongEdgeLimit": {
-      "known": "画像の長辺は最大 {max, number} px です。",
+      "known": "画像の長辺は最大 {$max :number} px です。",
       "unknown": "画像の長辺が上限を超えています。"
     },
     "imagePixelsLimit": {
-      "known": "画像の解像度は最大 {max, number} px です。",
+      "known": "画像の解像度は最大 {$max :number} px です。",
       "unknown": "画像の解像度が上限を超えています。"
     },
     "invalidEpub": "EPUBの解析に失敗しました。",
@@ -299,16 +299,16 @@
     "noImagesProvided": "画像を1枚以上選択してください。",
     "openImageFailed": "画像ファイルを開けませんでした。",
     "pageLimit": {
-      "known": "ページ数は最大 {max, number} ページです。",
+      "known": "ページ数は最大 {$max :number} ページです。",
       "unknown": "ページ数の上限を超えています。"
     },
     "readEpubSizeFailed": "EPUBファイルの読み取りに失敗しました。",
     "requestTimeout": {
-      "known": "処理が {label} 秒でタイムアウトしました。しばらくしてから再試行してください。",
+      "known": ".input {$seconds :number}\n{{処理が {$label} 秒でタイムアウトしました。しばらくしてから再試行してください。}}",
       "unknown": "処理がタイムアウトしました。しばらくしてから再試行してください。"
     },
     "requestTooLarge": {
-      "known": "1リクエストあたり最大 {size, number} MiB です。",
+      "known": "1リクエストあたり最大 {$size :number} MiB です。",
       "unknown": "アップロード容量の上限を超えています。"
     },
     "unzipFailed": "ZIPの展開に失敗しました。"
@@ -322,17 +322,17 @@
     "discardError": "下書きの削除を確認できませんでした。再試行してください。",
     "downloadBuild": "作成済みの EPUB をダウンロード",
     "expired": "一時セッションの有効期限が切れました。ページを再読み込みして新しいセッションを開始してください。",
-    "expires": "{time}まで利用できます。",
+    "expires": "{$time}まで利用できます。",
     "loadError": "保存された下書きを確認できませんでした。",
     "missingOutputs": "以前の変換結果の一部を利用できません。必要に応じて変換をやり直してください。",
     "quota": "下書きが一時ストレージの上限を超えています。内容の一部を削除して再試行してください。",
     "reload": "再読み込みして保存済みの下書きを確認",
-    "reselect": "続けるには次のファイルを選び直してください。{files}",
+    "reselect": "続けるには次のファイルを選び直してください。{$files}",
     "resume": "下書きを再開",
     "resumeError": "下書きを復元できませんでした。再試行してください。",
     "retry": "再試行",
     "saveError": "下書きの最新の変更を保存できませんでした。",
-    "saved": "下書きは{time}まで保存されます。"
+    "saved": "下書きは{$time}まで保存されます。"
   },
   "extract": {
     "dropEpub": "EPUBファイルをドロップしてください。",
@@ -348,30 +348,30 @@
     "limits": {
       "title": "抽出時の制限"
     },
-    "selected": "選択中: {name}",
+    "selected": "選択中: {$name}",
     "selectedNone": "未選択",
     "submit": "画像を抽出",
     "submitting": "抽出中...",
-    "success": "{count, number} 個の画像を抽出しました。"
+    "success": "{$count :number} 個の画像を抽出しました。"
   },
   "gallery": {
     "download": "ダウンロード",
     "downloadAll": "全ダウンロード",
-    "heading": "抽出された画像 ({count, number})",
+    "heading": "抽出された画像 ({$count :number})",
     "downloadSelected": "選択した画像をダウンロード",
     "select": "選択",
-    "selectImage": "{name} を選択",
+    "selectImage": "{$name} を選択",
     "transfer": "作成に追加",
-    "transferred": "{count} 枚の画像を作成モードに追加しました。",
-    "transferredWithMetadata": "{count} 枚の画像を作成に追加しました。作成画面で元の EPUB の設定を確認できます。",
+    "transferred": "{$count :string} 枚の画像を作成モードに追加しました。",
+    "transferredWithMetadata": "{$count :string} 枚の画像を作成に追加しました。作成画面で元の EPUB の設定を確認できます。",
     "cover": "表紙"
   },
   "inspection": {
     "cover": "表紙",
     "coverMissing": "指定なし",
     "creators": "著者・制作者",
-    "detectedFormat": "宣言は {declared}、実際は {detected}",
-    "dimension": "{width, number} × {height, number} px",
+    "detectedFormat": "宣言は {$declared}、実際は {$detected}",
+    "dimension": "{$width :number} × {$height :number} px",
     "dimensions": "画像サイズ",
     "direction": {
       "default": "リーダーの既定値",
@@ -429,10 +429,10 @@
     },
     "metadataOmitted": "表示上限を超えたメタデータは省略されています。",
     "noFindings": "実施した検査で問題は見つかりませんでした。",
-    "omittedFindings": "ほか {count, number} 件の指摘を省略しました。",
-    "omittedImages": "ほか {count, number} 件の画像情報を省略しました。",
-    "omittedViewports": "ほか {count, number} 種類のビューポートを省略しました。",
-    "page": "スパインの {page, number} 番目",
+    "omittedFindings": "ほか {$count :number} 件の指摘を省略しました。",
+    "omittedImages": "ほか {$count :number} 件の画像情報を省略しました。",
+    "omittedViewports": "ほか {$count :number} 種類のビューポートを省略しました。",
+    "page": "スパインの {$page :number} 番目",
     "path": "ファイル",
     "publicationDate": "刊行日",
     "publishers": "出版社",
@@ -448,17 +448,17 @@
     "submit": "EPUBを検査",
     "title": "タイトル",
     "unavailable": "取得不可",
-    "version": "EPUBバージョン {version}",
-    "viewport": "{width, number} × {height, number} px · スパイン {pages, number} 項目",
+    "version": "EPUBバージョン {$version}",
+    "viewport": "{$width :number} × {$height :number} px · スパイン {$pages :number} 項目",
     "viewports": "固定レイアウトのビューポート"
   },
   "limits": {
-    "assetSize": "画像1枚あたり最大 {size}",
-    "imagePixels": "画像の解像度は最大 {max, number} px",
-    "pages": "EPUBは最大 {max, number} ページ",
-    "requestSize": "1リクエストあたり最大 {size, number} MiB",
-    "timeout": "処理タイムアウト: 約 {label} 秒",
-    "imageLongEdge": "入力画像の長辺は最大 {max, number} px"
+    "assetSize": "画像1枚あたり最大 {$size}",
+    "imagePixels": "画像の解像度は最大 {$max :number} px",
+    "pages": "EPUBは最大 {$max :number} ページ",
+    "requestSize": "1リクエストあたり最大 {$size :number} MiB",
+    "timeout": ".input {$seconds :number}\n{{処理タイムアウト: 約 {$label} 秒}}",
+    "imageLongEdge": "入力画像の長辺は最大 {$max :number} px"
   },
   "noscript": {
     "body": "EPUB Webは画像の変換と抽出にJavaScriptを使います。ブラウザ設定でJavaScriptを有効にしてから、ページを再読み込みしてください。",
@@ -489,9 +489,9 @@
     "title": "プライバシーポリシー"
   },
   "sortableFields": {
-    "item": "項目{index, number}",
-    "remove": "{name} を削除",
-    "reorder": "{name} の並び順を変更"
+    "item": "項目{$index :number}",
+    "remove": "{$name} を削除",
+    "reorder": "{$name} の並び順を変更"
   },
   "terms": {
     "close": "利用規約を閉じる",
@@ -521,7 +521,7 @@
     "expired": "アップロードセッションの有効期限が切れました。ページを再読み込みしてファイルを選び直してください。",
     "incomplete": "一部のファイルをアップロードできませんでした。失敗したファイルを再試行してください。",
     "invalid": "アップロードできないファイルが含まれています。",
-    "fileLabel": "{name} のアップロードの進捗",
+    "fileLabel": "{$name} のアップロードの進捗",
     "missing": "一時ファイルは利用できなくなりました。ファイルを選び直してください。",
     "projectLimit": "アップロードセッションのプロジェクト数が上限に達しました。不要なプロジェクトを破棄してください。削除処理中の場合は、削除が完了するかアップロード用リンクの有効期限が切れるまで待ってから、再試行してください。",
     "quota": "一時ストレージの上限に達しました。ファイルの数やサイズを減らしてお試しください。それでも解消しない場合は、アップロードセッションの有効期限が切れた後にページを再読み込みしてください。",
@@ -529,7 +529,7 @@
     "requestLimit": "一時アップロードセッションのリクエスト回数が上限に達しました。有効期限が切れた後にページを再読み込みし、ファイルを選び直してください。",
     "retry": "失敗したアップロードを再試行",
     "retryDeletion": "削除を再試行",
-    "retryFile": "{name} のアップロードを再試行",
+    "retryFile": "{$name} のアップロードを再試行",
     "retryOne": "アップロードを再試行",
     "selectionStartsUpload": "ファイルを選択またはドロップすると、フォームの送信前に一時ストレージへのアップロードが始まります。",
     "submitStartsUpload": "ファイルはフォームの送信時に送られます。この環境では一時オブジェクトストレージを使用しません。",

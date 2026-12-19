@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { BuildForm } from "#components/build/build-form";
 import { RequestTime } from "#components/request-time";
-import { getEditorMetadata } from "#lib/locale";
+import { getEditorMetadata } from "#lib/metadata";
 
 export const generateMetadata = ({
   searchParams,

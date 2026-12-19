@@ -19,7 +19,7 @@ export type LimitKind =
   | "timeout";
 
 const formatLimit = (
-  { format, t }: AppIntl,
+  { locale, t }: AppIntl,
   config: AppConfig,
   kind: LimitKind
 ): string | null => {
@@ -37,7 +37,7 @@ const formatLimit = (
     case "assetSize": {
       return config.maxAssetBytes > 0
         ? t("limits.assetSize", {
-            size: formatMiBFromBytes(format, config.maxAssetBytes),
+            size: formatMiBFromBytes(locale, config.maxAssetBytes),
           })
         : null;
     }
@@ -54,7 +54,7 @@ const formatLimit = (
     case "timeout": {
       return config.requestTimeoutMs > 0
         ? t("limits.timeout", {
-            label: formatSecondsFromMs(format, config.requestTimeoutMs),
+            label: formatSecondsFromMs(locale, config.requestTimeoutMs),
             seconds: config.requestTimeoutMs / 1000,
           })
         : null;

@@ -1,8 +1,4 @@
 import type { NextConfig } from "next";
-import createNextIntlPlugin from "next-intl/plugin";
-
-// Reads `i18n/request.ts`.
-const withNextIntl = createNextIntlPlugin();
 
 // Sent with every response, the Go Route Handlers' included.
 const securityHeaders = [
@@ -49,4 +45,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withNextIntl(nextConfig);
+export default nextConfig;

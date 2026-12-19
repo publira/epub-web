@@ -1,7 +1,8 @@
 "use client";
 
-import { useTranslations } from "next-intl";
 import { useRef } from "react";
+
+import { useClientMessages } from "#components/i18n/client-messages";
 
 import { PrivacyDialog } from "./privacy-dialog";
 import { TermsDialog } from "./terms-dialog";
@@ -14,7 +15,7 @@ const showModal = (dialog: HTMLDialogElement | null) => {
 
 /** The footer buttons that open the terms and the privacy policy. */
 export const PolicyLinks = () => {
-  const t = useTranslations();
+  const t = useClientMessages();
   const termsDialogRef = useRef<HTMLDialogElement>(null);
   const privacyDialogRef = useRef<HTMLDialogElement>(null);
 
