@@ -256,7 +256,6 @@
     "close": "コミックビューアーを閉じる",
     "navigation": "ページ移動",
     "nextPage": "次のページ",
-    "pageCount": "全 {$count :number} ページ",
     "pageRange": "{$first :string}–{$last :string} / {$count :string} ページ",
     "pageSingle": "{$first :string} / {$count :string} ページ",
     "pages": "コミックのページ",

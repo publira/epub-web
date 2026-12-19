@@ -256,7 +256,6 @@
     "close": "Close the comic viewer",
     "navigation": "Page navigation",
     "nextPage": "Next page",
-    "pageCount": ".input {$count :number}\n.match $count\none {{{$count} page in total}}\n* {{{$count} pages in total}}",
     "pageRange": "{$first :string}–{$last :string} / {$count :string}",
     "pageSingle": "{$first :string} / {$count :string}",
     "pages": "Comic pages",

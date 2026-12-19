@@ -1,95 +1,19 @@
 import * as ComicViewer from "@publira/comic-viewer";
-import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
 
-interface ReaderNavigationButtonProps {
-  children: ReactNode;
-  className: string;
-  direction: "next" | "previous";
-}
+const navigationButtonClass =
+  "grid size-11 place-items-center rounded-control border border-slate-400 bg-slate-950 text-white transition-colors duration-state ease-state enabled:cursor-pointer enabled:hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:border-slate-600 disabled:text-slate-400";
 
-interface ReaderNavigationIconProps {
-  direction: "next" | "previous";
-}
-
-const ReaderNavigationButton = ({
-  children,
-  className,
-  direction,
-}: ReaderNavigationButtonProps) => {
-  const t = useClientMessages();
-  const buttonClassName = cn(
-    "pointer-events-auto absolute top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-white/15 bg-slate-950/80 text-slate-50 shadow-floating backdrop-blur transition-colors duration-state ease-state hover:bg-primary focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40",
-    className
-  );
-
-  return direction === "previous" ? (
-    <ComicViewer.PreviousPageButton
-      aria-label={t("comicViewer.previousPage")}
-      className={buttonClassName}
-    >
-      {children}
-    </ComicViewer.PreviousPageButton>
-  ) : (
-    <ComicViewer.NextPageButton
-      aria-label={t("comicViewer.nextPage")}
-      className={buttonClassName}
-    >
-      {children}
-    </ComicViewer.NextPageButton>
-  );
-};
-
-const ReaderNavigationIcon = ({ direction }: ReaderNavigationIconProps) =>
-  direction === "previous" ? (
-    <>
-      <ChevronLeft aria-hidden="true" className="rtl:hidden" size={22} />
-      <ChevronRight aria-hidden="true" className="hidden rtl:block" size={22} />
-    </>
-  ) : (
-    <>
-      <ChevronRight aria-hidden="true" className="rtl:hidden" size={22} />
-      <ChevronLeft aria-hidden="true" className="hidden rtl:block" size={22} />
-    </>
-  );
-
-export const ReaderPageNavigation = () => {
-  const t = useClientMessages();
-  const { readingDirection } = ComicViewer.useViewerContext();
-
-  return (
-    <div dir={readingDirection}>
-      <ComicViewer.PageNavigation
-        aria-label={t("comicViewer.navigation")}
-        className="pointer-events-none absolute inset-0 z-10 transition duration-200 aria-hidden:translate-y-2 aria-hidden:opacity-0 motion-reduce:transition-none"
-      >
-        <ReaderNavigationButton
-          className="left-3 rtl:right-3 rtl:left-auto"
-          direction="previous"
-        >
-          <ReaderNavigationIcon direction="previous" />
-        </ReaderNavigationButton>
-        <ReaderNavigationButton
-          className="right-3 rtl:right-auto rtl:left-3"
-          direction="next"
-        >
-          <ReaderNavigationIcon direction="next" />
-        </ReaderNavigationButton>
-      </ComicViewer.PageNavigation>
-    </div>
-  );
-};
-
-export const ReaderToolbar = ({
+export const ReaderPageNavigation = ({
   preview,
 }: {
   preview?: { count: number; numberAt: (index: number) => number };
 }) => {
   const t = useClientMessages();
-  const { currentIndex, pages } = ComicViewer.useViewerContext();
+  const { currentIndex, pages, readingDirection } =
+    ComicViewer.useViewerContext();
   const next = pages[currentIndex + 1];
   const lastIndex =
     next && next.layout !== "spread" && pages[currentIndex]?.layout !== "spread"
@@ -97,18 +21,28 @@ export const ReaderToolbar = ({
       : currentIndex;
 
   return (
-    <ComicViewer.Toolbar className="absolute inset-x-0 bottom-0 z-10 flex items-center bg-linear-to-t from-black/80 via-black/55 to-transparent px-4 pt-8 pb-4 transition duration-200 aria-hidden:pointer-events-none aria-hidden:translate-y-2 aria-hidden:opacity-0 motion-reduce:transition-none">
+    <nav
+      aria-label={t("comicViewer.navigation")}
+      className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t border-white/15 bg-slate-900 px-3 py-2"
+      dir={readingDirection}
+    >
+      <ComicViewer.PreviousPageButton
+        aria-label={t("comicViewer.previousPage")}
+        className={navigationButtonClass}
+      >
+        <ChevronLeft aria-hidden="true" className="rtl:rotate-180" size={24} />
+      </ComicViewer.PreviousPageButton>
       <ComicViewer.PageProgress
         aria-label={t("comicViewer.progress")}
-        className="pointer-events-none mx-auto grid w-3/5 min-w-0 gap-1"
+        className="mx-auto grid w-full max-w-xs min-w-0 gap-1"
       >
         <ComicViewer.PageProgressTrack
           max={preview?.count}
           value={preview?.numberAt(lastIndex)}
-          className="h-1 w-full overflow-hidden bg-black/65 accent-secondary [&::-moz-progress-bar]:bg-secondary [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-secondary"
+          className="h-1.5 w-full overflow-hidden rounded-full bg-slate-600 accent-sky-300 [&::-moz-progress-bar]:bg-sky-300 [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-sky-300"
         />
         <ComicViewer.PageStatus
-          className="text-center text-xs text-slate-100"
+          className="text-center text-sm wrap-anywhere text-slate-100 tabular-nums"
           format={({ firstPage, lastPage, pageCount }) => {
             const first = preview?.numberAt(firstPage - 1) ?? firstPage;
             const last = preview?.numberAt(lastPage - 1) ?? lastPage;
@@ -121,6 +55,12 @@ export const ReaderToolbar = ({
           }}
         />
       </ComicViewer.PageProgress>
-    </ComicViewer.Toolbar>
+      <ComicViewer.NextPageButton
+        aria-label={t("comicViewer.nextPage")}
+        className={navigationButtonClass}
+      >
+        <ChevronRight aria-hidden="true" className="rtl:rotate-180" size={24} />
+      </ComicViewer.NextPageButton>
+    </nav>
   );
 };

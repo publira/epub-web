@@ -144,7 +144,7 @@ export const BuildPageImage = ({
         aspectRatio: `${viewport.width} / ${viewport.height}`,
         width:
           scale === null
-            ? `min(100cqw, calc((100cqh - ${caption ? "1.5rem" : "0px"}) * ${viewport.width / viewport.height}))`
+            ? `min(100cqw, calc(100cqh * ${viewport.width / viewport.height}))`
             : viewport.width * scale,
       }}
     >
@@ -184,9 +184,14 @@ export const BuildPageImage = ({
     </div>
   );
   return caption ? (
-    <figure className="m-0 flex min-w-0 flex-col items-center">
-      {canvas}
-      <figcaption className="h-6 max-w-full truncate pt-1 text-xs text-slate-300">
+    <figure className="m-0 flex h-full min-w-0 flex-1 flex-col">
+      <div className="[container-type:size] flex min-h-0 min-w-0 flex-1 items-center justify-center group-data-[page-side=left]/preview:justify-end group-data-[page-side=right]/preview:justify-start">
+        {canvas}
+      </div>
+      <figcaption
+        className="max-h-[30%] shrink-0 overflow-hidden px-2 py-1 text-center text-xs wrap-anywhere text-slate-300"
+        title={caption}
+      >
         {caption}
       </figcaption>
     </figure>

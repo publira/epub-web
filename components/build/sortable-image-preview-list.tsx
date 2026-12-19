@@ -9,7 +9,7 @@ import {
   SortableContext,
   horizontalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
 import { useSortableAccessibility } from "#components/ui/use-sortable-accessibility";
@@ -139,13 +139,6 @@ export const SortableImagePreviewList = ({
   const t = useClientMessages();
   const [settingsId, setSettingsId] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
-  const viewerDialogRef = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = viewerDialogRef.current;
-    if (viewerOpen && dialog && !dialog.open) {
-      dialog.showModal();
-    }
-  }, [viewerOpen]);
   const limits = useAppConfig();
   const quality = getBuildImageQuality(qualityValues, limits);
   const uploadProgress = useUploadProgress(uploads);
@@ -254,7 +247,11 @@ export const SortableImagePreviewList = ({
           size="sm"
           variant="ghost"
           disabled={isSubmitting || !viewerReady}
-          onClick={() => setViewerOpen(true)}
+          onClick={(event) => {
+            // Make this the focus target restored by the native dialog.
+            event.currentTarget.focus();
+            setViewerOpen(true);
+          }}
         >
           {t("common.openInComicViewer")}
         </Button>
@@ -345,7 +342,6 @@ export const SortableImagePreviewList = ({
       )}
       {viewerSlots.length > 0 && (
         <ComicViewerDialog
-          dialogRef={viewerDialogRef}
           onClose={() => setViewerOpen(false)}
           pages={viewerSlots.map(({ page }, index) => ({
             id: page?.id ?? `blank:${index}`,

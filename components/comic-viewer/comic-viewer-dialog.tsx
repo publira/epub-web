@@ -1,13 +1,13 @@
 import * as ComicViewer from "@publira/comic-viewer";
 import type { ViewerPage } from "@publira/comic-viewer";
 import { X } from "lucide-react";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
 
 import { Dialog } from "../ui/dialog";
-import { ReaderPageNavigation, ReaderToolbar } from "./reader-page-navigation";
+import { ReaderPageNavigation } from "./reader-page-navigation";
 
 interface ComicViewerPreview {
   count: number;
@@ -16,7 +16,6 @@ interface ComicViewerPreview {
 }
 
 interface ComicViewerDialogProps {
-  dialogRef: React.RefObject<HTMLDialogElement | null>;
   onClose: () => void;
   pages: readonly ViewerPage[];
   preview?: ComicViewerPreview;
@@ -40,7 +39,7 @@ const ReaderViewport = ({ preview }: { preview?: ComicViewerPreview }) => {
   return (
     <ComicViewer.Viewport
       aria-label={t("comicViewer.pages")}
-      className="flex min-h-0 min-w-0 flex-1 overflow-hidden outline-none"
+      className="flex min-h-0 min-w-0 flex-1 overflow-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
       {...(preview && {
         // Blank half-sheets are only meaningful in double-page mode.
         doublePageThreshold: 0,
@@ -49,7 +48,7 @@ const ReaderViewport = ({ preview }: { preview?: ComicViewerPreview }) => {
           return (
             content && (
               <ComicViewer.ViewportPage
-                className={`${readerPageClass} [container-type:size]`}
+                className={`${readerPageClass} group/preview`}
               >
                 {content}
               </ComicViewer.ViewportPage>
@@ -69,17 +68,23 @@ const ReaderViewport = ({ preview }: { preview?: ComicViewerPreview }) => {
   );
 };
 
-export const ComicViewerDialog = ({
-  dialogRef,
+const ReaderDialog = ({
   onClose,
-  pages,
   preview,
-  readingDirection,
-  spreadStartIndex,
   title,
-}: ComicViewerDialogProps) => {
+}: Pick<ComicViewerDialogProps, "onClose" | "preview" | "title">) => {
   const t = useClientMessages();
   const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const { goToNext, goToPrev, readingDirection } =
+    ComicViewer.useViewerContext();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
+  }, []);
 
   return (
     <Dialog
@@ -87,22 +92,32 @@ export const ComicViewerDialog = ({
       className="h-[min(92dvh,900px)] max-h-none w-[min(96vw,1280px)] max-w-none overflow-hidden border-white/15 bg-slate-950 text-slate-50 backdrop:bg-slate-950/70"
       dialogRef={dialogRef}
       onClose={onClose}
+      onKeyDown={(event) => {
+        // The viewport handles arrows itself. Also accept them from the controls.
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+          return;
+        }
+        event.preventDefault();
+        const forwardKey =
+          readingDirection === "rtl" ? "ArrowLeft" : "ArrowRight";
+        if (event.key === forwardKey) {
+          goToNext();
+        } else {
+          goToPrev();
+        }
+      }}
     >
       <div className="flex h-full min-h-0 flex-col">
-        <header className="flex shrink-0 items-center justify-between gap-4 border-b border-white/15 bg-slate-900 px-4 py-3">
-          <div className="min-w-0">
-            <h2 id={titleId} className="m-0 truncate text-base font-medium">
-              {title}
-            </h2>
-            <p className="m-0 mt-0.5 text-xs text-slate-300">
-              {t("comicViewer.pageCount", {
-                count: preview?.count ?? pages.length,
-              })}
-            </p>
-          </div>
+        <header className="flex shrink-0 items-center justify-between gap-4 border-b border-white/15 bg-slate-900 px-4 py-2">
+          <h2
+            id={titleId}
+            className="m-0 min-w-0 truncate text-base font-medium"
+          >
+            {title}
+          </h2>
           <button
             aria-label={t("comicViewer.close")}
-            className="grid size-10 cursor-pointer place-items-center rounded-control text-slate-100 transition-colors duration-state ease-state hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+            className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-control border border-slate-400 bg-slate-950 text-white transition-colors duration-state ease-state hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             onClick={() => dialogRef.current?.close()}
             type="button"
           >
@@ -110,18 +125,27 @@ export const ComicViewerDialog = ({
           </button>
         </header>
 
-        <ComicViewer.Root
-          className="relative flex min-h-0 flex-1 overflow-hidden bg-slate-950 text-slate-50"
-          initialReadingDirection={readingDirection}
-          initialViewMode="double"
-          pages={pages}
-          spreadStartIndex={spreadStartIndex}
-        >
-          <ReaderViewport preview={preview} />
-          <ReaderToolbar preview={preview} />
-          <ReaderPageNavigation />
-        </ComicViewer.Root>
+        <ReaderViewport preview={preview} />
+        <ReaderPageNavigation preview={preview} />
       </div>
     </Dialog>
   );
 };
+
+export const ComicViewerDialog = ({
+  onClose,
+  pages,
+  preview,
+  readingDirection,
+  spreadStartIndex,
+  title,
+}: ComicViewerDialogProps) => (
+  <ComicViewer.ViewerProvider
+    initialReadingDirection={readingDirection}
+    initialViewMode="double"
+    pages={pages}
+    spreadStartIndex={spreadStartIndex}
+  >
+    <ReaderDialog onClose={onClose} preview={preview} title={title} />
+  </ComicViewer.ViewerProvider>
+);
