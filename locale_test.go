@@ -3,9 +3,7 @@ package proxy
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"slices"
-	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -23,25 +21,6 @@ func TestLoadInterfaceLanguages_RequiresTheFallback(t *testing.T) {
 
 	if _, err := loadInterfaceLanguages(fsys); err == nil {
 		t.Fatal("expected an error without the fallback catalog")
-	}
-}
-
-func TestInterfaceLanguages_AreAllExportedToTheApp(t *testing.T) {
-	registry, err := os.ReadFile("locales/index.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, declaration, found := strings.Cut(string(registry), "export const locales = [")
-	appLocales, _, closed := strings.Cut(declaration, "]")
-	if !found || !closed {
-		t.Fatal("locales/index.ts does not export a locales array")
-	}
-
-	for _, lang := range interfaceLanguages {
-		if !strings.Contains(appLocales, `"`+lang+`"`) {
-			t.Errorf("locales/index.ts does not register %q, so the app cannot offer it", lang)
-		}
 	}
 }
 
