@@ -198,8 +198,8 @@ importers:
         specifier: 1.0.1
         version: 1.0.1(react@19.3.1)
       '@publira/intl':
-        specifier: 0.1.1
-        version: 0.1.1(next@16.5.2(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        specifier: 0.1.2
+        version: 0.1.2(next@16.5.2(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@tanstack/react-form':
         specifier: 1.33.6
         version: 1.33.6(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -916,8 +916,8 @@ packages:
     peerDependencies:
       tailwindcss: ^4.0.0
 
-  '@publira/intl@0.1.1':
-    resolution: {integrity: sha512-WkNz9jN7Z7tBrt52Q2xHBlvKaxFFnJW5kLrORTmmDTvG+cnvvOncdLK5O+yJFEgoX4kBwVIoAkOIhxPN7r5RTw==}
+  '@publira/intl@0.1.2':
+    resolution: {integrity: sha512-dgdem07yyBJDhYqtB8nKBIZlBrc9gmgndcZMuptAftFlHUgteZtZak1FEKLGTXlaJpLoEFrRje9BXHi5Byj9fg==}
     engines: {node: '>=24'}
     peerDependencies:
       next: ^16.0.0
@@ -2614,7 +2614,7 @@ snapshots:
     dependencies:
       tailwindcss: 4.3.5
 
-  '@publira/intl@0.1.1(next@16.5.2(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)':
+  '@publira/intl@0.1.2(next@16.5.2(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)':
     dependencies:
       messageformat: 4.1.0
       server-only: 0.0.1

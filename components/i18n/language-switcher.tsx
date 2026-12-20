@@ -24,11 +24,11 @@ interface LanguageMenuProps {
 }
 
 const LanguageMenu = ({ query }: LanguageMenuProps) => {
-  const t = useClientMessages();
+  const t = useClientMessages("app.languageSwitcher");
   const locale = useClientLocale();
   const menuId = useId();
   const menuRef = useRef<HTMLUListElement>(null);
-  const label = t("app.languageSwitcher.label");
+  const label = t("label");
 
   // proxy.go remembers the language the link names.
   const handleSelect = () => {

@@ -3,9 +3,7 @@ package proxy
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"slices"
-	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -23,19 +21,6 @@ func TestLoadInterfaceLanguages_RequiresTheFallback(t *testing.T) {
 
 	if _, err := loadInterfaceLanguages(fsys); err == nil {
 		t.Fatal("expected an error without the fallback catalog")
-	}
-}
-
-func TestInterfaceLanguages_AreAllExportedToTheApp(t *testing.T) {
-	catalogs, err := os.ReadFile("locales/catalogs.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, lang := range interfaceLanguages {
-		if !strings.Contains(string(catalogs), `import("./`+lang+`.json")`) {
-			t.Errorf("locales/catalogs.ts does not load %s.json, so the app cannot offer it", lang)
-		}
 	}
 }
 

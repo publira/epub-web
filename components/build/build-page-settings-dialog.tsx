@@ -37,17 +37,17 @@ const PageBackgroundControl = ({
   BuildPageSettingsDialogProps,
   "preview" | "disabled" | "onOptions"
 >) => {
-  const t = useClientMessages();
+  const t = useClientMessages("build.pageEdits");
   const colorId = useId();
   const { background } = preview.options;
   return (
     <div className="grid content-start gap-1.5">
       <label className="font-medium" htmlFor={colorId}>
-        {t("build.pageEdits.background")}
+        {t("background")}
       </label>
       <div className="flex items-center gap-2">
         <input
-          aria-label={t("build.pageEdits.backgroundFor", {
+          aria-label={t("backgroundFor", {
             name: preview.name,
           })}
           id={colorId}
@@ -70,11 +70,7 @@ const PageBackgroundControl = ({
             size="sm"
             variant="outline"
           >
-            {t(
-              background
-                ? "build.pageEdits.resetBackground"
-                : "build.pageEdits.setBackground"
-            )}
+            {t(background ? "resetBackground" : "setBackground")}
           </Button>
         )}
       </div>

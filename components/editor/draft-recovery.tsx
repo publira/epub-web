@@ -119,7 +119,7 @@ export const DraftRecovery = ({
   children: ReactNode;
   timeZone: string;
 }) => {
-  const t = useClientMessages();
+  const t = useClientMessages("draft");
   const config = useAppConfigPromise();
   const recovery = recoveryFor(useDrafts());
   const view = useSyncExternalStore(
@@ -147,7 +147,7 @@ export const DraftRecovery = ({
   return (
     <>
       <output className="m-0 text-sm text-muted-foreground empty:sr-only">
-        {phase === "checking" && t("draft.checking")}
+        {phase === "checking" && t("checking")}
       </output>
       {phase === "offer" && (
         <DraftOffer expires={expires} recovery={recovery} view={view} />
@@ -158,12 +158,12 @@ export const DraftRecovery = ({
       {phase === "loadError" && (
         <Card className="grid gap-2 p-fluid-sm">
           <p role="alert" className="m-0 text-sm">
-            {t("draft.loadError")}
+            {t("loadError")}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={handleRetryLoad}>{t("draft.retry")}</Button>
+            <Button onClick={handleRetryLoad}>{t("retry")}</Button>
             <Button onClick={handleContinue} variant="outline">
-              {t("draft.continue")}
+              {t("continue")}
             </Button>
           </div>
         </Card>
@@ -171,17 +171,17 @@ export const DraftRecovery = ({
       {phase === "conflict" && (
         <Card className="grid gap-2 p-fluid-sm">
           <p role="alert" className="m-0 text-sm">
-            {t("draft.conflict")}
+            {t("conflict")}
           </p>
           <div>
-            <Button onClick={handleReload}>{t("draft.reload")}</Button>
+            <Button onClick={handleReload}>{t("reload")}</Button>
           </div>
         </Card>
       )}
       {phase === "expired" && (
         <Card className="grid gap-2 p-fluid-sm">
           <p role="alert" className="m-0 text-sm">
-            {t("draft.expired")}
+            {t("expired")}
           </p>
         </Card>
       )}
@@ -191,7 +191,7 @@ export const DraftRecovery = ({
       >
         {phase === "active" && status?.saved && (
           <output className="absolute inset-x-0 bottom-full mb-1 truncate text-right text-xs/3 text-muted-foreground">
-            {t("draft.saved", { time: expires })}
+            {t("saved", { time: expires })}
           </output>
         )}
         {children}

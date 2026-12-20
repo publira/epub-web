@@ -18,7 +18,7 @@ After a TypeScript change, run `pnpm check`, `pnpm typecheck`, and `pnpm test`; 
 
 ## Language
 
-Everything in the repository is **English** apart from the translated UI copy and the test data that exercises non-ASCII text: `README.md`, `CONTRIBUTING.md`, code comments, test labels (`describe` / `it`, `t.Run`), commit messages, Issues, and pull requests. The UI catalogs are `locales/*.json`: `en.json` defines the message keys, every file carries the same nested keys, and a new language also needs entries in `locales/index.ts` and `locales/catalogs.ts`. `EPUB_WEB_SUPPORTED_LANGUAGES` selects EPUB metadata languages, not the interface language.
+Everything in the repository is **English** apart from the translated UI copy and the test data that exercises non-ASCII text: `README.md`, `CONTRIBUTING.md`, code comments, test labels (`describe` / `it`, `t.Run`), commit messages, Issues, and pull requests. The UI catalogs are `locales/*.json`: `en.json` defines the message keys, every file carries the same nested keys, and a new language also needs an entry in `locales/index.ts`. The server discovers the catalog files through a Turbopack glob. `EPUB_WEB_SUPPORTED_LANGUAGES` selects EPUB metadata languages, not the interface language.
 
 Answer the user in the language of their own prose — quoted logs or UI strings do not decide it — and in English when no user prose settles it, such as a scheduled or CI-started run.
 

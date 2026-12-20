@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
+import { readdir } from "node:fs/promises";
+
 import { validateCatalogs } from "@publira/intl/validation";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
-import { locales } from "#locales";
 import { loadMessages } from "#locales/test-catalogs";
 
 import type { MessageKey } from "./i18n";
@@ -37,11 +38,6 @@ describe("locale helpers", () => {
     expect(matchLocale("fr")).toBeNull();
     expect(matchLocale("constructor")).toBeNull();
     expect(matchLocale(null)).toBeNull();
-  }, 1000);
-
-  it("offers every catalog, the default first", () => {
-    expect(interfaceLocales[0]).toBe("en");
-    expect(interfaceLocales.toSorted()).toStrictEqual(locales.toSorted());
   }, 1000);
 
   it("remembers a choice in the cookie proxy.go reads", () => {
@@ -85,6 +81,19 @@ describe("locale helpers", () => {
 });
 
 describe("locale catalogs", () => {
+  it("offers every catalog file, with English first", async () => {
+    const entries = await readdir("locales", { withFileTypes: true });
+    const catalogFiles = entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+      .map((entry) => entry.name)
+      .toSorted();
+
+    expect(interfaceLocales[0]).toBe("en");
+    expect(
+      interfaceLocales.map((locale) => `${locale}.json`).toSorted()
+    ).toStrictEqual(catalogFiles);
+  }, 1000);
+
   it("validates MF2 syntax, message keys, and variables against English", async () => {
     const catalogs = Object.fromEntries(
       await Promise.all(

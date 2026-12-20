@@ -163,12 +163,12 @@ export const AddableSortableTextFields = ({
   // dnd-kit numbers its accessibility IDs from a counter of its own, which
   // the server and the browser do not share, so name them for hydration.
   const dndContextId = useId();
-  const t = useClientMessages();
+  const t = useClientMessages("sortableFields");
   const sortableIds = items.map((item) => item.id);
   const accessibility = useSortableAccessibility(
     items.map(({ id, value }, index) => ({
       id,
-      name: value || t("sortableFields.item", { index: index + 1 }),
+      name: value || t("item", { index: index + 1 }),
     }))
   );
 

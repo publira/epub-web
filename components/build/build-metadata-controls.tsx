@@ -32,25 +32,25 @@ export const BuildMetadataControls = ({
   onChange,
   value,
 }: BuildMetadataControlsProps) => {
-  const t = useClientMessages();
+  const t = useClientMessages("build.metadata");
 
   return (
     <fieldset className="grid gap-3" disabled={disabled}>
       <label className="grid gap-1">
-        {t("build.metadata.identifierMode")}
+        {t("identifierMode")}
         <SelectInput
           value={value.reuseIdentifier ? "reuse" : "new"}
           onValueChange={(mode) =>
             onChange({ ...value, reuseIdentifier: mode === "reuse" })
           }
         >
-          <option value="new">{t("build.metadata.newIdentifier")}</option>
-          <option value="reuse">{t("build.metadata.reuseIdentifier")}</option>
+          <option value="new">{t("newIdentifier")}</option>
+          <option value="reuse">{t("reuseIdentifier")}</option>
         </SelectInput>
       </label>
       {value.reuseIdentifier && (
         <label className="grid gap-1">
-          {t("build.metadata.identifier")}
+          {t("identifier")}
           <TextInput
             required
             maxLength={4096}
@@ -61,7 +61,7 @@ export const BuildMetadataControls = ({
       )}
       {textFields.map((field) => (
         <label key={field} className="grid gap-1">
-          {t(`build.metadata.${field}`)}
+          {t(field)}
           <TextInput
             maxLength={4096}
             value={value[field] ?? ""}
@@ -73,7 +73,7 @@ export const BuildMetadataControls = ({
         .filter(({ value: name }) => name.trim())
         .map((author) => (
           <label key={author.id} className="grid gap-1">
-            {t("build.metadata.creatorSortKey", { name: author.value })}
+            {t("creatorSortKey", { name: author.value })}
             <TextInput
               maxLength={4096}
               value={author.fileAs ?? ""}
@@ -85,14 +85,12 @@ export const BuildMetadataControls = ({
         const entries = value[field] ?? [];
         return (
           <fieldset key={field} className="grid gap-1.5">
-            <legend className="font-medium">
-              {t(`build.metadata.${field}`)}
-            </legend>
+            <legend className="font-medium">{t(field)}</legend>
             {entries.map((entry, index) => (
               <div key={entry.id} className="flex items-start gap-2">
                 <textarea
-                  aria-label={t("build.metadata.listEntry", {
-                    field: t(`build.metadata.${field}`),
+                  aria-label={t("listEntry", {
+                    field: t(field),
                     index: index + 1,
                   })}
                   className="min-h-10 w-full rounded-control border border-input bg-card px-3 py-2 text-sm"
@@ -112,15 +110,15 @@ export const BuildMetadataControls = ({
                 <Button
                   size="sm"
                   variant="outline"
-                  aria-label={t("build.metadata.removeEntry", {
-                    field: t(`build.metadata.${field}`),
+                  aria-label={t("removeEntry", {
+                    field: t(field),
                     index: index + 1,
                   })}
                   onClick={() =>
                     onChange({ ...value, [field]: entries.toSpliced(index, 1) })
                   }
                 >
-                  {t("build.metadata.remove")}
+                  {t("remove")}
                 </Button>
               </div>
             ))}
@@ -136,15 +134,15 @@ export const BuildMetadataControls = ({
                 })
               }
             >
-              {t("build.metadata.addEntry", {
-                field: t(`build.metadata.${field}`),
+              {t("addEntry", {
+                field: t(field),
               })}
             </Button>
           </fieldset>
         );
       })}
       <label className="grid gap-1">
-        {t("build.metadata.renditionSpread")}
+        {t("renditionSpread")}
         <SelectInput
           value={value.renditionSpread ?? ""}
           onValueChange={(spread) =>
@@ -154,16 +152,16 @@ export const BuildMetadataControls = ({
             })
           }
         >
-          <option value="">{t("build.metadata.default")}</option>
+          <option value="">{t("default")}</option>
           {spreads.map((spread) => (
             <option key={spread} value={spread}>
-              {t(`build.metadata.${spread}`)}
+              {t(spread)}
             </option>
           ))}
         </SelectInput>
       </label>
       <label className="grid gap-1">
-        {t("build.metadata.renditionOrientation")}
+        {t("renditionOrientation")}
         <SelectInput
           value={value.renditionOrientation ?? ""}
           onValueChange={(orientation) =>
@@ -175,10 +173,10 @@ export const BuildMetadataControls = ({
             })
           }
         >
-          <option value="">{t("build.metadata.default")}</option>
+          <option value="">{t("default")}</option>
           {orientations.map((orientation) => (
             <option key={orientation} value={orientation}>
-              {t(`build.metadata.${orientation}`)}
+              {t(orientation)}
             </option>
           ))}
         </SelectInput>
@@ -200,7 +198,7 @@ export const BuildImportNotice = ({
   onApply,
   onKeep,
 }: BuildImportNoticeProps) => {
-  const t = useClientMessages();
+  const t = useClientMessages("build.metadata");
   const summary = [
     source.metadata.title,
     source.metadata.creators?.map(({ name }) => name).join(", "),
@@ -210,20 +208,16 @@ export const BuildImportNotice = ({
     .join(" · ");
   return (
     <section className="grid gap-2 rounded-control border border-border p-3">
-      <h3 className="m-0 font-medium">{t("build.metadata.importTitle")}</h3>
+      <h3 className="m-0 font-medium">{t("importTitle")}</h3>
       {summary && <p className="m-0 break-words">{summary}</p>}
       <p className="m-0 text-sm text-muted-foreground">
-        {t("build.metadata.importDescription")}
+        {t("importDescription")}
       </p>
-      <p className="m-0 text-sm text-muted-foreground">
-        {t("build.metadata.rebuildLimits")}
-      </p>
-      {source.metadata.omitted && (
-        <p className="m-0 text-sm">{t("build.metadata.omitted")}</p>
-      )}
+      <p className="m-0 text-sm text-muted-foreground">{t("rebuildLimits")}</p>
+      {source.metadata.omitted && <p className="m-0 text-sm">{t("omitted")}</p>}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={disabled} onClick={onApply}>
-          {t("build.metadata.apply")}
+          {t("apply")}
         </Button>
         <Button
           size="sm"
@@ -231,7 +225,7 @@ export const BuildImportNotice = ({
           disabled={disabled}
           onClick={onKeep}
         >
-          {t("build.metadata.keepDraft")}
+          {t("keepDraft")}
         </Button>
       </div>
     </section>

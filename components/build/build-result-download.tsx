@@ -29,7 +29,7 @@ export const BuildResultDownload = ({
 }: {
   queue: UploadQueue | null;
 }) => {
-  const t = useClientMessages();
+  const t = useClientMessages("draft");
   const { output } = useBuildResult();
   const { canDiscard } = useUploadProgress(queue);
   if (!output || !canDiscard || !queue?.containsProject(output.project)) {
@@ -45,7 +45,7 @@ export const BuildResultDownload = ({
       }
       variant="outline"
     >
-      {t("draft.downloadBuild")}
+      {t("downloadBuild")}
     </Button>
   );
 };

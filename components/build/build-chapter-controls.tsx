@@ -37,7 +37,7 @@ const ChapterPreview = ({
   assets: readonly BuildAsset[];
   nodes: ChapterNode[];
 }) => {
-  const t = useClientMessages();
+  const t = useClientMessages("build.chapters");
   return (
     <ol className="my-1 list-decimal space-y-1 ps-6">
       {nodes.map(({ children, row: { id, imageIndex, title } }) => (
@@ -45,7 +45,7 @@ const ChapterPreview = ({
           <bdi>{title.trim()}</bdi>
           {imageIndex !== undefined && (
             <span className="ms-2 text-xs text-muted-foreground">
-              {t("build.chapters.previewTarget", {
+              {t("previewTarget", {
                 index: imageIndex + 1,
                 name: assets[imageIndex].file.name,
               })}
@@ -73,7 +73,7 @@ export const BuildChapterControls = ({
   markers,
   onChange,
 }: BuildChapterControlsProps) => {
-  const t = useClientMessages();
+  const t = useClientMessages("build.chapters");
   if (assets.length === 0) {
     return null;
   }
@@ -99,12 +99,8 @@ export const BuildChapterControls = ({
 
   return (
     <details className="rounded-control border border-border p-3">
-      <summary className="cursor-pointer font-medium">
-        {t("build.chapters.label")}
-      </summary>
-      <p className="my-2 text-sm text-muted-foreground">
-        {t("build.chapters.help")}
-      </p>
+      <summary className="cursor-pointer font-medium">{t("label")}</summary>
+      <p className="my-2 text-sm text-muted-foreground">{t("help")}</p>
       <fieldset className="grid gap-2" disabled={disabled}>
         {rows.map((row, index) => {
           const previousSibling = rows
@@ -130,7 +126,7 @@ export const BuildChapterControls = ({
             >
               <div className="grid min-w-0 gap-2 sm:grid-cols-2">
                 <label className="grid min-w-0 gap-1 text-sm">
-                  {t("build.chapters.title", { entry })}
+                  {t("title", { entry })}
                   <TextInput
                     dir="auto"
                     maxLength={maxChapterTitleBytes}
@@ -140,14 +136,14 @@ export const BuildChapterControls = ({
                 </label>
                 {row.assetId && (
                   <label className="grid min-w-0 gap-1 text-sm">
-                    {t("build.chapters.start", { entry })}
+                    {t("start", { entry })}
                     <SelectInput
                       value={row.assetId}
                       onValueChange={(assetId) => change(row.id, { assetId })}
                     >
                       {assets.map(({ id, file }, assetIndex) => (
                         <option key={id} value={id}>
-                          {t("build.chapters.image", {
+                          {t("image", {
                             index: assetIndex + 1,
                             name: file.name,
                           })}
@@ -159,25 +155,25 @@ export const BuildChapterControls = ({
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  aria-label={t("build.chapters.nestEntry", { entry })}
+                  aria-label={t("nestEntry", { entry })}
                   size="sm"
                   variant="outline"
                   disabled={previousSibling?.depth !== row.depth || deepest}
                   onClick={() => changeParent(row.id, previousSibling?.id)}
                 >
-                  {t("build.chapters.nest")}
+                  {t("nest")}
                 </Button>
                 <Button
-                  aria-label={t("build.chapters.promoteEntry", { entry })}
+                  aria-label={t("promoteEntry", { entry })}
                   size="sm"
                   variant="outline"
                   disabled={!parent}
                   onClick={() => changeParent(row.id, parent?.parentId)}
                 >
-                  {t("build.chapters.promote")}
+                  {t("promote")}
                 </Button>
                 <Button
-                  aria-label={t("build.chapters.removeEntry", { entry })}
+                  aria-label={t("removeEntry", { entry })}
                   size="sm"
                   variant="outline"
                   onClick={() =>
@@ -190,7 +186,7 @@ export const BuildChapterControls = ({
                     )
                   }
                 >
-                  {t("build.chapters.remove")}
+                  {t("remove")}
                 </Button>
               </div>
             </div>
@@ -215,22 +211,18 @@ export const BuildChapterControls = ({
             ]);
           }}
         >
-          {t("build.chapters.add")}
+          {t("add")}
         </Button>
       </fieldset>
       {(preview.length > maxChapters ||
         !chapterTitlesFit(getChapterEntries(preview))) && (
-        <p className="m-0 text-sm text-destructive">
-          {t("build.chapters.invalid")}
-        </p>
+        <p className="m-0 text-sm text-destructive">{t("invalid")}</p>
       )}
-      <p className="mt-3 mb-1 font-medium">{t("build.chapters.preview")}</p>
+      <p className="mt-3 mb-1 font-medium">{t("preview")}</p>
       {preview.length > 0 ? (
         <ChapterPreview assets={assets} nodes={chapterTree(preview)} />
       ) : (
-        <p className="m-0 text-sm text-muted-foreground">
-          {t("build.chapters.automatic")}
-        </p>
+        <p className="m-0 text-sm text-muted-foreground">{t("automatic")}</p>
       )}
     </details>
   );

@@ -11,7 +11,7 @@ export const ReaderPageNavigation = ({
 }: {
   preview?: { count: number; numberAt: (index: number) => number };
 }) => {
-  const t = useClientMessages();
+  const t = useClientMessages("comicViewer");
   const { currentIndex, pages, readingDirection } =
     ComicViewer.useViewerContext();
   const next = pages[currentIndex + 1];
@@ -22,18 +22,18 @@ export const ReaderPageNavigation = ({
 
   return (
     <nav
-      aria-label={t("comicViewer.navigation")}
+      aria-label={t("navigation")}
       className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t border-white/15 bg-slate-900 px-3 py-2"
       dir={readingDirection}
     >
       <ComicViewer.PreviousPageButton
-        aria-label={t("comicViewer.previousPage")}
+        aria-label={t("previousPage")}
         className={navigationButtonClass}
       >
         <ChevronLeft aria-hidden="true" className="rtl:rotate-180" size={24} />
       </ComicViewer.PreviousPageButton>
       <ComicViewer.PageProgress
-        aria-label={t("comicViewer.progress")}
+        aria-label={t("progress")}
         className="mx-auto grid w-full max-w-xs min-w-0 gap-1"
       >
         <ComicViewer.PageProgressTrack
@@ -46,17 +46,16 @@ export const ReaderPageNavigation = ({
           format={({ firstPage, lastPage, pageCount }) => {
             const first = preview?.numberAt(firstPage - 1) ?? firstPage;
             const last = preview?.numberAt(lastPage - 1) ?? lastPage;
-            return t(
-              first === last
-                ? "comicViewer.pageSingle"
-                : "comicViewer.pageRange",
-              { count: preview?.count ?? pageCount, first, last }
-            );
+            return t(first === last ? "pageSingle" : "pageRange", {
+              count: preview?.count ?? pageCount,
+              first,
+              last,
+            });
           }}
         />
       </ComicViewer.PageProgress>
       <ComicViewer.NextPageButton
-        aria-label={t("comicViewer.nextPage")}
+        aria-label={t("nextPage")}
         className={navigationButtonClass}
       >
         <ChevronRight aria-hidden="true" className="rtl:rotate-180" size={24} />
