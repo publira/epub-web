@@ -1,13 +1,16 @@
 import "server-only";
 import type { Locale, Messages } from "./index";
 
-const catalogs = {
-  en: () => import("./en.json"),
-  ja: () => import("./ja.json"),
-} satisfies Record<Locale, () => Promise<{ default: Messages }>>;
+const catalogs: Partial<Record<string, () => Promise<Messages>>> =
+  import.meta.glob<Messages>("./*.json", { import: "default" });
 
-export const loadMessages = async (locale: Locale): Promise<Messages> => {
-  const { default: messages } = await catalogs[locale]();
+export const loadMessages = (locale: Locale): Promise<Messages> => {
+  const load = catalogs[`./${locale}.json`];
+  if (!load) {
+    return Promise.reject(
+      new Error(`Missing message catalog for locale "${locale}"`)
+    );
+  }
 
-  return messages;
+  return load();
 };

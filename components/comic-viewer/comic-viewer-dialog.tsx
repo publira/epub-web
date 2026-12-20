@@ -34,11 +34,11 @@ const ReaderPage = () => (
 );
 
 const ReaderViewport = ({ preview }: { preview?: ComicViewerPreview }) => {
-  const t = useClientMessages();
+  const t = useClientMessages("comicViewer");
 
   return (
     <ComicViewer.Viewport
-      aria-label={t("comicViewer.pages")}
+      aria-label={t("pages")}
       className="flex min-h-0 min-w-0 flex-1 overflow-hidden outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
       {...(preview && {
         // Blank half-sheets are only meaningful in double-page mode.
@@ -73,7 +73,7 @@ const ReaderDialog = ({
   preview,
   title,
 }: Pick<ComicViewerDialogProps, "onClose" | "preview" | "title">) => {
-  const t = useClientMessages();
+  const t = useClientMessages("comicViewer");
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { goToNext, goToPrev, readingDirection } =
@@ -116,7 +116,7 @@ const ReaderDialog = ({
             {title}
           </h2>
           <button
-            aria-label={t("comicViewer.close")}
+            aria-label={t("close")}
             className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-control border border-slate-400 bg-slate-950 text-white transition-colors duration-state ease-state hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             onClick={() => dialogRef.current?.close()}
             type="button"

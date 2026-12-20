@@ -34,7 +34,7 @@ interface ExtractedImagesGalleryProps {
 }
 
 const GalleryImage = ({ image }: { image: ExtractedPreviewItem }) => {
-  const t = useClientMessages();
+  const t = useClientMessages("gallery");
   const [dimensions, setDimensions] = useState("...");
   return (
     <>
@@ -57,7 +57,7 @@ const GalleryImage = ({ image }: { image: ExtractedPreviewItem }) => {
       </p>
       <p className="m-0 mt-1 text-[11px] text-muted-foreground/90">
         {image.sizeLabel} / {dimensions}
-        {image.page?.cover && <> · {t("gallery.cover")}</>}
+        {image.page?.cover && <> · {t("cover")}</>}
       </p>
     </>
   );

@@ -35,7 +35,7 @@ export const BuildPresetControls = ({
   onApply,
   readSettings,
 }: BuildPresetControlsProps) => {
-  const t = useClientMessages();
+  const t = useClientMessages("build.presets");
   const id = useId();
   const raw = useSyncExternalStore(
     subscribePresetStorage,
@@ -92,18 +92,14 @@ export const BuildPresetControls = ({
 
   return (
     <details className="rounded-control border border-border px-3 py-2">
-      <summary className="cursor-pointer font-medium">
-        {t("build.presets.label")}
-      </summary>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {t("build.presets.help")}
-      </p>
+      <summary className="cursor-pointer font-medium">{t("label")}</summary>
+      <p className="mt-2 text-sm text-muted-foreground">{t("help")}</p>
       <fieldset
         className="grid gap-3"
         disabled={disabled || isApplying || !presets}
       >
         <label className="grid gap-1.5 font-medium" htmlFor={`${id}-select`}>
-          {t("build.presets.savedPresets")}
+          {t("savedPresets")}
           <SelectInput
             disabled={!presets?.length}
             id={`${id}-select`}
@@ -114,7 +110,7 @@ export const BuildPresetControls = ({
             }}
             value={selected?.name ?? ""}
           >
-            <option value="">{t("build.presets.select")}</option>
+            <option value="">{t("select")}</option>
             {presets?.map((preset) => (
               <option key={preset.name} value={preset.name}>
                 {preset.name}
@@ -123,7 +119,7 @@ export const BuildPresetControls = ({
           </SelectInput>
         </label>
         <label className="grid gap-1.5 font-medium" htmlFor={`${id}-name`}>
-          {t("build.presets.name")}
+          {t("name")}
           <TextInput
             id={`${id}-name`}
             maxLength={maxPresetNameLength}
@@ -140,29 +136,29 @@ export const BuildPresetControls = ({
             onClick={() => selected && apply(selected)}
             variant="outline"
           >
-            {t("build.presets.apply")}
+            {t("apply")}
           </Button>
           <Button disabled={!hasName} onClick={() => save()} variant="outline">
-            {t("build.presets.save")}
+            {t("save")}
           </Button>
           <Button
             disabled={!selected || !hasName}
             onClick={() => selected && save(selected.name)}
             variant="outline"
           >
-            {t("build.presets.update")}
+            {t("update")}
           </Button>
           <Button
             disabled={!selected}
             onClick={() => selected && remove(selected)}
             variant="destructive"
           >
-            {t("build.presets.delete")}
+            {t("delete")}
           </Button>
         </div>
       </fieldset>
       <output className="mt-2 block text-sm text-muted-foreground empty:mt-0">
-        {message && t(`build.presets.${message}`)}
+        {message && t(message)}
       </output>
     </details>
   );

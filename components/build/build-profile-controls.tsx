@@ -24,12 +24,12 @@ export const BuildProfileControls = ({
   onChange,
   onApplyJPEG,
 }: BuildProfileControlsProps) => {
-  const t = useClientMessages();
+  const t = useClientMessages("build.profile");
 
   return (
     <div className="grid gap-2">
       <label className="font-medium" htmlFor={id}>
-        {t("build.profile.label")}
+        {t("label")}
       </label>
       <SelectInput
         aria-describedby={value === "none" ? undefined : `${id}-scope`}
@@ -43,17 +43,17 @@ export const BuildProfileControls = ({
           }
         }}
       >
-        <option value="none">{t("build.profile.none")}</option>
+        <option value="none">{t("none")}</option>
         {publicationProfiles.map((profile) => (
           <option key={profile} value={profile}>
-            {t(`build.profile.names.${profile}`)}
+            {t(`names.${profile}`)}
           </option>
         ))}
       </SelectInput>
       {value !== "none" && (
         <>
           <p className="m-0 text-sm text-muted-foreground" id={`${id}-scope`}>
-            {t(`build.profile.checks.${value}`)} {t("build.profile.scope")}
+            {t(`checks.${value}`)} {t("scope")}
           </p>
           <div>
             <Button
@@ -63,13 +63,13 @@ export const BuildProfileControls = ({
               type="button"
               variant="outline"
             >
-              {t("build.profile.applyJPEG")}
+              {t("applyJPEG")}
             </Button>
             <p
               className="mt-1 mb-0 text-sm text-muted-foreground"
               id={`${id}-jpeg-help`}
             >
-              {t("build.profile.jpegHelp")}
+              {t("jpegHelp")}
             </p>
           </div>
         </>
@@ -88,47 +88,33 @@ export const BuildProfileFindings = ({
 }: {
   result: BuildProfileResult | null;
 }) => {
-  const t = useClientMessages();
+  const t = useClientMessages("build.profile");
   if (!result) {
     return null;
   }
   const { report, requested } = result;
-  const profile = t(`build.profile.names.${requested}`);
+  const profile = t(`names.${requested}`);
   if (!report) {
-    return (
-      <p className="m-0 text-sm">
-        {t("build.profile.unavailable", { profile })}
-      </p>
-    );
+    return <p className="m-0 text-sm">{t("unavailable", { profile })}</p>;
   }
 
   return (
-    <section
-      aria-label={t("build.profile.result", { profile })}
-      className="grid gap-1"
-    >
-      <h3 className="m-0 text-base font-medium">
-        {t("build.profile.result", { profile })}
-      </h3>
+    <section aria-label={t("result", { profile })} className="grid gap-1">
+      <h3 className="m-0 text-base font-medium">{t("result", { profile })}</h3>
       {report.findings.length === 0 ? (
-        <p className="m-0 text-sm">{t("build.profile.noFindings")}</p>
+        <p className="m-0 text-sm">{t("noFindings")}</p>
       ) : (
         <ul className="m-0 list-disc space-y-1 pl-5 text-sm">
           {report.findings.map(({ code, count, path, severity }) => (
             <li key={`${code}-${severity}`}>
-              <strong>{t(`build.profile.severity.${severity}`)}</strong>{" "}
-              {t(`build.profile.findings.${code}`, { profile })}{" "}
-              {path &&
-                (count === 1
-                  ? path
-                  : t("build.profile.examples", { count, path }))}
+              <strong>{t(`severity.${severity}`)}</strong>{" "}
+              {t(`findings.${code}`, { profile })}{" "}
+              {path && (count === 1 ? path : t("examples", { count, path }))}
             </li>
           ))}
         </ul>
       )}
-      <p className="m-0 text-sm text-muted-foreground">
-        {t("build.profile.scope")}
-      </p>
+      <p className="m-0 text-sm text-muted-foreground">{t("scope")}</p>
     </section>
   );
 };

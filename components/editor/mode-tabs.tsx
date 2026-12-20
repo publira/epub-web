@@ -20,14 +20,14 @@ interface ModeTabsProps {
 // Each tab links to the page's public URL with its `?mode=`, which proxy.go
 // routes to app/[locale]/(editor).
 const ModeTabs = ({ idPrefix, query }: ModeTabsProps) => {
-  const t = useClientMessages();
+  const t = useClientMessages("app.modeTabs");
   const mode = modeOfSegment(useSelectedLayoutSegment());
 
   return (
     <div
       className="grid grid-cols-2 gap-2"
       role="tablist"
-      aria-label={t("app.modeTabs.label")}
+      aria-label={t("label")}
     >
       {modes.map((option) => (
         <Link
@@ -45,7 +45,7 @@ const ModeTabs = ({ idPrefix, query }: ModeTabsProps) => {
           scroll={false}
           tabIndex={mode === option ? 0 : -1}
         >
-          {t(`app.modeTabs.${option}`)}
+          {t(option)}
         </Link>
       ))}
     </div>
