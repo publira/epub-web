@@ -8,8 +8,8 @@
       "sourceType": "github"
     },
     "next-bundle-optimizer": {
-      "commit": "1ec8ddf68d3afdb0da2a46a1c0c6d31edfa5882e",
-      "computedHash": "8ef981aad74d41ef05808d2a4147a0e741126203b6144594e59fef541d68eba8",
+      "commit": "dd45957cf1aac970cfdbb7b88719c2fbf5a4c96c",
+      "computedHash": "2533bd0b0834f4e7ea1c31999d82c19b6ed6fb5ae50eead35e0348b55555e7a8",
       "skillPath": "skills/next-bundle-optimizer/SKILL.md",
       "source": "vercel/next.js",
       "sourceType": "github"
