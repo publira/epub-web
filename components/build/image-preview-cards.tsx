@@ -1,19 +1,22 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Plus, Settings, X } from "lucide-react";
+import { Bookmark, Plus, Settings, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
   useClientLocale,
   useClientMessages,
 } from "#components/i18n/client-messages";
+import { Badge } from "#components/ui/badge";
 import { Button } from "#components/ui/button";
 import type { BuildImageOptions } from "#lib/build";
+import type { BuildPageRange } from "#lib/build-viewport";
 import { formatLastModified } from "#lib/format";
 import type { UploadSource } from "#lib/uploads";
 
 import { BuildImageThumbnail, getPageRasterSize } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
+import { formatEpubPages } from "./use-build-page-plan";
 import type { BuildThumbnailURLs } from "./use-build-thumbnails";
 
 export interface ImagePreview {
@@ -31,6 +34,12 @@ export type BuildEntryPreview =
   | { id: string; name: string; options: BuildImageOptions; file?: undefined };
 
 interface SortableImagePreviewCardProps {
+  /** Element ID other controls use to bring the card into view. */
+  id: string;
+  range?: BuildPageRange | null;
+  /** One-based position among the images, without blank pages. */
+  imageNumber: number;
+  chapters?: readonly string[];
   preview: BuildEntryPreview;
   layout?: BuildImagePreviewLayout;
   thumbnail?: BuildThumbnailURLs;
@@ -81,8 +90,7 @@ export const ImagePreviewCard = ({
 const PageDetails = ({
   preview,
   layout,
-  isCover,
-}: Pick<SortableImagePreviewCardProps, "preview" | "layout" | "isCover">) => {
+}: Pick<SortableImagePreviewCardProps, "preview" | "layout">) => {
   const t = useClientMessages();
   return (
     <>
@@ -97,11 +105,6 @@ const PageDetails = ({
             .join(" · ")}
         </p>
       )}
-      {isCover && (
-        <p className="m-0 text-xs text-muted-foreground">
-          {t("build.viewport.cover")}
-        </p>
-      )}
       {preview.file && (
         <p className="m-0 mt-1 text-[11px] text-muted-foreground/70">
           {formatLastModified(t.locale, preview.lastModified)}
@@ -111,7 +114,55 @@ const PageDetails = ({
   );
 };
 
+const PageReferences = ({
+  id,
+  preview,
+  range,
+  imageNumber,
+  chapters,
+  isCover,
+}: Pick<
+  SortableImagePreviewCardProps,
+  "id" | "preview" | "range" | "imageNumber" | "chapters" | "isCover"
+>) => {
+  const t = useClientMessages();
+  return (
+    <div id={id} className="mb-1 grid gap-1 text-xs">
+      <p className="m-0 tabular-nums">
+        {preview.file && (
+          <span className="block">
+            {t("build.pageEdits.imagePosition", { index: imageNumber })}
+          </span>
+        )}
+        {range && (
+          <span className="block text-muted-foreground">
+            {formatEpubPages(t, range)}
+          </span>
+        )}
+      </p>
+      {isCover && (
+        <Badge className="justify-self-start px-1.5">
+          {t("build.viewport.cover")}
+        </Badge>
+      )}
+      {chapters?.map((title, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- chapters may share a title
+        <Badge key={index} className="min-w-0 justify-self-start px-1.5">
+          <Bookmark aria-hidden="true" className="shrink-0" size={12} />
+          <span className="truncate" title={title}>
+            {t("build.pageEdits.chapterStart", { title })}
+          </span>
+        </Badge>
+      ))}
+    </div>
+  );
+};
+
 export const SortableImagePreviewCard = ({
+  id,
+  range,
+  imageNumber,
+  chapters,
   preview,
   layout,
   thumbnail,
@@ -143,7 +194,15 @@ export const SortableImagePreviewCard = ({
   };
 
   return (
-    <div ref={setNodeRef} style={style} className="w-32 shrink-0 snap-start">
+    <article
+      ref={setNodeRef}
+      id={id}
+      aria-describedby={`${id}-references`}
+      aria-label={preview.name}
+      tabIndex={-1}
+      style={style}
+      className="w-32 shrink-0 snap-start scroll-m-4 rounded-control focus:outline-2 focus:outline-offset-2 focus:outline-ring"
+    >
       <div className="relative mb-1">
         <div
           ref={setActivatorNodeRef}
@@ -191,6 +250,7 @@ export const SortableImagePreviewCard = ({
         <Button
           aria-haspopup="dialog"
           aria-label={t("build.pageEdits.settingsFor", { name: preview.name })}
+          id={`${id}-settings`}
           className="size-8 shrink-0 text-muted-foreground"
           disabled={disabled}
           onClick={(event) => {
@@ -204,6 +264,14 @@ export const SortableImagePreviewCard = ({
           <Settings aria-hidden="true" size={16} />
         </Button>
       </div>
+      <PageReferences
+        id={`${id}-references`}
+        preview={preview}
+        range={range}
+        imageNumber={imageNumber}
+        chapters={chapters}
+        isCover={isCover}
+      />
       <Button
         aria-label={t("build.pageEdits.insertAfter", { name: preview.name })}
         className="h-7 w-full justify-start gap-1 px-1 text-xs text-muted-foreground"
@@ -215,8 +283,8 @@ export const SortableImagePreviewCard = ({
         <Plus aria-hidden="true" size={14} />
         {t("build.pageEdits.insertBlank")}
       </Button>
-      <PageDetails preview={preview} layout={layout} isCover={isCover} />
+      <PageDetails preview={preview} layout={layout} />
       {uploadError}
-    </div>
+    </article>
   );
 };

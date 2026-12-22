@@ -13,17 +13,16 @@ import { useId, useState } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
 import { useSortableAccessibility } from "#components/ui/use-sortable-accessibility";
-import { isBuildAsset } from "#lib/build";
-import type { BuildEntry, BuildImageOptions } from "#lib/build";
+import type { BuildImageOptions } from "#lib/build";
 import { getBuildImageQuality } from "#lib/build-quality";
 import type { ImageQualityValues } from "#lib/build-quality";
 import {
   getAutomaticViewport,
-  getBuildPagePreviews,
   getBuildViewerSlots,
   getRotatedDimensions,
 } from "#lib/build-viewport";
 import type {
+  BuildPagePreview,
   BuildPageSettings,
   BuildViewport,
   Dimensions,
@@ -48,8 +47,8 @@ import {
   ImagePreviewCard,
   SortableImagePreviewCard,
 } from "./image-preview-cards";
-import type { BuildEntryPreview, ImagePreview } from "./image-preview-cards";
-import { useBuildThumbnails } from "./use-build-thumbnails";
+import type { BuildEntryPreview } from "./image-preview-cards";
+import type { BuildPagePlan } from "./use-build-page-plan";
 
 const getPreviewIssue = (
   images: (PreviewImageDimensions | null | undefined)[]
@@ -67,7 +66,7 @@ const getPreviewViewport = (
   t: AppIntl["t"],
   previews: BuildEntryPreview[],
   images: (PreviewImageDimensions | null | undefined)[],
-  pages: ReturnType<typeof getBuildPagePreviews>,
+  pages: (BuildPagePreview[] | null)[],
   settings: BuildPageSettings,
   viewport: BuildViewport | null
 ) => {
@@ -101,8 +100,10 @@ interface SortableImagePreviewListProps {
   title: string;
   viewport: BuildViewport | null;
   qualityValues: ImageQualityValues;
-  imagePreviews: ImagePreview[];
-  entries: BuildEntry[];
+  plan: BuildPagePlan;
+  /** Titles of the chapters that start at each image, by its ID. */
+  chapters: ReadonlyMap<string, string[]>;
+  pageElementId: (id: string) => string;
   activeId: string | null;
   isSubmitting: boolean;
   uploads: UploadQueue | null;
@@ -121,8 +122,9 @@ export const SortableImagePreviewList = ({
   title,
   viewport,
   qualityValues,
-  imagePreviews,
-  entries,
+  plan,
+  chapters,
+  pageElementId,
   activeId,
   isSubmitting,
   uploads,
@@ -142,37 +144,9 @@ export const SortableImagePreviewList = ({
   const limits = useAppConfig();
   const quality = getBuildImageQuality(qualityValues, limits);
   const uploadProgress = useUploadProgress(uploads);
-  const thumbnails = useBuildThumbnails(imagePreviews);
-  const previewsById = new Map(
-    imagePreviews.map((preview) => [preview.id, preview])
-  );
-  const previews = entries.map((entry): BuildEntryPreview => {
-    if (!isBuildAsset(entry)) {
-      return { ...entry, name: t("build.pageEdits.blank") };
-    }
-    return (
-      previewsById.get(entry.id) ?? {
-        ...entry,
-        index: -1,
-        lastModified: entry.file.lastModified,
-        name: entry.file.name,
-        url: "",
-      }
-    );
-  });
+  const { imageNumbers, images, pages, previews, rangesById, thumbnails } =
+    plan;
   const accessibility = useSortableAccessibility(previews);
-  const images = previews.map(({ file }) =>
-    file ? thumbnails.get(file)?.dimensions : null
-  );
-  const pages = getBuildPagePreviews(
-    previews.map(({ file, options }, index) => ({
-      blank: !file,
-      dimensions: images[index]?.original ?? null,
-      options,
-    })),
-    settings
-  );
-
   const { automatic, blankCanvas, status, uniform } = getPreviewViewport(
     t,
     previews,
@@ -269,7 +243,7 @@ export const SortableImagePreviewList = ({
           items={previews.map(({ id }) => id)}
           strategy={horizontalListSortingStrategy}
         >
-          <ScrollRow>
+          <ScrollRow className="-mx-1 px-1 pt-1">
             {previews.map((preview, index) => {
               const { file } = preview;
               const progress = file
@@ -279,6 +253,10 @@ export const SortableImagePreviewList = ({
               return (
                 <SortableImagePreviewCard
                   key={preview.id}
+                  id={pageElementId(preview.id)}
+                  range={rangesById.get(preview.id)}
+                  imageNumber={imageNumbers[index]}
+                  chapters={chapters.get(preview.id)}
                   preview={preview}
                   layout={layouts[index]}
                   thumbnail={file ? thumbnails.get(file)?.urls : undefined}
@@ -318,14 +296,15 @@ export const SortableImagePreviewList = ({
       </DndContext>
       {settingsPreview && (
         <BuildPageSettingsDialog
-          key={settingsPreview.id}
           preview={settingsPreview}
           layout={layouts[settingsIndex]}
-          thumbnail={
-            settingsPreview.file
-              ? thumbnails.get(settingsPreview.file)?.urls
-              : undefined
-          }
+          range={rangesById.get(settingsPreview.id)}
+          imageNumber={imageNumbers[settingsIndex]}
+          imageCount={plan.imageCount}
+          chapters={chapters.get(settingsPreview.id)}
+          splitPolicy={settings.splitPolicy}
+          previousId={previews[settingsIndex - 1]?.id}
+          nextId={previews[settingsIndex + 1]?.id}
           disabled={isSubmitting}
           isCover={settingsIndex === coverIndex}
           canSplit={
@@ -335,7 +314,17 @@ export const SortableImagePreviewList = ({
               settingsPreview.options.rotation
             ).width >= 2
           }
-          onClose={() => setSettingsId(null)}
+          onClose={() => {
+            setSettingsId(null);
+            // The dialog returns the focus to the page it was opened from,
+            // which may not be the last one edited.
+            document
+              .querySelector<HTMLElement>(
+                `#${CSS.escape(`${pageElementId(settingsPreview.id)}-settings`)}`
+              )
+              ?.focus();
+          }}
+          onNavigate={setSettingsId}
           onReplace={onReplaceImage}
           onOptions={onImageOptions}
         />

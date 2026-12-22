@@ -112,6 +112,19 @@ export const getChapterRows = (
   return rows.filter(({ id }) => retained.has(id));
 };
 
+/** The titles in the table of contents that start at each image, by its ID. */
+export const getChapterTitles = (
+  rows: readonly ChapterRow[]
+): Map<string, string[]> => {
+  const titles = new Map<string, string[]>();
+  for (const { assetId, title } of rows) {
+    if (assetId && title.trim()) {
+      titles.set(assetId, [...(titles.get(assetId) ?? []), title.trim()]);
+    }
+  }
+  return titles;
+};
+
 export const getChapterEntries = (
   rows: readonly ChapterRow[]
 ): ChapterEntry[] =>

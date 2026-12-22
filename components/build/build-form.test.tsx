@@ -1135,9 +1135,12 @@ describe("build form EPUB language", () => {
   it("falls back to the first image when the chosen cover is removed", async () => {
     await renderBuildForm("en");
     await addImages("a.png", "b.png", "c.png", "d.png");
-    chooseCover("3. c.png");
+    chooseCover("Image 3 · c.png");
     await removeImage("a.png");
-    expect(getCover()).toStrictEqual({ enabled: true, image: "2. c.png" });
+    expect(getCover()).toStrictEqual({
+      enabled: true,
+      image: "Image 2 · c.png",
+    });
 
     await removeImage("c.png");
     expect(getCover()).toStrictEqual({
@@ -1145,7 +1148,7 @@ describe("build form EPUB language", () => {
       image: "First image in the selection",
     });
 
-    chooseCover("2. d.png");
+    chooseCover("Image 2 · d.png");
     await act(() =>
       fireEvent.click(screen.getByRole("button", { name: "Remove all" }))
     );

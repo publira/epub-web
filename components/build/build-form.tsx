@@ -53,6 +53,7 @@ import {
   chapterTitlesFit,
   getChapterEntries,
   getChapterRows,
+  getChapterTitles,
   maxChapters,
 } from "#lib/build-chapters";
 import { applyBuildImport, getEmptyBuildValues } from "#lib/build-draft";
@@ -105,8 +106,9 @@ import {
   BuildViewportControls,
   getBuildViewport,
 } from "./build-viewport-controls";
+import { ShowPageButton } from "./show-page-button";
 import { SortableImagePreviewList } from "./sortable-image-preview-list";
-import { useBuildImagePreviews } from "./use-build-image-previews";
+import { useBuildPagePlan } from "./use-build-page-plan";
 
 const openDetails = (details: HTMLDetailsElement | null) => {
   if (details) {
@@ -378,7 +380,23 @@ export const BuildForm = () => {
       : getBuildViewport(viewportValues);
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
-  const imagePreviews = useBuildImagePreviews(buildAssets);
+  const pageSettings = {
+    cover: buildCover,
+    coverIndex,
+    direction: buildDirection,
+    spread: buildSpread,
+    splitPolicy,
+  };
+  const plan = useBuildPagePlan(buildAssets, pageSettings);
+  const chapterMarkers = useStore(form.store, (s) => s.values.chapters);
+  const chapterTitles = getChapterTitles(
+    getChapterRows(chapterMarkers, imageAssets)
+  );
+  const pageElementId = (id: string) => `${fieldId}-page-${id}`;
+  const showPage = (id: string) =>
+    document
+      .querySelector<HTMLElement>(`#${CSS.escape(pageElementId(id))}`)
+      ?.focus();
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const handleSubmit: React.SubmitEventHandler<HTMLFormElement> = (e) => {
@@ -800,18 +818,13 @@ export const BuildForm = () => {
               >
                 <SortableImagePreviewList
                   sensors={sensors}
-                  settings={{
-                    cover: buildCover,
-                    coverIndex,
-                    direction: buildDirection,
-                    spread: buildSpread,
-                    splitPolicy,
-                  }}
+                  settings={pageSettings}
                   title={buildTitle.trim() || t("build.untitled")}
                   viewport={viewport}
                   qualityValues={qualityValues}
-                  imagePreviews={imagePreviews}
-                  entries={buildAssets}
+                  plan={plan}
+                  chapters={chapterTitles}
+                  pageElementId={pageElementId}
                   activeId={activeId}
                   isSubmitting={isSubmitting}
                   uploads={queue}
@@ -854,13 +867,23 @@ export const BuildForm = () => {
                         </option>
                         {imageAssets.map(({ id, file }, index) => (
                           <option key={id} value={id}>
-                            {index + 1}. {file.name}
+                            {t("build.chapters.image", {
+                              index: index + 1,
+                              name: file.name,
+                            })}
                           </option>
                         ))}
                       </SelectInput>
                     </label>
                   )}
                 </form.Field>
+              )}
+              {buildCover && coverEntryId && (
+                <ShowPageButton
+                  label={t("build.pageEdits.showCover")}
+                  page={plan.rangesById.get(coverEntryId)?.first}
+                  onClick={() => showPage(coverEntryId)}
+                />
               )}
             </div>
           )}
@@ -1115,6 +1138,8 @@ export const BuildForm = () => {
               assets={imageAssets}
               disabled={isSubmitting}
               markers={field.state.value}
+              ranges={plan.rangesById}
+              onShowPage={showPage}
               onChange={field.handleChange}
             />
           )}
