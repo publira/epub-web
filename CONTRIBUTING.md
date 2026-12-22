@@ -65,6 +65,10 @@ pnpm build
 pnpm test:integration
 ```
 
+## Commit messages
+
+`pnpm install` installs a [lefthook](https://lefthook.dev/) `commit-msg` hook that checks each commit message with commitlint. The rules, including how to disclose a coding agent, are in [`@publira/commitlint-config`](https://github.com/publira/commitlint-config/tree/main/packages/commitlint-config#readme). When the hook rejects a message, correct it and commit again.
+
 ## Go modules and `go.mod`
 
 `go.mod` maps `nextjs.org/go` to `./node_modules/next/go`, which `next build` and `next dev` keep up to date; `nodeLinker: hoisted` keeps that path stable. After changing a Go dependency, run:

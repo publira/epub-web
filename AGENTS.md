@@ -16,6 +16,8 @@ Every `go` command needs `pnpm install` first, since `go.mod` resolves `nextjs.o
 
 After a TypeScript change, run `pnpm check`, `pnpm typecheck`, and `pnpm test`; after a Go change, `go build ./...`, `golangci-lint run`, and `go test ./...`. A change that crosses the Node.js and Go processes, such as headers, status codes, cancellation, or shutdown, also needs `pnpm build` and `pnpm test:integration`. A build must leave `go.mod` unchanged.
 
+`pnpm install` installs a [lefthook](https://lefthook.dev/) `commit-msg` hook. It checks the message with commitlint and [`@publira/commitlint-config`](https://github.com/publira/commitlint-config/tree/main/packages/commitlint-config#readme), whose README lists the rules. When it rejects a message, correct it and commit again.
+
 ## Language
 
 Everything in the repository is **English** apart from the translated UI copy and the test data that exercises non-ASCII text: `README.md`, `CONTRIBUTING.md`, code comments, test labels (`describe` / `it`, `t.Run`), commit messages, Issues, and pull requests. The UI catalogs are `locales/*.json`: `en.json` defines the message keys, every file carries the same nested keys, and a new language also needs an entry in `locales/index.ts`. The server discovers the catalog files through a Turbopack glob. `EPUB_WEB_SUPPORTED_LANGUAGES` selects EPUB metadata languages, not the interface language.

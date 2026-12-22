@@ -1,5 +1,8 @@
 savePrefix: ""
 
+allowBuilds:
+  lefthook: true
+
 minimumReleaseAgeExclude:
   - "@publira/*"
 
