@@ -33,6 +33,56 @@ const savedStatus = () => ({
   scope,
 });
 
+// A version 1 document as first saved. Do not add later fields here: this
+// fixture proves that drafts saved before them still restore.
+const firstEditorDocument = () => ({
+  build: {
+    authors: [{ id: "author-1", value: "" }],
+    buildAssets: [],
+    cover: true,
+    coverAssetId: "",
+    direction: "rtl",
+    imageQuality: {
+      format: "auto",
+      jpegQuality: null,
+      longEdge: null,
+      preset: "original",
+    },
+    language: "",
+    layout: "pre-paginated",
+    metadata: { reuseIdentifier: false },
+    splitPolicy: "auto",
+    spread: "right",
+    title: "Saved book",
+    viewport: { height: "", mode: "auto", normalizeRaster: false, width: "" },
+  },
+  extractFile: null,
+  languagePicked: false,
+  selected: [],
+});
+
+const offerDraft = async (editor: unknown, ...responses: Response[]) => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(savedStatus()))
+    .mockResolvedValueOnce(
+      Response.json({
+        available: [],
+        discarded: [],
+        document: { editor, version: 1 },
+      })
+    );
+  for (const response of responses) {
+    fetcher.mockResolvedValueOnce(response);
+  }
+  vi.stubGlobal("fetch", fetcher);
+  await showEditor();
+  await act(() => {
+    fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
+  });
+  return fetcher;
+};
+
 const Editor = () => {
   const [values, setValues] = useDraftState(
     "build.values",
@@ -217,6 +267,93 @@ describe(DraftRecovery, () => {
         profile: "kindle",
         title: "Recovered book",
       },
+    });
+  });
+
+  it("restores a draft saved before later fields were added", async () => {
+    await offerDraft(firstEditorDocument());
+    expect({
+      alert: screen.queryByRole("alert"),
+      offer: screen.queryByText("Resume your saved draft?"),
+      title: screen.getByText("Saved book").textContent,
+    }).toStrictEqual({ alert: null, offer: null, title: "Saved book" });
+  });
+
+  it.each([
+    {
+      editor: () => {
+        const { languagePicked: _languagePicked, ...rest } =
+          firstEditorDocument();
+        return rest;
+      },
+      label: "a missing field",
+    },
+    {
+      editor: () => {
+        const saved = firstEditorDocument();
+        return { ...saved, build: { ...saved.build, direction: "ttb" } };
+      },
+      label: "an invalid field",
+    },
+  ])(
+    "explains a draft with $label and unlocks the editor once it is discarded",
+    async ({ editor }) => {
+      const fetcher = await offerDraft(
+        editor(),
+        Response.json({ ...savedStatus(), saved: false })
+      );
+      const edit = screen.getByRole("button", { name: "Edit title" });
+      expect({
+        alert: screen.getByRole("alert").textContent,
+        inert: !!edit.closest("[inert]"),
+        keepEditing: !!screen.queryByRole("button", {
+          name: "Keep editing without autosave",
+        }),
+        resume: screen.queryByRole("button", { name: "Resume draft" }),
+        title: screen.queryByText("Saved book"),
+      }).toStrictEqual({
+        alert:
+          "This draft was saved by an older version of the app and can no longer be restored. Discard it to start a new draft.",
+        inert: true,
+        keepEditing: true,
+        resume: null,
+        title: null,
+      });
+
+      await act(() => {
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: "Discard draft and delete files",
+          })
+        );
+      });
+      expect(fetcher).toHaveBeenLastCalledWith(
+        "/api/v1/uploads/draft",
+        expect.objectContaining({ method: "DELETE" })
+      );
+      expect({
+        alert: screen.queryByRole("alert"),
+        inert: edit.closest("[inert]"),
+      }).toStrictEqual({ alert: null, inert: null });
+    }
+  );
+
+  it("keeps the retry when the server fails to return the saved draft", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(savedStatus()))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }));
+    vi.stubGlobal("fetch", fetcher);
+    await showEditor();
+    await act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
+    });
+    expect({
+      alert: screen.getByRole("alert").textContent,
+      resume: !!screen.queryByRole("button", { name: "Resume draft" }),
+    }).toStrictEqual({
+      alert: "Could not restore the draft. Try again.",
+      resume: true,
     });
   });
 

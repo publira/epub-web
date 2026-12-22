@@ -75,6 +75,9 @@ const savedBuildBlank = z.strictObject({
   options: pageOptions,
 });
 
+// A saved draft outlives a deploy, and one that fails the editor schema can
+// only be discarded. Give a new field `.default()` or `.catch()`, or bump the
+// document version with a migration.
 const build = buildSettingsSchema.extend({
   authors: z.array(
     z.object({
