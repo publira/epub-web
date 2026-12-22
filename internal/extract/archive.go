@@ -7,10 +7,8 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
-	"net/url"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/publira/epub"
@@ -56,31 +54,56 @@ func (r *zipDirectoryReader) ReadAt(p []byte, offset int64) (int, error) {
 }
 
 func decodeExtractBook(ctx context.Context, input io.ReaderAt, size int64) (*epub.Document, error) {
-	reader, _, err := prepareEPUB(ctx, input, size)
-	if err != nil {
+	reader := archiveReader{ctx, input}
+	if _, err := openExtractArchive(reader, size); err != nil {
 		return nil, err
 	}
-	return decodePreparedEPUB(reader, size)
+	return decodeEPUB(reader, size)
 }
 
-func prepareEPUB(ctx context.Context, input io.ReaderAt, size int64) (io.ReaderAt, packageMarkup, error) {
-	reader := archiveReader{ctx, input}
+// openExtractArchive checks the ZIP directory before the decoder walks it.
+func openExtractArchive(reader io.ReaderAt, size int64) ([]*zip.File, error) {
 	if err := checkZipDirectoryCount(reader, size); err != nil {
-		return nil, packageMarkup{}, err
+		return nil, err
 	}
 	bounded := &zipDirectoryReader{reader, 2 << 20}
 	directory, err := zip.NewReader(bounded, size)
 	if err != nil {
-		return nil, packageMarkup{}, err
+		return nil, err
 	}
 	bounded.remaining = -1
-	pkg, err := checkExtractMarkup(directory.File)
-	return reader, pkg, err
+	return directory.File, checkExtractEntries(directory.File)
 }
 
-func decodePreparedEPUB(reader io.ReaderAt, size int64) (*epub.Document, error) {
-	return epub.Decode(reader, size, epub.WithMaxAssetCount(maxExtractEntries),
-		epub.WithMaxTotalUncompressedSize(maxExtractBytes), epub.WithMaxIndividualAssetSize(maxExtractEntry))
+func decodeEPUB(reader io.ReaderAt, size int64) (*epub.Document, error) {
+	doc, err := epub.Decode(reader, size, epub.WithMaxAssetCount(maxExtractEntries),
+		epub.WithMaxTotalUncompressedSize(maxExtractBytes), epub.WithMaxIndividualAssetSize(maxExtractEntry),
+		epub.WithMaxMarkupFileSize(maxExtractXML), epub.WithMaxSpineMarkupSize(maxSpineXML))
+	if err != nil {
+		return nil, err
+	}
+	return doc, checkSpineMarkup(doc)
+}
+
+// The decoder reads and limits the pages of fixed-layout publications only.
+// Apply the same limits to reflowable pages, which are read later to find
+// their images.
+func checkSpineMarkup(doc *epub.Document) error {
+	if len(doc.Pages) > maxExtractEntries {
+		return errExtractBounds
+	}
+	var total uint64
+	for _, page := range doc.Pages {
+		asset := doc.Assets[page.Href]
+		if asset == nil || !strings.Contains(strings.ToLower(asset.MimeType), "xhtml") {
+			continue
+		}
+		total += asset.Size
+		if asset.Size > maxExtractXML || total > maxSpineXML {
+			return errExtractBounds
+		}
+	}
+	return nil
 }
 
 // archive/zip can allocate from a ZIP64 record's declared count before it
@@ -127,103 +150,53 @@ func checkZipDirectoryCount(reader io.ReaderAt, size int64) error {
 	return zip.ErrFormat
 }
 
+func checkExtractEntries(entries []*zip.File) error {
+	names := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		if len(entry.Name) > 1024 || !filepath.IsLocal(entry.Name) || strings.Contains(entry.Name, "\\") {
+			return errExtractBounds
+		}
+		name := path.Clean(entry.Name)
+		if _, ok := names[name]; ok {
+			return zip.ErrFormat
+		}
+		names[name] = struct{}{}
+	}
+	return nil
+}
+
+// packageMarkup holds what an inspection reports from the package document and
+// [epub.Document] does not expose.
 type packageMarkup struct {
-	XMLName xml.Name `xml:"package"`
-	Version string   `xml:"version,attr"`
+	Version string `xml:"version,attr"`
 	Items   []struct {
-		ID         string `xml:"id,attr"`
-		Href       string `xml:"href,attr"`
-		MIME       string `xml:"media-type,attr"`
-		Properties string `xml:"properties,attr"`
+		Href string `xml:"href,attr"`
 	} `xml:"manifest>item"`
 	Spine struct {
 		Direction string `xml:"page-progression-direction,attr"`
-		TOC       string `xml:"toc,attr"`
-		Items     []struct {
-			ID string `xml:"idref,attr"`
-		} `xml:"itemref"`
 	} `xml:"spine"`
 }
 
-// The EPUB decoder reads viewport markup into memory and can revisit the same
-// XHTML on several spine entries. Check the package before invoking it.
-func checkExtractMarkup(entries []*zip.File) (packageMarkup, error) {
-	var pkg packageMarkup
-	if len(entries) > maxExtractEntries {
-		return pkg, errExtractBounds
-	}
+// readPackageMarkup returns the zero value for markup it cannot read. The
+// decoder reports the reason.
+func readPackageMarkup(entries []*zip.File) packageMarkup {
 	files := make(map[string]*zip.File, len(entries))
 	for _, entry := range entries {
-		if entry.UncompressedSize64 > maxExtractEntry || len(entry.Name) > 1024 ||
-			!filepath.IsLocal(entry.Name) || strings.Contains(entry.Name, "\\") {
-			return pkg, errExtractBounds
-		}
-		name := path.Clean(entry.Name)
-		if files[name] != nil {
-			return pkg, zip.ErrFormat
-		}
-		files[name] = entry
-	}
-	if f := files["mimetype"]; f != nil && f.UncompressedSize64 > maxExtractXML {
-		return pkg, errExtractBounds
+		files[path.Clean(entry.Name)] = entry
 	}
 	var container struct {
-		XMLName   xml.Name `xml:"container"`
 		Rootfiles []struct {
 			Path string `xml:"full-path,attr"`
 		} `xml:"rootfiles>rootfile"`
 	}
-	if err := readExtractXML(files["META-INF/container.xml"], &container); err != nil {
-		return pkg, &epub.DecodeError{Path: "META-INF/container.xml", Rule: "container-xml", Err: err}
+	var pkg packageMarkup
+	if err := readExtractXML(files["META-INF/container.xml"], &container); err != nil || len(container.Rootfiles) == 0 {
+		return pkg
 	}
-	if len(container.Rootfiles) == 0 {
-		return pkg, epub.ErrOPFNotFound
+	if err := readExtractXML(files[path.Clean(container.Rootfiles[0].Path)], &pkg); err != nil {
+		return packageMarkup{}
 	}
-	opfPath := path.Clean(container.Rootfiles[0].Path)
-	if err := readExtractXML(files[opfPath], &pkg); err != nil {
-		return pkg, &epub.DecodeError{Path: opfPath, Rule: "opf-xml", Err: err}
-	}
-	if len(pkg.Items) > maxExtractEntries || len(pkg.Spine.Items) > maxExtractEntries {
-		return pkg, errExtractBounds
-	}
-
-	sizes := make(map[string]uint64)
-	for _, item := range pkg.Items {
-		isXHTML := strings.Contains(strings.ToLower(item.MIME), "xhtml")
-		if !isXHTML && item.ID != pkg.Spine.TOC && !slices.Contains(strings.Fields(item.Properties), "nav") {
-			continue
-		}
-		href := extractPackageHref(opfPath, item.Href)
-		if ref, err := url.Parse(item.Href); err == nil && ref.Path != "" {
-			decoded := extractPackageHref(opfPath, ref.Path)
-			if files[decoded] != nil {
-				href = decoded
-			}
-		}
-		if f := files[href]; f != nil {
-			if f.UncompressedSize64 > maxExtractXML {
-				return pkg, errExtractBounds
-			}
-			if isXHTML {
-				sizes[item.ID] = max(sizes[item.ID], f.UncompressedSize64)
-			}
-		}
-	}
-	var spineBytes uint64
-	for _, page := range pkg.Spine.Items {
-		spineBytes += sizes[page.ID]
-	}
-	if spineBytes > maxSpineXML {
-		return pkg, errExtractBounds
-	}
-	return pkg, nil
-}
-
-func extractPackageHref(opf, href string) string {
-	if strings.HasPrefix(href, "/") {
-		return path.Clean(href[1:])
-	}
-	return path.Join(path.Dir(opf), href)
+	return pkg
 }
 
 func readExtractXML(file *zip.File, dest any) error {

@@ -3,12 +3,11 @@ package finding
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/publira/epub"
 )
 
-// Code identifies a library finding independently of its English message.
+// Code identifies a library finding.
 type Code string
 
 const (
@@ -29,49 +28,40 @@ const (
 )
 
 // FromValidation classifies an error returned by a profile validator.
-//
-// The library has no type or code for some of its findings, so this and
-// FromDecodeWarning are the only places that may match its message text. The
-// tests produce each message with the library itself, so a release that rewords
-// one fails CI. Replace the matching once the library exposes typed findings.
 func FromValidation(err error) Code {
-	if _, ok := errors.AsType[*epub.ImageFileSizeTooLargeError](err); ok {
-		return ImageSize
-	}
-	if _, ok := errors.AsType[*epub.ImagePixelCountExceededError](err); ok {
-		return ImagePixels
-	}
-	if _, ok := errors.AsType[*epub.ProgressiveJPEGNotAllowedError](err); ok {
-		return ProgressiveJPEG
-	}
-
-	message := err.Error()
 	switch {
-	case strings.HasPrefix(message, "asset path "):
+	case is[*epub.InvalidAssetPathError](err):
 		return AssetPath
-	case strings.HasPrefix(message, "image path "):
+	case is[*epub.InvalidImageNameError](err):
 		return ImageName
-	case strings.HasPrefix(message, "XHTML file "):
-		return XHTMLSize
-	case strings.Contains(message, "is a progressive JPEG"):
-		return ProgressiveJPEG
-	case strings.Contains(message, "exceeds Kindle"):
+	case is[*epub.ImagePixelCountExceededError](err):
+		return ImagePixels
+	case is[*epub.ImageFileSizeTooLargeError](err):
 		return ImageSize
+	case is[*epub.ProgressiveJPEGNotAllowedError](err):
+		return ProgressiveJPEG
+	case is[*epub.XHTMLFileSizeTooLargeError](err):
+		return XHTMLSize
 	default:
 		return Other
 	}
 }
 
-// FromDecodeWarning classifies an entry of [epub.Document.Warnings].
-func FromDecodeWarning(warning string) Code {
+// FromDecodeWarning classifies an entry of [epub.Document.WarningErrors].
+func FromDecodeWarning(err error) Code {
 	switch {
-	case strings.HasPrefix(warning, "duplicate manifest"):
+	case is[*epub.DuplicateManifestIDError](err), is[*epub.DuplicateManifestHrefError](err):
 		return DuplicateManifest
-	case strings.HasPrefix(warning, "archive file "):
+	case is[*epub.UndeclaredFileError](err):
 		return UndeclaredFile
-	case strings.HasPrefix(warning, "could not read table of contents"):
+	case is[*epub.UnreadableTOCError](err):
 		return Navigation
 	default:
 		return Other
 	}
+}
+
+func is[E error](err error) bool {
+	_, ok := errors.AsType[E](err)
+	return ok
 }
