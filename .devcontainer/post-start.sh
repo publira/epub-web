@@ -10,11 +10,13 @@ find "${GOTMPDIR}" -mindepth 1 -maxdepth 1 -name 'go-build*' -exec rm -rf -- {} 
 .devcontainer/configure-rustfs.sh
 
 # Next.js reads this only for development. Keep any existing settings.
-if [[ -z ${EPUB_WEB_UPLOAD_SESSION_SECRET:-} ]] &&
-	! rg -q '^[[:space:]]*(export[[:space:]]+)?EPUB_WEB_UPLOAD_SESSION_SECRET[[:space:]]*=' .env.development.local 2>/dev/null; then
-	secret=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')
-	(umask 077; printf '\nEPUB_WEB_UPLOAD_SESSION_SECRET=%s\n' "${secret}" >> .env.development.local)
-fi
+for name in EPUB_WEB_UPLOAD_SESSION_SECRET EPUB_WEB_STORAGE_ENCRYPTION_KEY; do
+	if [[ -z ${!name:-} ]] &&
+		! rg -q "^[[:space:]]*(export[[:space:]]+)?${name}[[:space:]]*=" .env.development.local 2>/dev/null; then
+		secret=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')
+		(umask 077; printf '\n%s=%s\n' "${name}" "${secret}" >> .env.development.local)
+	fi
+done
 
 # The inner Docker daemon's storage outlives Dev Container rebuilds. A slow
 # daemon must not fail the container start.

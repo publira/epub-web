@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { vi, describe, expect, it } from "vitest";
 
-import { mapConcurrent, getSafeImageConcurrency } from "./async";
+import { createLimiter, getSafeImageConcurrency, mapConcurrent } from "./async";
 
 describe("mapConcurrent()", () => {
   it("executes tasks in order", async () => {
@@ -99,5 +99,33 @@ describe("getSafeImageConcurrency()", () => {
     const concurrency = getSafeImageConcurrency();
     expect(concurrency).toBeGreaterThanOrEqual(1);
     expect(concurrency).toBeLessThanOrEqual(4);
+  }, 1000);
+});
+
+describe("createLimiter()", () => {
+  it("shares its limit between callers and frees the slot of a failed task", async () => {
+    const limit = createLimiter(() => 2);
+    let active = 0;
+    let peak = 0;
+    const results = await Promise.allSettled(
+      [1, 2, 3, 4, 5].map((n) =>
+        limit(async () => {
+          active += 1;
+          peak = Math.max(peak, active);
+          await delay(5);
+          active -= 1;
+          if (n === 1) {
+            throw new Error("failed");
+          }
+          return n;
+        })
+      )
+    );
+    expect({
+      peak,
+      results: results.map((result) =>
+        result.status === "fulfilled" ? result.value : "failed"
+      ),
+    }).toStrictEqual({ peak: 2, results: ["failed", 2, 3, 4, 5] });
   }, 1000);
 });

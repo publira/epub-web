@@ -8,7 +8,11 @@ interface SignedFile {
   size: number;
 }
 
-const fakeStorage = (failedName?: string) => {
+const projectKey = Buffer.alloc(32, 5).toString("base64");
+
+const fakeStorage = (failedName?: string, encryption?: number) => {
+  let renewedEncryption = encryption;
+  const bodies: Blob[] = [];
   let active = 0;
   let peak = 0;
   let hold = false;
@@ -25,14 +29,27 @@ const fakeStorage = (failedName?: string) => {
       case "/api/v1/uploads": {
         return Promise.resolve(
           Response.json(
-            body.files?.map((file) => ({ id: file.id, url: file.id }))
+            body.files?.map((file) => ({
+              encryption,
+              id: file.id,
+              url: file.id,
+            }))
           )
         );
       }
       case "/api/v1/uploads/renew": {
         return Promise.resolve(
-          Response.json(body.assets?.map((id) => ({ id, url: id })))
+          Response.json(
+            body.assets?.map((id) => ({
+              encryption: renewedEncryption,
+              id,
+              url: id,
+            }))
+          )
         );
+      }
+      case "/api/v1/uploads/key": {
+        return Promise.resolve(Response.json({ key: projectKey, version: 1 }));
       }
       case "/api/v1/uploads/confirm": {
         return Promise.resolve(
@@ -64,6 +81,7 @@ const fakeStorage = (failedName?: string) => {
     }
 
     send(file: File) {
+      bodies.push(file);
       active += 1;
       peak = Math.max(peak, active);
       const count = (attempts.get(file.name) ?? 0) + 1;
@@ -77,7 +95,8 @@ const fakeStorage = (failedName?: string) => {
           return;
         }
         active -= 1;
-        if (file.name !== failedName || count > 1) {
+        const failed = failedName === "*" || file.name === failedName;
+        if (!failed || count > 1) {
           completed.add(this.id);
         }
         this.dispatchEvent(new Event("loadend"));
@@ -90,7 +109,11 @@ const fakeStorage = (failedName?: string) => {
 
   return {
     attempts,
+    bodies,
     fetcher,
+    renewWithoutEncryption: () => {
+      renewedEncryption = undefined;
+    },
     holdPuts: () => {
       hold = true;
     },
@@ -166,5 +189,50 @@ describe(UploadQueue, () => {
     queue.reset();
     await vi.waitFor(() => expect(storage.fetcher).toHaveBeenCalledTimes(4));
     expect(queue.snapshot().count).toBe(0);
+  });
+
+  it("uploads envelopes instead of images and encrypts a retry again", async () => {
+    // Envelopes have no name, so the first PUT of the pair fails.
+    const storage = fakeStorage("*", 1);
+    const queue = new UploadQueue("build");
+    queue.sync([new File(["secret image"], "page.png")], prepare);
+    await expect(queue.ready()).rejects.toMatchObject({
+      code: "upload_incomplete",
+    });
+    queue.retry();
+    const refs = await queue.ready();
+    const sent = await Promise.all(
+      storage.bodies.map(async (body) => Buffer.from(await body.arrayBuffer()))
+    );
+    expect({
+      distinct: !sent[0].equals(sent[1]),
+      keyRequests: storage.fetcher.mock.calls.filter(
+        ([path]) => path === "/api/v1/uploads/key"
+      ).length,
+      plaintext: sent.some((body) => body.includes("secret")),
+      refs: JSON.stringify([refs, queue.draftState()]).includes(projectKey),
+      sizes: sent.map((body) => body.length),
+    }).toStrictEqual({
+      distinct: true,
+      keyRequests: 1,
+      plaintext: false,
+      refs: false,
+      sizes: [45, 45],
+    });
+  });
+
+  it("never answers a grant that lost its encryption with a plain image", async () => {
+    const storage = fakeStorage("*", 1);
+    const queue = new UploadQueue("build");
+    queue.sync([new File(["secret image"], "page.png")], prepare);
+    await expect(queue.ready()).rejects.toMatchObject({
+      code: "upload_incomplete",
+    });
+    storage.renewWithoutEncryption();
+    queue.retry();
+    await expect(queue.ready()).rejects.toMatchObject({
+      code: "upload_incomplete",
+    });
+    expect(storage.bodies).toHaveLength(1);
   });
 });

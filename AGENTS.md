@@ -36,6 +36,14 @@ Answer the user in the language of their own prose — quoted logs or UI strings
 - `upload.ConversionTimeout` caps object-backed conversions at two minutes. The project lease lasts ten seconds longer so an interrupted conversion has time to release it before another request can acquire it. A shorter configured request timeout still takes precedence.
 - The fixed ledger allowances bound the storage, object count, and request work each session can consume. Batch, asset, project, and output limits also bound the size of a manifest containing a draft, extracted image records, and discarded entries. Change those limits together with the manifest capacity test in `internal/upload/ledger_test.go`. Request and retry allowances bound repetitive storage calls, with a separate allowance for cleanup so a session can still discard its data after exhausting its regular requests.
 
+### Input encryption
+
+With `EPUB_WEB_STORAGE_ENCRYPTION_KEY`, the browser encrypts Build inputs. `internal/upload/encryption.go` and `lib/input-encryption.ts` implement the same envelope and share the known answer in `internal/upload/testdata/envelope.json`. Change the format only under a new version, and keep reading the former one for the retention period.
+
+- The ledger records the format and the master key ID in the project's `Mode`, since a replica that predates a format keeps the mode but drops fields it does not know. Compare modes through `purpose()`.
+- `asset.Size` is the size of the stored object. Apply file limits to the size without `overhead()`, and storage allowances to the stored size.
+- Fail closed: a missing key, an unknown format, or a failed authentication is an error, never a plaintext upload or read. Keep keys out of logs, URLs, manifests, and drafts.
+
 ### Routing and middleware
 
 Use a major version in new public API paths (`/api/v{major}/...`). Use `v1` for the first version. Keep backward-compatible changes in the same major version and increment the version for breaking changes.

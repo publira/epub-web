@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 	"uuid"
 
@@ -62,6 +63,8 @@ type RestoredDraft struct {
 	Document  *DraftDocument `json:"document"`
 	Available []DraftRef     `json:"available"`
 	Discarded []uuid.UUID    `json:"discarded"`
+	// Encrypted lists the projects whose inputs the browser has to decrypt.
+	Encrypted []uuid.UUID `json:"encrypted"`
 }
 
 func (s Service) draftScope() uuid.UUID {
@@ -176,13 +179,13 @@ func (s Service) RestoreDraft(ctx context.Context, version DraftVersion) (Restor
 		return RestoredDraft{}, err
 	}
 	available := make([]DraftRef, 0, len(document.Refs))
-	discarded := make([]uuid.UUID, 0)
+	discarded, encrypted := make([]uuid.UUID, 0), make([]uuid.UUID, 0)
 	err = s.edit(ctx, func(current *ledger, _ bool) error {
 		if err := s.checkDraftVersion(current, version); err != nil {
 			return err
 		}
 		available = available[:0]
-		discarded = discarded[:0]
+		discarded, encrypted = discarded[:0], encrypted[:0]
 		for _, id := range document.Projects {
 			if p := current.Projects[id]; p != nil && p.Discarded {
 				discarded = append(discarded, id)
@@ -201,6 +204,14 @@ func (s Service) RestoreDraft(ctx context.Context, version DraftVersion) (Restor
 				if a.Discarded || a.Size == 0 || (a.Revision != "" && a.Revision != tags[i]) {
 					continue
 				}
+				if p.Mode.encrypted() && !slices.Contains(encrypted, ref.Project) {
+					// Report a missing key instead of listing the files as gone,
+					// which would make the browser discard them.
+					if _, err := s.encryptionKey(p.Mode, ref.Project); err != nil {
+						return err
+					}
+					encrypted = append(encrypted, ref.Project)
+				}
 				a.Revision = tags[i]
 				p.Assets[ref.Asset] = a
 			} else if !p.hasOutput(ref.Asset) {
@@ -210,7 +221,7 @@ func (s Service) RestoreDraft(ctx context.Context, version DraftVersion) (Restor
 		}
 		return nil
 	})
-	return RestoredDraft{Document: document, Available: available, Discarded: discarded}, err
+	return RestoredDraft{Document: document, Available: available, Discarded: discarded, Encrypted: encrypted}, err
 }
 
 func (s Service) checkDraftObjects(ctx context.Context, state *ledger, refs []DraftRef) ([]string, error) {

@@ -23,6 +23,7 @@ var (
 	RenewUploads   = uploadHandler(renewUploads)
 	ConfirmUploads = uploadHandler(confirmUploads)
 	DiscardUploads = uploadHandler(discardUploads)
+	UploadKey      = uploadHandler(uploadKey)
 )
 
 const uploadJSONLimit = 48 << 10
@@ -149,6 +150,12 @@ func writeUploadError(w http.ResponseWriter, err error) {
 		writeJSONError(w, http.StatusNotFound, "upload_not_found", "The temporary upload could not be found.")
 	case errors.Is(err, upload.ErrPending), errors.Is(err, storage.ErrAlreadyExists):
 		writeJSONError(w, http.StatusConflict, "upload_incomplete", "One or more uploads could not be verified.")
+	case errors.Is(err, upload.ErrDecrypt):
+		slog.LogAttrs(context.Background(), slog.LevelWarn, "encrypted upload rejected", operationErrorAttrs("decrypt_upload", "authentication_failed", err)...)
+		writeJSONError(w, http.StatusConflict, "upload_decryption_failed", "An encrypted upload could not be verified.")
+	case errors.Is(err, upload.ErrKey):
+		slog.LogAttrs(context.Background(), slog.LevelError, "upload encryption key unavailable", operationErrorAttrs("decrypt_upload", "encryption_key_unavailable", err)...)
+		writeJSONError(w, http.StatusServiceUnavailable, "upload_key_unavailable", "The key for the encrypted uploads is unavailable.")
 	case errors.Is(err, upload.ErrDraftConflict):
 		writeJSONError(w, http.StatusConflict, "draft_conflict", "The saved draft has changed.")
 	case errors.Is(err, errConversionBusy):
@@ -221,6 +228,22 @@ func confirmUploads(w http.ResponseWriter, r *http.Request, s upload.Service) er
 		return err
 	}
 	return writeUploadJSON(w, confirmed)
+}
+
+// uploadKey releases a project key only to the session that owns the project.
+// The response is never cached, and no URL, log or manifest carries the key.
+func uploadKey(w http.ResponseWriter, r *http.Request, s upload.Service) error {
+	var request struct {
+		Project uuid.UUID `json:"project"`
+	}
+	if err := readUploadJSON(w, r, &request); err != nil {
+		return err
+	}
+	key, err := s.InputKey(r.Context(), request.Project)
+	if err != nil {
+		return err
+	}
+	return writeUploadJSON(w, key)
 }
 
 func discardUploads(w http.ResponseWriter, r *http.Request, s upload.Service) error {

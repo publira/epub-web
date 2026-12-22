@@ -41,7 +41,7 @@ import {
 } from "../editor/upload-status";
 import { Button } from "../ui/button";
 import { ScrollRow } from "../ui/scroll-row";
-import { BuildPageImage, getPageRasterSize } from "./build-page-preview";
+import { BuildViewerPageImage, getPageRasterSize } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
 import { BuildPageSettingsDialog } from "./build-page-settings-dialog";
 import {
@@ -221,7 +221,7 @@ export const SortableImagePreviewList = ({
               page,
               placement: page.placement,
               title: preview.name,
-              url: preview.file ? preview.url : undefined,
+              source: preview.file ? preview : undefined,
             })) ?? []
           );
         })
@@ -346,7 +346,7 @@ export const SortableImagePreviewList = ({
           pages={viewerSlots.map(({ page }, index) => ({
             id: page?.id ?? `blank:${index}`,
             layout: page?.placement === "center" ? "spread" : "single",
-            src: page?.url ?? "",
+            src: page?.source?.url ?? "",
             title: page?.title ?? "",
           }))}
           preview={{
@@ -361,7 +361,7 @@ export const SortableImagePreviewList = ({
                 page.layout.viewport ??
                 getPageRasterSize(page.layout, page.page);
               return (
-                <BuildPageImage
+                <BuildViewerPageImage
                   caption={t("build.pageEdits.previewDetails", {
                     ...dimensions,
                     side: t(`build.spread.${page.placement}`),
@@ -369,7 +369,7 @@ export const SortableImagePreviewList = ({
                   layout={page.layout}
                   name={page.title}
                   page={page.page}
-                  url={page.url}
+                  source={page.source}
                 />
               );
             },

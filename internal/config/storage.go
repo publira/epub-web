@@ -156,3 +156,25 @@ func UploadSessionSecret() []byte {
 	}
 	return key
 }
+
+// StorageEncryptionKeys are the master keys that protect Build images uploaded
+// to temporary storage, from the comma-separated keys in
+// EPUB_WEB_STORAGE_ENCRYPTION_KEY. The first encrypts new projects, and the
+// others only open projects that they already protect. Unset, uploads are not
+// encrypted. A malformed value is an error rather than a fallback, since
+// falling back would store images without the protection the operator set.
+func StorageEncryptionKeys() ([][]byte, error) {
+	value := os.Getenv("EPUB_WEB_STORAGE_ENCRYPTION_KEY")
+	if value == "" {
+		return nil, nil
+	}
+	var keys [][]byte
+	for encoded := range strings.SplitSeq(value, ",") {
+		key, err := base64.RawURLEncoding.DecodeString(encoded)
+		if err != nil || len(key) < 32 || strings.ContainsAny(encoded, "\r\n") {
+			return nil, fmt.Errorf("EPUB_WEB_STORAGE_ENCRYPTION_KEY must list keys of at least 32 bytes in unpadded Base64url")
+		}
+		keys = append(keys, key)
+	}
+	return keys, nil
+}

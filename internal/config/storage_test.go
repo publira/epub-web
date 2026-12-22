@@ -139,6 +139,34 @@ func TestUploadSessionSecret(t *testing.T) {
 	}
 }
 
+func TestStorageEncryptionKeys(t *testing.T) {
+	first, second := strings.Repeat("A", 43), strings.Repeat("B", 42)+"A"
+	for _, tc := range []struct {
+		env  string
+		want int
+		ok   bool
+	}{
+		{"", 0, true},
+		{first, 1, true},
+		{first + "," + second, 2, true},
+		{"not-a-key", 0, false},
+		{strings.Repeat("A", 42), 0, false},
+		{first + "=", 0, false},
+		{first + "\n", 0, false},
+		{first + ",", 0, false},
+		{first + ", " + second, 0, false},
+	} {
+		t.Setenv("EPUB_WEB_STORAGE_ENCRYPTION_KEY", tc.env)
+		keys, err := StorageEncryptionKeys()
+		if len(keys) != tc.want || (err == nil) != tc.ok {
+			t.Errorf("%q: got %d keys, %v", tc.env, len(keys), err)
+		}
+		if err != nil && strings.Contains(err.Error(), first) {
+			t.Errorf("%q: the error reveals a key", tc.env)
+		}
+	}
+}
+
 func TestGCSSettings(t *testing.T) {
 	clearStorageEnv(t)
 	t.Setenv("EPUB_WEB_GCS_BUCKET", "temporary-books.example")

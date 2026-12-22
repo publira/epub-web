@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import type { BuildImageOptions } from "#lib/build";
 import type { BuildImageQuality } from "#lib/build-quality";
 import { getRotatedDimensions } from "#lib/build-viewport";
@@ -5,7 +7,9 @@ import type { BuildPagePreview, Dimensions } from "#lib/build-viewport";
 import { getResizedImageDimensions } from "#lib/image";
 import type { PreviewImageDimensions } from "#lib/image";
 
+import type { ImagePreview } from "./image-preview-cards";
 import type { BuildThumbnailURLs } from "./use-build-thumbnails";
+import { useSourceURL } from "./use-source-url";
 
 export interface BuildImagePreviewLayout {
   source?: PreviewImageDimensions;
@@ -199,6 +203,17 @@ export const BuildPageImage = ({
     canvas
   );
 };
+
+/** A page at full size, decrypting a stored source for as long as it is shown. */
+export const BuildViewerPageImage = ({
+  source,
+  ...props
+}: Omit<
+  ComponentProps<typeof BuildPageImage>,
+  "thumbnail" | "thumbnailWidth" | "url"
+> & {
+  source?: Pick<ImagePreview, "file" | "url">;
+}) => <BuildPageImage {...props} url={useSourceURL(source)} />;
 
 export const BuildImageThumbnail = ({
   layout,

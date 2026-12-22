@@ -381,7 +381,7 @@ func TestManifestFitsFullDraftAndExtractionAllowances(t *testing.T) {
 				p.Extracted[file.ID] = file
 			}
 		} else {
-			p.Mode = Build
+			p.Mode = encryptedBuild + "0123456789abcdef"
 			p.BuildOutputs = map[uuid.UUID]bool{uuid.NewV4(): true}
 			inputCount = buildAssets / buildProjects
 			if i-extractProjects < buildAssets%buildProjects {

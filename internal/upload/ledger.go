@@ -98,7 +98,9 @@ type project struct {
 }
 
 type asset struct {
-	Name      string
+	Name string
+	// Size is that of the stored object, which exceeds the file's by the
+	// envelope of an encrypted input.
 	Size      int64
 	Attempts  int
 	Discarded bool
@@ -325,6 +327,10 @@ func (s Service) project(state *ledger, id uuid.UUID, mode Mode, create bool) (*
 		if p != nil && p.Discarded {
 			return nil, ErrMissing
 		}
+		recorded, err := recordedMode(mode)
+		if err != nil {
+			return nil, err
+		}
 		now := s.now()
 		active := 0
 		for _, existing := range state.Projects {
@@ -339,11 +345,11 @@ func (s Service) project(state *ledger, id uuid.UUID, mode Mode, create bool) (*
 			p = &project{Assets: make(map[uuid.UUID]asset)}
 			state.Projects[id] = p
 		}
-		p.Mode = mode
+		p.Mode = recorded
 		// No PUTs have been issued for this project yet.
 		p.PutExpires = now
 	}
-	if p == nil || p.Discarded || (mode != "" && p.Mode != mode) {
+	if p == nil || p.Discarded || !p.Mode.recognized() || (mode != "" && p.Mode.purpose() != mode) {
 		return nil, ErrMissing
 	}
 	return p, nil
