@@ -53,7 +53,7 @@ The matcher in `proxy.go` leaves out the API, so uploads never pass through the 
 
 API errors go through `newBadRequestError` / `newRequestTimeoutError` and `writeJSONError`, so clients always get `{"code", "message"}`. Do not call `http.Error` on an API route. Logging is `log/slog` with key-value attributes.
 
-Classify what `publira/epub` reports through `internal/finding`. It is the only package that may match the library's message text, and its tests take each message from the library.
+Classify what `publira/epub` reports through `internal/finding`. It matches the library's error types, and its tests take each finding from the library. Do not match message text anywhere.
 
 ### Image work
 

@@ -343,22 +343,13 @@ func splitBuildImage(img image.Image, firstSpread string) ([]image.Image, error)
 
 func addBuildPage(doc *epub.Document, reader io.ReaderAt, size int64, spread string, viewport image.Point, cover bool) error {
 	if cover {
-		var err error
+		// The submitted spine order is authoritative, so a later image can be
+		// the cover.
 		if viewport == (image.Point{}) {
-			_, _, err = doc.SetCover(reader, size)
-		} else {
-			_, _, err = doc.SetCoverWithViewport(reader, size, viewport.X, viewport.Y)
+			_, _, err := doc.AddCoverPageWithAsset(reader, size, "center")
+			return err
 		}
-		if err == nil && len(doc.Pages) > 1 {
-			// SetCover inserts at the front. The submitted spine order is
-			// authoritative when a later image was marked as the cover.
-			coverPage := doc.Pages[0]
-			copy(doc.Pages, doc.Pages[1:])
-			doc.Pages[len(doc.Pages)-1] = coverPage
-			for i, page := range doc.Pages {
-				page.Order = i
-			}
-		}
+		_, _, err := doc.AddCoverPageWithAssetViewport(reader, size, viewport.X, viewport.Y, "center")
 		return err
 	}
 	if viewport == (image.Point{}) {

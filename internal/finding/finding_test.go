@@ -40,8 +40,8 @@ type validationCase struct {
 	want  Code
 }
 
-// Every message comes from the installed library, so an update that rewords one
-// fails here instead of turning the finding into Other.
+// Every finding comes from the installed library, so an update that changes the
+// type of one fails here instead of turning the finding into Other.
 func TestFromValidation(t *testing.T) {
 	const imagePath = "item/image/p-001.jpg"
 	style := &epub.Asset{MimeType: "text/css"}
@@ -126,16 +126,16 @@ func TestFromDecodeWarning(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(doc.Warnings) != 1 {
-				t.Fatalf("warnings = %q, want exactly one", doc.Warnings)
+			if len(doc.WarningErrors) != 1 {
+				t.Fatalf("warnings = %q, want exactly one", doc.WarningErrors)
 			}
-			if got := FromDecodeWarning(doc.Warnings[0]); got != test.want {
-				t.Fatalf("code = %q for %q, want %q", got, doc.Warnings[0], test.want)
+			if got := FromDecodeWarning(doc.WarningErrors[0]); got != test.want {
+				t.Fatalf("code = %q for %q, want %q", got, doc.WarningErrors[0], test.want)
 			}
 		})
 	}
 
-	if got := FromDecodeWarning("unrecognized warning"); got != Other {
+	if got := FromDecodeWarning(errors.New("unrecognized warning")); got != Other {
 		t.Fatalf("unrecognized warning = %q, want %q", got, Other)
 	}
 }

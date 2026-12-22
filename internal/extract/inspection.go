@@ -80,9 +80,11 @@ func Inspect(ctx context.Context, input Input) (*Inspection, error) {
 		return nil, err
 	}
 	report := &Inspection{Findings: []Finding{}}
-	reader, pkg, err := prepareEPUB(ctx, input, size)
-	report.Version = inspectionText(pkg.Version)
+	reader := archiveReader{ctx, input}
+	entries, err := openExtractArchive(reader, size)
 	if err == nil {
+		pkg := readPackageMarkup(entries)
+		report.Version = inspectionText(pkg.Version)
 		for _, item := range pkg.Items {
 			href := strings.TrimSpace(item.Href)
 			if ref, parseErr := url.Parse(href); parseErr == nil &&
@@ -92,7 +94,7 @@ func Inspect(ctx context.Context, input Input) (*Inspection, error) {
 			}
 		}
 		var doc *epub.Document
-		doc, err = decodePreparedEPUB(reader, size)
+		doc, err = decodeEPUB(reader, size)
 		if err == nil {
 			report.inspectDocument(ctx, doc, pkg.Spine.Direction)
 		}
@@ -111,8 +113,11 @@ func (r *Inspection) addDecodeFailure(err error) {
 	var assetCount *epub.MaxAssetCountExceededError
 	var assetSize *epub.MaxIndividualAssetSizeExceededError
 	var totalSize *epub.MaxTotalUncompressedSizeExceededError
+	var markupSize *epub.MaxMarkupFileSizeExceededError
+	var spineMarkupSize *epub.MaxSpineMarkupSizeExceededError
 	if errors.Is(err, errExtractBounds) || errors.As(err, &assetCount) ||
-		errors.As(err, &assetSize) || errors.As(err, &totalSize) {
+		errors.As(err, &assetSize) || errors.As(err, &totalSize) ||
+		errors.As(err, &markupSize) || errors.As(err, &spineMarkupSize) {
 		r.add("archiveLimit", "error", "", 0)
 		return
 	}
@@ -160,7 +165,7 @@ func (r *Inspection) inspectDocument(ctx context.Context, doc *epub.Document, di
 	if doc.Metadata.Title == "" || doc.Metadata.Language == "" || doc.Metadata.Identifier == "" {
 		r.add("missingMetadata", "warning", "", 0)
 	}
-	for _, warning := range doc.Warnings {
+	for _, warning := range doc.WarningErrors {
 		code := "packageWarning"
 		switch finding.FromDecodeWarning(warning) {
 		case finding.DuplicateManifest:
@@ -255,8 +260,7 @@ func (r *Inspection) inspectAssets(ctx context.Context, doc *epub.Document) map[
 				summary.Images = append(summary.Images, detail)
 			}
 		}
-		// Pass a fixed path, since some messages are classified by their text.
-		for _, warning := range profile.ValidateAsset("asset", &profileAsset) {
+		for _, warning := range profile.ValidateAsset(href, &profileAsset) {
 			code := "kindleWarning"
 			switch finding.FromValidation(warning) {
 			case finding.ProgressiveJPEG:
