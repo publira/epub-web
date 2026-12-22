@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/finding"
 	"github.com/publira/epub/profile/ebpaj"
 	"github.com/publira/epub/profile/kadokawa"
 	"github.com/publira/epub/profile/kindle"
@@ -75,21 +76,21 @@ func checkProfile(ctx context.Context, profile string, doc *epub.Document) (*Pro
 	report := &ProfileReport{Profile: profile, Findings: []ProfileFinding{}}
 	add := func(code, severity, href string) {
 		for i := range report.Findings {
-			finding := &report.Findings[i]
-			if finding.Code == code && finding.Severity == severity {
-				finding.Count++
+			existing := &report.Findings[i]
+			if existing.Code == code && existing.Severity == severity {
+				existing.Count++
 				return
 			}
 		}
 		report.Findings = append(report.Findings, ProfileFinding{Code: code, Severity: severity, Count: 1, Path: href})
 	}
-	check := func(href string, findings []error) {
-		for _, finding := range findings {
+	check := func(href string, results []error) {
+		for _, result := range results {
 			severity := "error"
-			if _, ok := errors.AsType[*epub.ValidationWarningError](finding); ok {
+			if _, ok := errors.AsType[*epub.ValidationWarningError](result); ok {
 				severity = "warning"
 			}
-			add(profileFindingCode(finding), severity, href)
+			add(string(finding.FromValidation(result)), severity, href)
 		}
 	}
 
@@ -116,33 +117,4 @@ func checkProfile(ctx context.Context, profile string, doc *epub.Document) (*Pro
 		check(href, validator.ValidateAsset(href, &asset))
 	}
 	return report, ctx.Err()
-}
-
-func profileFindingCode(err error) string {
-	if _, ok := errors.AsType[*epub.ImageFileSizeTooLargeError](err); ok {
-		return "imageSize"
-	}
-	if _, ok := errors.AsType[*epub.ImagePixelCountExceededError](err); ok {
-		return "imagePixels"
-	}
-	if _, ok := errors.AsType[*epub.ProgressiveJPEGNotAllowedError](err); ok {
-		return "progressiveJPEG"
-	}
-
-	// The installed library also returns plain English errors and warnings.
-	message := err.Error()
-	switch {
-	case strings.HasPrefix(message, "asset path "):
-		return "assetPath"
-	case strings.HasPrefix(message, "image path "):
-		return "imageName"
-	case strings.HasPrefix(message, "XHTML file "):
-		return "xhtmlSize"
-	case strings.Contains(message, "is a progressive JPEG"):
-		return "progressiveJPEG"
-	case strings.Contains(message, "exceeds Kindle"):
-		return "imageSize"
-	default:
-		return "other"
-	}
 }

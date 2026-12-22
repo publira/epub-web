@@ -53,6 +53,8 @@ The matcher in `proxy.go` leaves out the API, so uploads never pass through the 
 
 API errors go through `newBadRequestError` / `newRequestTimeoutError` and `writeJSONError`, so clients always get `{"code", "message"}`. Do not call `http.Error` on an API route. Logging is `log/slog` with key-value attributes.
 
+Classify what `publira/epub` reports through `internal/finding`. It is the only package that may match the library's message text, and its tests take each message from the library.
+
 ### Image work
 
 `EPUB_WEB_WORKERS` bounds parallel image validation, and each build transforms one input at a time. Build, extract, inspection, and selected-image ZIPs share the process-wide `EPUB_WEB_MAX_CONVERSIONS` limit. Acquire a slot after reading the request body and hold it through conversion and scratch cleanup. `EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES` caps each conversion spool. The multipart body and storage ledger retain their own limits.
