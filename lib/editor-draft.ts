@@ -4,13 +4,20 @@ import * as z from "zod";
 import { ApiError, toApiError } from "./mutations";
 
 const path = "/api/v1/uploads/draft";
+// The server's limit on a draft save, which applies after decompression.
 const maxDocumentBytes = 192 * 1024;
 // Leave headroom under Fetch's 64 KiB limit on outstanding keepalive bodies.
+// Ordinary saves only use it to decide when to compress.
 const maxKeepaliveBytes = 60 * 1024;
 
 interface DraftRequestBody {
   body: BodyInit;
   compressed?: boolean;
+}
+
+export interface DraftWrite {
+  id: string;
+  keepalive: boolean;
 }
 
 export const draftRefSchema = z.object({
@@ -88,16 +95,17 @@ export const resumeEditorDraft = async (status: DraftVersion) =>
     await request("POST", { body: JSON.stringify({ resume: version(status) }) })
   );
 
+/** Returns null if the draft exceeds the size limit for this kind of save. */
 export const encodeEditorDraft = (
   status: DraftVersion,
   document: DraftDocument | null,
-  writeId: string,
+  { id, keepalive }: DraftWrite,
   supersedes?: string
 ): DraftRequestBody | null => {
   const body = JSON.stringify({
     ...version(status),
     document,
-    writeId,
+    writeId: id,
     supersedes,
   });
   const bytes = new TextEncoder().encode(body);
@@ -108,9 +116,9 @@ export const encodeEditorDraft = (
     return { body };
   }
   const compressed = gzipSync(bytes);
-  return compressed.byteLength <= maxKeepaliveBytes
-    ? { body: compressed, compressed: true }
-    : null;
+  return keepalive && compressed.byteLength > maxKeepaliveBytes
+    ? null
+    : { body: compressed, compressed: true };
 };
 
 export const saveEditorDraft = async (

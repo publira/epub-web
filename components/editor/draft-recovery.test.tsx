@@ -6,6 +6,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import { gunzipSync } from "fflate";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -682,6 +683,62 @@ describe(DraftRecovery, () => {
     }).toMatchObject({
       alert: null,
       status: expect.stringContaining("Draft saved until"),
+    });
+  });
+
+  it("keeps the last ordinary save when the draft is too large for keepalive", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ ...savedStatus(), saved: false }))
+      .mockResolvedValueOnce(Response.json(savedStatus()))
+      .mockResolvedValueOnce(Response.json(savedStatus()));
+    vi.stubGlobal("fetch", fetcher);
+    const drafts = await showEditor();
+    // Random hex stays above the 60 KiB keepalive limit even after gzip.
+    const description = Array.from({ length: 4096 }, () =>
+      crypto.randomUUID().replaceAll("-", "")
+    ).join("");
+    const values = getEmptyBuildValues();
+    const edit = (title: string) =>
+      act(() =>
+        drafts.set("build.values", {
+          ...values,
+          metadata: { ...values.metadata, description },
+          title,
+        })
+      );
+
+    edit("Saved");
+    await advanceAutosave();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    edit("Leaving");
+    await act(() => window.dispatchEvent(new Event("pagehide")));
+    expect({
+      alert: screen.queryByRole("alert"),
+      requests: fetcher.mock.calls.length,
+      status: screen.queryByText(/Draft saved until/u)?.textContent,
+    }).toStrictEqual({
+      alert: null,
+      requests: 2,
+      status: expect.stringContaining("Draft saved until"),
+    });
+
+    // A page restored from the back/forward cache saves the skipped edits.
+    await advanceAutosave();
+    const [, request] = fetcher.mock.lastCall ?? [];
+    const saved = JSON.parse(
+      new TextDecoder().decode(gunzipSync(request?.body as Uint8Array))
+    ) as unknown;
+    expect({
+      alert: screen.queryByRole("alert"),
+      keepalive: request?.keepalive,
+      requests: fetcher.mock.calls.length,
+      saved,
+    }).toMatchObject({
+      alert: null,
+      keepalive: false,
+      requests: 3,
+      saved: { document: { editor: { build: { title: "Leaving" } } } },
     });
   });
 
