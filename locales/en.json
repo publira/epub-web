@@ -332,6 +332,7 @@
     "downloadBuild": "Download generated EPUB",
     "expired": "Your temporary session expired. Reload the page to start a new session.",
     "expires": "Available until {$time}.",
+    "incompatible": "This draft was saved by an older version of the app and can no longer be restored. Discard it to start a new draft.",
     "keepEditing": "Keep editing without autosave",
     "loadError": "Could not check for a saved draft.",
     "missingOutputs": "Some previous results are unavailable. Run the conversion again to recreate them.",

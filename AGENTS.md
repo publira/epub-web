@@ -63,6 +63,8 @@ API errors go through `newBadRequestError` / `newRequestTimeoutError` and `write
 
 Cache Components is on: each language and mode is prerendered with its layout and forms. The limits from the environment reach the client as a promise: only what shows them waits inside `<Suspense>` with a skeleton, and event handlers await it, so keep request-time reads out of the shell. Switching the language or the mode is a `<Link replace>` navigation, and the forms keep their state in `components/editor/editor-state.tsx`, since Next.js mounts them again under another `[locale]` or shows a page it kept hidden.
 
+A saved draft outlives a deploy, and one that fails the editor schema in `lib/editor-draft-values.ts` can only be discarded. Give a new field `.default()` or `.catch()`, or bump the document version with a migration, and leave the version 1 fixture in `components/editor/draft-recovery.test.tsx` as it is.
+
 The React Compiler is enabled, so do not hand-write `useMemo`, `useCallback`, or `memo` for performance.
 
 ### Localization

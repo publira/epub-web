@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import {
   discardEditorDraft,
   encodeEditorDraft,
@@ -32,6 +34,8 @@ interface RecoveryView {
   phase: Phase;
   busy?: boolean;
   error?: DraftError;
+  /** The saved draft does not match the editor schema, so only discarding it helps. */
+  incompatible?: boolean;
   status?: DraftStatus;
   missing?: ReturnType<typeof restoreDraft>;
 }
@@ -282,6 +286,12 @@ export class EditorDraftRecovery {
         )
       );
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        // Parsing the same document again fails the same way, so a retry
+        // cannot help.
+        this.publish({ ...this.view, busy: false, incompatible: true });
+        return;
+      }
       this.publish({
         ...this.view,
         busy: false,
@@ -317,6 +327,8 @@ export class EditorDraftRecovery {
         } else {
           this.publish({
             error: message,
+            incompatible:
+              this.view.incompatible && current.revision === status.revision,
             phase: "offer",
             status: current,
           });

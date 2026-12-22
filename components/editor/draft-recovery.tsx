@@ -30,6 +30,7 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
   const [inspecting] = useDraftState("extract.inspecting", false);
   const [downloading] = useDraftState("extract.downloading", false);
   const editorBusy = building || extracting || inspecting || downloading;
+  const resumable = !status?.deleting && !view.incompatible;
   const handleResume = recovery.resume;
   const handleDiscard = recovery.discard;
   const handleContinue = recovery.continueWithoutRecovery;
@@ -40,9 +41,14 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
         {t(status?.deleting ? "draft.deleting" : "draft.available")}
       </h2>
       <p className="m-0 text-sm">{t("draft.expires", { time: expires })}</p>
-      {!status?.deleting && (
+      {resumable && (
         <p className="m-0 text-sm" id={resumeWarning}>
           {t(editorBusy ? "draft.resumeWaiting" : "draft.resumeWarning")}
+        </p>
+      )}
+      {view.incompatible && !status?.deleting && (
+        <p role="alert" className="m-0 text-sm text-destructive">
+          {t("draft.incompatible")}
         </p>
       )}
       {error && (
@@ -51,19 +57,19 @@ const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
         </p>
       )}
       <div className="flex flex-wrap gap-2">
+        {resumable && (
+          <Button
+            aria-describedby={resumeWarning}
+            disabled={busy || editorBusy}
+            onClick={handleResume}
+          >
+            {t("draft.resume")}
+          </Button>
+        )}
         {!status?.deleting && (
-          <>
-            <Button
-              aria-describedby={resumeWarning}
-              disabled={busy || editorBusy}
-              onClick={handleResume}
-            >
-              {t("draft.resume")}
-            </Button>
-            <Button disabled={busy} onClick={handleContinue} variant="outline">
-              {t("draft.keepEditing")}
-            </Button>
-          </>
+          <Button disabled={busy} onClick={handleContinue} variant="outline">
+            {t("draft.keepEditing")}
+          </Button>
         )}
         <Button disabled={busy} onClick={handleDiscard} variant="destructive">
           {t(status?.deleting ? "draft.retry" : "draft.discard")}
