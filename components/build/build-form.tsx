@@ -487,6 +487,7 @@ export const BuildForm = () => {
         assets.filter(isBuildAsset),
         true
       ),
+      coverAssetId: values.coverAssetId === id ? "" : values.coverAssetId,
     });
   };
 
@@ -517,7 +518,12 @@ export const BuildForm = () => {
 
   const handleRemoveAllImages = () => {
     clearMessages();
-    draft.write({ ...draft.read(), buildAssets: [], chapters: [] });
+    draft.write({
+      ...draft.read(),
+      buildAssets: [],
+      chapters: [],
+      coverAssetId: "",
+    });
   };
 
   const handleInsertBlank = async (afterId: string) => {
