@@ -1,3 +1,4 @@
+import type { AppConfig } from "./config";
 import { formatMiBFromBytes } from "./format";
 import { localized } from "./i18n";
 import type { LocalizedText } from "./i18n";
@@ -74,17 +75,16 @@ export const getBuildBlankPages = (entries: BuildEntry[]) => {
   });
 };
 
-export const validateSelectedBuildFiles = (
-  files: UploadSource[],
-  options: {
-    maxPages: number;
-    maxUploadMB: number;
-    maxAssetBytes: number;
-  }
+/** Checks a whole page list, blank pages included, against the limits. */
+export const validateBuildEntries = (
+  entries: BuildEntry[],
+  options: Pick<AppConfig, "maxAssetBytes" | "maxPages" | "maxUploadMB">
 ): LocalizedText | null => {
-  if (options.maxPages > 0 && files.length > options.maxPages) {
+  if (options.maxPages > 0 && entries.length > options.maxPages) {
     return localized("error.pageLimit.known", { max: options.maxPages });
   }
+
+  const files = entries.filter(isBuildAsset).map(({ file }) => file);
 
   if (options.maxUploadMB > 0) {
     const maxUploadBytes = options.maxUploadMB * 1024 * 1024;

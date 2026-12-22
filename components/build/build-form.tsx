@@ -42,7 +42,7 @@ import {
   createBuildBlank,
   isBuildAsset,
   isBuildImageFile,
-  validateSelectedBuildFiles,
+  validateBuildEntries,
 } from "#lib/build";
 import type {
   BuildEntry,
@@ -206,20 +206,10 @@ export const BuildForm = () => {
   const getBuildClientValidationError = async (
     entries: BuildEntry[]
   ): Promise<LocalizedText | null> => {
-    const files = entries.filter(isBuildAsset).map(({ file }) => file);
-    if (files.length === 0) {
+    if (!entries.some(isBuildAsset)) {
       return localized("error.noImagesProvided");
     }
-
-    const { maxAssetBytes, maxPages, maxUploadMB } = await config;
-    if (maxPages > 0 && entries.length > maxPages) {
-      return localized("error.pageLimit.known", { max: maxPages });
-    }
-    return validateSelectedBuildFiles(files, {
-      maxAssetBytes,
-      maxPages,
-      maxUploadMB,
-    });
+    return validateBuildEntries(entries, await config);
   };
 
   const setClientValidationError = (message: LocalizedText) => {
@@ -451,16 +441,17 @@ export const BuildForm = () => {
 
     // Another batch, or a language switch, may come while the limits are on
     // the way, so the batch joins the draft as it is then.
-    const { maxPages } = await config;
+    const limits = await config;
     const values = draft.read();
     const nextAssets = [
       ...values.buildAssets,
       ...imageFiles.toSorted(compareFilesByName).map(createBuildAsset),
     ];
-    if (maxPages > 0 && nextAssets.length > maxPages) {
-      setClientValidationError(
-        localized("error.pageLimit.known", { max: maxPages })
-      );
+    const limitError = validateBuildEntries(nextAssets, limits);
+    if (limitError) {
+      // The page list stays as it was, so this does not block its submission.
+      setError(limitError);
+      setSuccess(null);
       return;
     }
 
@@ -527,26 +518,25 @@ export const BuildForm = () => {
   };
 
   const handleInsertBlank = async (afterId: string) => {
-    const { maxPages } = await config;
+    const limits = await config;
     const values = draft.read();
     const index = values.buildAssets.findIndex(({ id }) => id === afterId);
     if (isSubmitting || index === -1) {
       return;
     }
-    if (maxPages > 0 && values.buildAssets.length >= maxPages) {
-      setError(localized("error.pageLimit.known", { max: maxPages }));
+    const nextAssets = values.buildAssets.toSpliced(
+      index + 1,
+      0,
+      createBuildBlank()
+    );
+    const limitError = validateBuildEntries(nextAssets, limits);
+    if (limitError) {
+      setError(limitError);
       setSuccess(null);
       return;
     }
     clearMessages();
-    draft.write({
-      ...values,
-      buildAssets: values.buildAssets.toSpliced(
-        index + 1,
-        0,
-        createBuildBlank()
-      ),
-    });
+    draft.write({ ...values, buildAssets: nextAssets });
   };
 
   const sortImages = (

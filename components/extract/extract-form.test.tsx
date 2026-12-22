@@ -12,7 +12,7 @@ import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
-import { createBuildAsset } from "#lib/build";
+import { createBuildAsset, createBuildBlank } from "#lib/build";
 import { getEmptyBuildValues } from "#lib/build-draft";
 import type { AppConfig } from "#lib/config";
 import { captureDraft } from "#lib/editor-draft-values";
@@ -123,7 +123,8 @@ const warningReport = () =>
 /** Shows the form without object storage, with the server's `responses`. */
 const showExtractForm = async (
   responses: Record<string, () => Response>,
-  drafts = createDrafts()
+  drafts = createDrafts(),
+  config = limits
 ) => {
   vi.stubGlobal(
     "fetch",
@@ -138,8 +139,8 @@ const showExtractForm = async (
   });
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   await act(async () => {
-    render(extractFormTree("en", limits, drafts));
-    await limits;
+    render(extractFormTree("en", config, drafts));
+    await config;
   });
   return drafts;
 };
@@ -536,9 +537,7 @@ describe("extract form", () => {
       screen.getByRole("button", { name: "Download selected images" })
     );
     await waitFor(() => expect(downloads).toHaveBeenCalledOnce());
-    fireEvent.click(
-      screen.getByRole("button", { name: "Add selected images to Build" })
-    );
+    await clickButton("Add selected images to Build");
 
     const source = (id: string) => ({
       id,
@@ -786,5 +785,85 @@ describe("extract form", () => {
 
     await clickButton("Clear selection");
     expect(screen.queryByRole("link", { name: "Open Build" })).toBeNull();
+  });
+
+  it("moves nothing when the selection would exceed a Build limit", async () => {
+    const drafts = createDrafts();
+    const values = {
+      ...getEmptyBuildValues(),
+      buildAssets: [
+        createBuildAsset(
+          new File(["image"], "existing.png", { type: "image/png" })
+        ),
+        createBuildBlank(),
+      ],
+    };
+    drafts.set("build.values", values);
+    await showExtractForm(
+      { "/api/extract": () => extractedZip(2) },
+      drafts,
+      limits.then((config) => ({ ...config, maxPages: 3 }))
+    );
+    await selectEpub("book.epub");
+    await clickButton("Extract images");
+    await screen.findByText("0 of 2 selected");
+    await clickButton("Select all");
+    await clickButton("Add selected images to Build");
+
+    expect(screen.getByText("An EPUB can have up to 3 pages.")).toBeTruthy();
+    expect(drafts.get("build.values")).toBe(values);
+    expect({
+      imported: drafts.has("build.import"),
+      link: screen.queryByRole("link", { name: "Open Build" }),
+    }).toStrictEqual({ imported: false, link: null });
+
+    await act(() => {
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Select page-2.png" })
+      );
+    });
+    await clickButton("Add selected images to Build");
+
+    expect(screen.queryByText("An EPUB can have up to 3 pages.")).toBeNull();
+    expect(drafts.get("build.values")).toMatchObject({
+      buildAssets: [...values.buildAssets, { file: { name: "page-1.png" } }],
+    });
+  });
+
+  it("checks a transfer against the Build pages as they are when the limits arrive", async () => {
+    const drafts = createDrafts();
+    const waiting = Promise.withResolvers<AppConfig>();
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:page");
+    drafts.set("extract.result", {
+      images: [
+        {
+          blob: new Blob(["image"]),
+          mimeType: "image/png",
+          name: "page-1.png",
+          url: "blob:page-1",
+        },
+      ],
+      readingDirection: "ltr",
+      spreadStartIndex: 0,
+      title: "Source title",
+      zipFilename: "extracted.zip",
+    });
+    await act(() => {
+      render(extractFormTree("en", waiting.promise, drafts));
+    });
+    await clickButton("Select all");
+    await clickButton("Add selected images to Build");
+    const values = {
+      ...getEmptyBuildValues(),
+      buildAssets: [createBuildBlank()],
+    };
+    await act(async () => {
+      drafts.set("build.values", values);
+      waiting.resolve({ ...(await limits), maxPages: 1 });
+      await waiting.promise;
+    });
+
+    expect(screen.getByText("An EPUB can have up to 1 page.")).toBeTruthy();
+    expect(drafts.get("build.values")).toBe(values);
   });
 });
