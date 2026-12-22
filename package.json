@@ -28,7 +28,7 @@
     "@publira/comic-viewer": "1.0.2",
     "@publira/intl": "0.1.2",
     "@tanstack/react-form": "1.33.6",
-    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-query": "5.108.9",
     "@tanstack/react-store": "0.11.4",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
