@@ -14,6 +14,7 @@ import (
 
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/config"
+	"github.com/publira/epub-web/internal/finding"
 	"github.com/publira/epub/profile/kindle"
 )
 
@@ -161,13 +162,13 @@ func (r *Inspection) inspectDocument(ctx context.Context, doc *epub.Document, di
 	}
 	for _, warning := range doc.Warnings {
 		code := "packageWarning"
-		switch {
-		case strings.HasPrefix(warning, "duplicate manifest"):
+		switch finding.FromDecodeWarning(warning) {
+		case finding.DuplicateManifest:
 			code = "duplicateManifest"
-		case strings.HasPrefix(warning, "archive file "):
+		case finding.UndeclaredFile:
 			// EPUB permits extra container metadata such as META-INF/encryption.xml.
 			continue
-		case strings.HasPrefix(warning, "could not read table of contents"):
+		case finding.Navigation:
 			code = "navigation"
 		}
 		r.add(code, "warning", "", 0)
@@ -254,16 +255,15 @@ func (r *Inspection) inspectAssets(ctx context.Context, doc *epub.Document) map[
 				summary.Images = append(summary.Images, detail)
 			}
 		}
-		// The profile currently supplies English warning strings without codes.
-		// Pass a fixed path and map its messages to localized findings.
+		// Pass a fixed path, since some messages are classified by their text.
 		for _, warning := range profile.ValidateAsset("asset", &profileAsset) {
 			code := "kindleWarning"
-			switch {
-			case strings.Contains(warning.Error(), "is a progressive JPEG"):
+			switch finding.FromValidation(warning) {
+			case finding.ProgressiveJPEG:
 				code = "kindleProgressive"
-			case strings.Contains(warning.Error(), "exceeds Kindle"):
+			case finding.ImageSize:
 				code = "kindleImageSize"
-			case strings.HasPrefix(warning.Error(), "XHTML file "):
+			case finding.XHTMLSize:
 				code = "kindleXHTMLSize"
 			}
 			r.add(code, "warning", href, 0)
