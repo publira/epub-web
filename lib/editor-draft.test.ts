@@ -17,8 +17,13 @@ const makeDocument = (text: string) => ({
   refs: [],
   version: 1 as const,
 });
-const encode = (value: string) =>
-  encodeEditorDraft(status, makeDocument(value), writeId, supersedes);
+const encode = (value: string, keepalive: boolean) =>
+  encodeEditorDraft(
+    status,
+    makeDocument(value),
+    { id: writeId, keepalive },
+    supersedes
+  );
 const emptyWireSize = JSON.stringify({
   ...status,
   document: makeDocument(""),
@@ -29,17 +34,20 @@ const keepaliveLimit = 60 * 1024;
 const documentLimit = 192 * 1024;
 
 describe(encodeEditorDraft, () => {
-  it("uses plain JSON through the keepalive limit and compresses above it", async () => {
+  it.each([
+    { keepalive: false, label: "an ordinary" },
+    { keepalive: true, label: "a keepalive" },
+  ])("compresses $label save above 60 KiB", async ({ keepalive }) => {
     const remaining = keepaliveLimit - emptyWireSize;
     const text =
       "é".repeat(Math.floor(remaining / 2)) + "a".repeat(remaining % 2);
-    const plain = encode(text);
+    const plain = encode(text, keepalive);
     expect(plain?.compressed).toBeUndefined();
     const plainBytes = await new Response(plain?.body).bytes();
     expect(plainBytes.byteLength).toBe(keepaliveLimit);
 
     const larger = `${text}a`;
-    const zipped = encode(larger);
+    const zipped = encode(larger, keepalive);
     expect(zipped?.compressed).toBeTruthy();
     const body = await new Response(zipped?.body).bytes();
     expect(body.byteLength).toBeLessThanOrEqual(keepaliveLimit);
@@ -54,17 +62,30 @@ describe(encodeEditorDraft, () => {
     });
   });
 
-  it("accepts the exact document limit and rejects one byte above it", () => {
-    const text = "a".repeat(documentLimit - emptyWireSize);
-    expect(encode(text)?.compressed).toBeTruthy();
-    expect(encode(`${text}a`)).toBeNull();
-  });
+  it.each([
+    { keepalive: false, label: "an ordinary" },
+    { keepalive: true, label: "a keepalive" },
+  ])(
+    "accepts $label save at the exact document limit and rejects one byte above it",
+    ({ keepalive }) => {
+      const text = "a".repeat(documentLimit - emptyWireSize);
+      expect(encode(text, keepalive)?.compressed).toBeTruthy();
+      expect(encode(`${text}a`, keepalive)).toBeNull();
+    }
+  );
 
-  it("rejects a document that still exceeds the keepalive limit after gzip", () => {
+  it("applies the keepalive limit after gzip only to keepalive saves", async () => {
     const text = Array.from({ length: 2048 }, (_, index) =>
       createHash("sha256").update(String(index)).digest("hex")
     ).join("");
     expect(text.length + emptyWireSize).toBeLessThan(documentLimit);
-    expect(encode(text)).toBeNull();
+    expect(encode(text, true)).toBeNull();
+    const ordinary = encode(text, false);
+    expect(ordinary?.compressed).toBeTruthy();
+    const body = await new Response(ordinary?.body).bytes();
+    expect(body.byteLength).toBeGreaterThan(keepaliveLimit);
+    expect(
+      JSON.parse(new TextDecoder().decode(gunzipSync(body)))
+    ).toMatchObject({ document: makeDocument(text) });
   });
 });

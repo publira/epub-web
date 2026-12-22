@@ -7,7 +7,7 @@ import {
   resumeEditorDraft,
   saveEditorDraft,
 } from "./editor-draft";
-import type { DraftStatus } from "./editor-draft";
+import type { DraftStatus, DraftWrite } from "./editor-draft";
 import { captureDraft, restoreDraft } from "./editor-draft-values";
 import type { Drafts } from "./editor-drafts";
 import { ApiError } from "./mutations";
@@ -87,7 +87,7 @@ export class EditorDraftRecovery {
   private readonly queues = new Map<UploadQueue, () => void>();
   private view = initialRecovery;
   private started = false;
-  private inFlight?: { id: string; keepalive: boolean };
+  private inFlight?: DraftWrite;
   private timer?: ReturnType<typeof setTimeout>;
   private expiry?: ReturnType<typeof setTimeout>;
   private attempted = "";
@@ -217,13 +217,20 @@ export class EditorDraftRecovery {
     if (snapshot === this.attempted && !retry && !previous) {
       return;
     }
-    this.attempted = snapshot;
     const current = { id: crypto.randomUUID(), keepalive: leaving };
-    const body = encodeEditorDraft(status, document, current.id, previous?.id);
+    const body = encodeEditorDraft(status, document, current, previous?.id);
     if (!body) {
+      if (leaving) {
+        // The last ordinary save stays recoverable. If the page returns from
+        // the back/forward cache, an ordinary save picks up these edits.
+        this.scheduleSave();
+        return;
+      }
+      this.attempted = snapshot;
       this.publish({ ...this.view, error: "draft.quota" });
       return;
     }
+    this.attempted = snapshot;
 
     // A normal request may be canceled when the page navigates away. Hand
     // off the newest snapshot even while that earlier request is pending.
