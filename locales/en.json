@@ -353,7 +353,8 @@
     "epub": "EPUB file",
     "epubPicker": {
       "cta": "Select or drop an EPUB file",
-      "helper": "Click or drag and drop to choose an EPUB file"
+      "helper": "Click or drag and drop to choose an EPUB file",
+      "replace": "Choose another EPUB file"
     },
     "error": {
       "selectEpub": "Please select an EPUB file to extract."
@@ -365,19 +366,26 @@
     "selectedNone": "None",
     "submit": "Extract images",
     "submitting": "Extracting...",
-    "success": ".input {$count :number}\n.match $count\none {{Extracted {$count} image.}}\n* {{Extracted {$count} images.}}"
+    "success": ".input {$count :number}\n.match $count\none {{Extracted {$count} image.}}\n* {{Extracted {$count} images.}}",
+    "source": "Source: {$name}",
+    "reset": "Clear results"
   },
   "gallery": {
     "download": "Download",
-    "downloadAll": "Download all",
+    "downloadAll": "Download all images",
     "heading": "Extracted images ({$count :number})",
-    "downloadSelected": "Download selected",
+    "downloadSelected": "Download selected images",
     "select": "Select",
     "selectImage": "Select {$name}",
-    "transfer": "Add to Build",
+    "transfer": "Add selected images to Build",
     "transferred": ".input {$count :number}\n.match $count\none {{{$count} image added to Build.}}\n* {{{$count} images added to Build.}}",
     "transferredWithMetadata": ".input {$count :number}\n.match $count\none {{Added {$count} image to Build. Open Build to review the source EPUB settings.}}\n* {{Added {$count} images to Build. Open Build to review the source EPUB settings.}}",
-    "cover": "Cover"
+    "cover": "Cover",
+    "downloadImage": "Download {$name}",
+    "selectedCount": "{$selected :number} of {$total :number} selected",
+    "selectAll": "Select all",
+    "clearSelection": "Clear selection",
+    "openBuild": "Open Build"
   },
   "inspection": {
     "cover": "Cover",
@@ -463,7 +471,12 @@
     "unavailable": "Unavailable",
     "version": "EPUB version {$version}",
     "viewport": ".input {$pages :number}\n.match $pages\none {{{$width :number} × {$height :number} px · {$pages} spine entry}}\n* {{{$width :number} × {$height :number} px · {$pages} spine entries}}",
-    "viewports": "Fixed-layout viewports"
+    "viewports": "Fixed-layout viewports",
+    "counts": {
+      "error": "Errors: {$count :number}",
+      "info": "Information: {$count :number}",
+      "warning": "Warnings: {$count :number}"
+    }
   },
   "limits": {
     "assetSize": "Up to {$size} per image",

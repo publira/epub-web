@@ -380,6 +380,7 @@ describe(DraftRecovery, () => {
       })),
       project,
       readingDirection: "ltr",
+      sourceName: "source.epub",
       spreadStartIndex: 0,
       title: "Recovered book",
       zipFilename: "book.zip",
@@ -392,6 +393,7 @@ describe(DraftRecovery, () => {
     expect(second.get("extract.result")).toMatchObject({
       chapters,
       images: [{ source: { id: kept }, sourceIndex: 1 }],
+      sourceName: "source.epub",
     });
   });
 

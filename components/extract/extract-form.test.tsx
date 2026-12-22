@@ -8,9 +8,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
+import { createBuildAsset } from "#lib/build";
+import { getEmptyBuildValues } from "#lib/build-draft";
 import type { AppConfig } from "#lib/config";
 import { captureDraft } from "#lib/editor-draft-values";
 import { createDrafts } from "#lib/editor-drafts";
@@ -26,6 +29,10 @@ vi.mock(import("next/navigation"), async (importOriginal) => ({
   useRouter: () =>
     ({ refresh: vi.fn<() => void>() }) as unknown as ReturnType<
       typeof import("next/navigation").useRouter
+    >,
+  useSearchParams: () =>
+    new URLSearchParams("lang=en&mode=extract") as ReturnType<
+      typeof import("next/navigation").useSearchParams
     >,
 }));
 
@@ -58,6 +65,84 @@ const extractFormTree = (
 
 const getEpubPicker = () =>
   document.querySelector<HTMLInputElement>("input[type=file]");
+
+const epub = (name: string) =>
+  new File(["epub"], name, { type: "application/epub+zip" });
+
+const selectEpub = (name: string) =>
+  act(() => {
+    fireEvent.change(getEpubPicker() as HTMLInputElement, {
+      target: { files: [epub(name)] },
+    });
+  });
+
+const clickButton = (name: string) =>
+  act(() => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  });
+
+const isDisabled = (name: string) =>
+  screen.getByRole<HTMLButtonElement>("button", { name }).disabled;
+
+const extractedZip = (count: number) =>
+  new Response(
+    zipSync({
+      "epub-web.json": strToU8(
+        JSON.stringify({
+          images: Array.from({ length: count }, (_, index) => ({
+            cover: index === 0,
+            mimeType: "image/png",
+            path: `images/page-${index + 1}.png`,
+          })),
+          metadata: { layout: "pre-paginated", title: "Source title" },
+          readingDirection: "ltr",
+          spreadStartIndex: 0,
+        })
+      ),
+      ...Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `images/${index}`,
+          strToU8("image"),
+        ])
+      ),
+    }),
+    { headers: { "X-EPUB-Extract-Metadata": "zip-v1" } }
+  );
+
+const warningReport = () =>
+  Response.json({
+    findings: [
+      { code: "missingCover", severity: "warning" },
+      { code: "webp", severity: "warning" },
+      { code: "navigation", severity: "error" },
+    ],
+    omittedFindings: 0,
+    version: "3.0",
+  });
+
+/** Shows the form without object storage, with the server's `responses`. */
+const showExtractForm = async (
+  responses: Record<string, () => Response>,
+  drafts = createDrafts()
+) => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof fetch>()
+      .mockImplementation((path) => Promise.resolve(responses[String(path)]()))
+  );
+  let created = 0;
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+    created += 1;
+    return `blob:${created}`;
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  await act(async () => {
+    render(extractFormTree("en", limits, drafts));
+    await limits;
+  });
+  return drafts;
+};
 
 describe("extract form", () => {
   afterEach(() => {
@@ -447,9 +532,13 @@ describe("extract form", () => {
       screen.getByRole("checkbox", { name: "Select page-2.png" })
     );
     fireEvent.click(first);
-    fireEvent.click(screen.getByRole("button", { name: "Download selected" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Download selected images" })
+    );
     await waitFor(() => expect(downloads).toHaveBeenCalledOnce());
-    fireEvent.click(screen.getByRole("button", { name: "Add to Build" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add selected images to Build" })
+    );
 
     const source = (id: string) => ({
       id,
@@ -513,5 +602,189 @@ describe("extract form", () => {
       body: { assets: [], project },
       retry: null,
     });
+  });
+
+  it("puts the images of an inspected EPUB before its collapsed report", async () => {
+    await showExtractForm({
+      "/api/extract": () => extractedZip(2),
+      "/api/v1/inspect": warningReport,
+    });
+    await selectEpub("book.epub");
+    await clickButton("Inspect EPUB");
+    const report = await screen.findByRole("heading", {
+      name: "EPUB inspection",
+    });
+    const details = report.closest("details");
+    expect(details?.open).toBeTruthy();
+
+    await clickButton("Extract images");
+    const heading = await screen.findByRole("heading", {
+      name: "Extracted images (2)",
+    });
+
+    expect({
+      cta: screen.queryByText("Choose another EPUB file") !== null,
+      focused: document.activeElement === heading,
+      open: details?.open,
+      sources: screen.getAllByText("Source: book.epub").length,
+      submit: screen.queryByRole("button", { name: "Extract images" }),
+      summary: details?.querySelector("summary")?.textContent,
+    }).toStrictEqual({
+      cta: true,
+      focused: true,
+      open: false,
+      // The picker, the report and the gallery name the EPUB they belong to.
+      sources: 3,
+      submit: null,
+      summary: "EPUB inspectionSource: book.epubErrors: 1Warnings: 2",
+    });
+    expect(screen.getByText("Extracted 2 images.")).toBeTruthy();
+  });
+
+  it("replaces or clears the result of an EPUB extracted without an inspection", async () => {
+    let count = 2;
+    const drafts = await showExtractForm({
+      "/api/extract": () => extractedZip(count),
+    });
+    await selectEpub("first.epub");
+    await clickButton("Extract images");
+    await screen.findByRole("heading", { name: "Extracted images (2)" });
+    expect(
+      screen.queryByRole("heading", { name: "EPUB inspection" })
+    ).toBeNull();
+
+    await selectEpub("second.epub");
+    expect({
+      result: drafts.get("extract.result"),
+      selected: screen.queryByText("Selected: second.epub") !== null,
+      source: screen.queryByText("Source: first.epub"),
+    }).toStrictEqual({ result: null, selected: true, source: null });
+
+    count = 1;
+    await clickButton("Extract images");
+    await screen.findByRole("heading", { name: "Extracted images (1)" });
+    expect(screen.getAllByText("Source: second.epub")).toHaveLength(2);
+
+    await clickButton("Clear results");
+    expect({
+      focused: document.activeElement === getEpubPicker(),
+      result: drafts.get("extract.result"),
+      selected: screen.queryByText("Selected: None") !== null,
+    }).toStrictEqual({ focused: true, result: null, selected: true });
+    expect(screen.getByRole("button", { name: "Extract images" })).toBeTruthy();
+  });
+
+  it("leaves the focus where the user moved it while extracting", async () => {
+    const extraction = Promise.withResolvers<Response>();
+    await showExtractForm({});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockReturnValue(extraction.promise)
+    );
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    await selectEpub("book.epub");
+    await clickButton("Extract images");
+    outside.focus();
+    await act(() => extraction.resolve(extractedZip(1)));
+    await screen.findByRole("heading", { name: "Extracted images (1)" });
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
+  it("selects and clears every image and downloads all or the selection", async () => {
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function click(this: HTMLAnchorElement) {
+        downloads.push(this.download);
+      }
+    );
+    await showExtractForm({ "/api/extract": () => extractedZip(3) });
+    await selectEpub("book.epub");
+    await clickButton("Extract images");
+    await screen.findByText("0 of 3 selected");
+    expect({
+      all: isDisabled("Download all images"),
+      selected: isDisabled("Download selected images"),
+      transfer: isDisabled("Add selected images to Build"),
+    }).toStrictEqual({ all: false, selected: true, transfer: true });
+
+    const selectAll = screen.getByRole("button", { name: "Select all" });
+    selectAll.focus();
+    await clickButton("Select all");
+    expect({
+      count: screen.queryByText("3 of 3 selected") !== null,
+      disabled: selectAll.getAttribute("aria-disabled"),
+      focused: document.activeElement === selectAll,
+    }).toStrictEqual({ count: true, disabled: "true", focused: true });
+
+    await act(() => {
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Select page-2.png" })
+      );
+    });
+    expect(screen.getByText("2 of 3 selected")).toBeTruthy();
+    await clickButton("Download selected images");
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    await waitFor(() => expect(isDisabled("Download all images")).toBeFalsy());
+    await clickButton("Download all images");
+    await waitFor(() => expect(downloads).toHaveLength(2));
+    await clickButton("Download page-3.png");
+    expect(downloads).toStrictEqual([
+      "selected-images.zip",
+      "extracted.zip",
+      "page-3.png",
+    ]);
+
+    await clickButton("Clear selection");
+    expect(screen.getByText("0 of 3 selected")).toBeTruthy();
+  });
+
+  it("adds images to a populated build draft and links to it", async () => {
+    const drafts = createDrafts();
+    const existing = createBuildAsset(
+      new File(["image"], "existing.png", { type: "image/png" })
+    );
+    drafts.set("build.values", {
+      ...getEmptyBuildValues(),
+      buildAssets: [existing],
+      title: "Draft title",
+    });
+    await showExtractForm({ "/api/extract": () => extractedZip(2) }, drafts);
+    await selectEpub("book.epub");
+    await clickButton("Extract images");
+    await screen.findByText("0 of 2 selected");
+    expect(screen.queryByRole("link", { name: "Open Build" })).toBeNull();
+    await clickButton("Select all");
+    await clickButton("Add selected images to Build");
+
+    const link = screen.getByRole("link", { name: "Open Build" });
+    expect({
+      focused: document.activeElement === link,
+      href: link.getAttribute("href"),
+    }).toStrictEqual({ focused: true, href: "?lang=en" });
+    expect(
+      screen.getByText(
+        "Added 2 images to Build. Open Build to review the source EPUB settings."
+      )
+    ).toBeTruthy();
+    // The metadata waits for the user's choice in Build.
+    expect({
+      metadata: drafts.get("build.import"),
+      values: drafts.get("build.values"),
+    }).toMatchObject({
+      metadata: { metadata: { title: "Source title" } },
+      values: {
+        buildAssets: [
+          existing,
+          { file: { name: "page-1.png" } },
+          { file: { name: "page-2.png" } },
+        ],
+        title: "Draft title",
+      },
+    });
+
+    await clickButton("Clear selection");
+    expect(screen.queryByRole("link", { name: "Open Build" })).toBeNull();
   });
 });

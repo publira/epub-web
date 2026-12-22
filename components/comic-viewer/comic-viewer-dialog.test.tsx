@@ -103,6 +103,7 @@ const renderExtractPreview = (readingDirection: "ltr" | "rtl") =>
       <ExtractedImagesGallery
         downloading={false}
         hasMetadata
+        isNew={false}
         items={images.map(({ name }) => ({
           key: name,
           mimeType: "image/png",
@@ -112,6 +113,8 @@ const renderExtractPreview = (readingDirection: "ltr" | "rtl") =>
         }))}
         onDownloadImage={() => {}}
         onDownloadSelected={() => {}}
+        onSeen={() => {}}
+        onSelectionChange={() => {}}
         onToggle={() => {}}
         onTransfer={() => {}}
         readingDirection={readingDirection}

@@ -1,11 +1,13 @@
-import { useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
+import { getModeHref } from "#lib/mode";
 import type { ExtractedPage } from "#lib/publication";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
-import { Button } from "../ui/button";
-import { ScrollRow } from "../ui/scroll-row";
+import { Button, buttonVariants } from "../ui/button";
 
 interface ExtractedPreviewItem {
   key: string;
@@ -17,7 +19,14 @@ interface ExtractedPreviewItem {
 }
 
 interface ExtractedImagesGalleryProps {
+  /** The last failure, such as of a download. */
+  error?: string;
+  /** Whether the result has just arrived. */
+  isNew: boolean;
   items: ExtractedPreviewItem[];
+  onSeen: () => void;
+  onSelectionChange: (keys: string[]) => void;
+  sourceName?: string;
   selected: string[];
   onToggle: (key: string) => void;
   onDownloadAllImages?: () => void;
@@ -52,7 +61,10 @@ const GalleryImage = ({ image }: { image: ExtractedPreviewItem }) => {
           className="h-full w-full object-cover"
         />
       </div>
-      <p className="truncate text-xs text-muted-foreground" title={image.name}>
+      <p
+        className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground"
+        title={image.name}
+      >
         {image.name}
       </p>
       <p className="m-0 mt-1 text-[11px] text-muted-foreground/90">
@@ -64,15 +76,20 @@ const GalleryImage = ({ image }: { image: ExtractedPreviewItem }) => {
 };
 
 export const ExtractedImagesGallery = ({
+  error,
+  isNew,
   items,
   selected,
   onToggle,
   onDownloadAllImages,
   onDownloadImage,
   onDownloadSelected,
+  onSeen,
+  onSelectionChange,
   onTransfer,
   downloading,
   hasMetadata,
+  sourceName,
   transferDisabled,
   transferred,
   readingDirection,
@@ -80,6 +97,11 @@ export const ExtractedImagesGallery = ({
   viewerTitle,
 }: ExtractedImagesGalleryProps) => {
   const t = useClientMessages();
+  const query = useSearchParams();
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const buildLink = useRef<HTMLAnchorElement>(null);
+  const isTransferring = useRef(false);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
   const viewerPages = items.map((image) => ({
     id: image.key,
@@ -87,25 +109,57 @@ export const ExtractedImagesGallery = ({
     src: image.url,
     title: image.name,
   }));
+  const allSelected = selected.length === items.length;
+
+  const showNewResult = useEffectEvent(() => {
+    onSeen();
+    // The submit button that had the focus is gone. Leave the focus alone when
+    // the user has moved it out of the form.
+    const { activeElement } = document;
+    if (
+      !activeElement ||
+      activeElement === document.body ||
+      activeElement.closest("form")
+    ) {
+      heading.current?.focus();
+    }
+  });
+
+  useEffect(() => {
+    if (isNew) {
+      showNewResult();
+    }
+  }, [isNew]);
+
+  useEffect(() => {
+    // A finished transfer disables the button that started it.
+    if (transferred > 0 && isTransferring.current) {
+      buildLink.current?.focus();
+    }
+    isTransferring.current = false;
+  }, [transferred]);
 
   return (
-    <div className="mt-6 min-w-0 border-t border-border pt-6">
-      <h3 className="mb-3 text-sm font-medium">
-        {t("gallery.heading", { count: items.length })}
-      </h3>
-      <div className="mb-3 flex flex-row-reverse flex-wrap items-center justify-between gap-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={items.length === 0}
-          onClick={(event) => {
-            // Make this the focus target restored by the native dialog.
-            event.currentTarget.focus();
-            setIsViewerOpen(true);
-          }}
-        >
-          {t("common.openInComicViewer")}
-        </Button>
+    <section
+      aria-labelledby={headingId}
+      className="min-w-0 border-t border-border pt-4"
+    >
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2
+            className="m-0 scroll-mt-4 rounded-control text-base font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            id={headingId}
+            ref={heading}
+            tabIndex={-1}
+          >
+            {t("gallery.heading", { count: items.length })}
+          </h2>
+          {sourceName && (
+            <p className="m-0 text-sm wrap-anywhere text-muted-foreground">
+              {t("extract.source", { name: sourceName })}
+            </p>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
@@ -117,38 +171,122 @@ export const ExtractedImagesGallery = ({
           </Button>
           <Button
             size="sm"
-            variant="outline"
-            onClick={onDownloadSelected}
-            disabled={selected.length === 0 || downloading}
+            variant="ghost"
+            disabled={items.length === 0}
+            onClick={(event) => {
+              // Make this the focus target restored by the native dialog.
+              event.currentTarget.focus();
+              setIsViewerOpen(true);
+            }}
           >
-            {t("gallery.downloadSelected")}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={onTransfer}
-            disabled={selected.length === 0 || transferDisabled}
-          >
-            {t("gallery.transfer")}
+            {t("common.openInComicViewer")}
           </Button>
         </div>
       </div>
-      {transferred > 0 && (
-        <output>
-          {t(
-            hasMetadata
-              ? "gallery.transferredWithMetadata"
-              : "gallery.transferred",
-            { count: transferred }
+      <div className="sticky top-0 z-10 mb-3 grid gap-2 border-b border-border bg-card py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+            <p className="m-0 me-1 text-sm font-medium" aria-live="polite">
+              {t("gallery.selectedCount", {
+                selected: selected.length,
+                total: items.length,
+              })}
+            </p>
+            {/* These stay focusable, since using one leaves it nothing to do. */}
+            <Button
+              className="px-2 aria-disabled:opacity-50"
+              size="sm"
+              variant="ghost"
+              aria-disabled={allSelected}
+              onClick={() => {
+                if (!allSelected) {
+                  onSelectionChange(items.map(({ key }) => key));
+                }
+              }}
+            >
+              {t("gallery.selectAll")}
+            </Button>
+            <Button
+              className="px-2 aria-disabled:opacity-50"
+              size="sm"
+              variant="ghost"
+              aria-disabled={selected.length === 0}
+              onClick={() => {
+                if (selected.length > 0) {
+                  onSelectionChange([]);
+                }
+              }}
+            >
+              {t("gallery.clearSelection")}
+            </Button>
+          </div>
+          <div className="flex gap-2 max-sm:w-full">
+            <Button
+              className="h-auto min-h-8 py-1 whitespace-normal max-sm:flex-1"
+              size="sm"
+              variant="outline"
+              onClick={onDownloadSelected}
+              disabled={selected.length === 0 || downloading}
+            >
+              {t("gallery.downloadSelected")}
+            </Button>
+            <Button
+              className="h-auto min-h-8 py-1 whitespace-normal max-sm:flex-1"
+              size="sm"
+              onClick={() => {
+                isTransferring.current = true;
+                onTransfer();
+              }}
+              disabled={selected.length === 0 || transferDisabled}
+            >
+              {t("gallery.transfer")}
+            </Button>
+          </div>
+        </div>
+        <p
+          aria-live="polite"
+          aria-atomic="true"
+          className="m-0 text-sm font-medium text-destructive empty:sr-only"
+        >
+          {error}
+        </p>
+        <div className="flex items-center gap-2">
+          <output className="text-sm font-medium text-success empty:sr-only">
+            {transferred > 0 &&
+              t(
+                hasMetadata
+                  ? "gallery.transferredWithMetadata"
+                  : "gallery.transferred",
+                { count: transferred }
+              )}
+          </output>
+          {transferred > 0 && (
+            <Link
+              className={buttonVariants({
+                className: "shrink-0",
+                size: "sm",
+                variant: "outline",
+              })}
+              href={getModeHref(query, "build")}
+              ref={buildLink}
+              replace
+            >
+              {t("gallery.openBuild")}
+            </Link>
           )}
-        </output>
-      )}
-      <ScrollRow>
+        </div>
+      </div>
+      <ul
+        aria-labelledby={headingId}
+        className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-x-3 gap-y-5 p-0"
+      >
         {items.map((image) => (
-          <div key={image.key} className="group w-32 shrink-0 snap-start">
+          <li key={image.key} className="flex min-w-0 flex-col">
             <GalleryImage image={image} />
-            <label className="mt-2 flex items-center gap-2 text-xs">
+            {/* The scroll margins keep focused controls clear of the bar. */}
+            <label className="mt-auto flex items-center gap-2 pt-2 text-xs">
               <input
+                className="scroll-mt-48"
                 type="checkbox"
                 checked={selected.includes(image.key)}
                 aria-label={t("gallery.selectImage", { name: image.name })}
@@ -157,7 +295,8 @@ export const ExtractedImagesGallery = ({
               {t("gallery.select")}
             </label>
             <Button
-              className="mt-2 w-full"
+              aria-label={t("gallery.downloadImage", { name: image.name })}
+              className="mt-2 w-full scroll-mt-48"
               data-image-key={image.key}
               size="sm"
               variant="outline"
@@ -165,9 +304,9 @@ export const ExtractedImagesGallery = ({
             >
               {t("gallery.download")}
             </Button>
-          </div>
+          </li>
         ))}
-      </ScrollRow>
+      </ul>
       {isViewerOpen && (
         <ComicViewerDialog
           onClose={() => setIsViewerOpen(false)}
@@ -177,6 +316,6 @@ export const ExtractedImagesGallery = ({
           title={viewerTitle}
         />
       )}
-    </div>
+    </section>
   );
 };

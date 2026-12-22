@@ -353,7 +353,8 @@
     "epub": "EPUBファイル",
     "epubPicker": {
       "cta": "EPUBファイルを選択またはドロップ",
-      "helper": "クリックまたはドラッグ＆ドロップでEPUBファイルを指定"
+      "helper": "クリックまたはドラッグ＆ドロップでEPUBファイルを指定",
+      "replace": "別のEPUBファイルを選択"
     },
     "error": {
       "selectEpub": "抽出するEPUBファイルを選択してください。"
@@ -365,19 +366,26 @@
     "selectedNone": "未選択",
     "submit": "画像を抽出",
     "submitting": "抽出中...",
-    "success": "{$count :number} 個の画像を抽出しました。"
+    "success": "{$count :number} 個の画像を抽出しました。",
+    "source": "元のEPUB: {$name}",
+    "reset": "結果をクリア"
   },
   "gallery": {
     "download": "ダウンロード",
-    "downloadAll": "全ダウンロード",
+    "downloadAll": "すべての画像をダウンロード",
     "heading": "抽出された画像 ({$count :number})",
     "downloadSelected": "選択した画像をダウンロード",
     "select": "選択",
     "selectImage": "{$name} を選択",
-    "transfer": "作成に追加",
+    "transfer": "選択した画像を作成に追加",
     "transferred": "{$count :string} 枚の画像を作成モードに追加しました。",
     "transferredWithMetadata": "{$count :string} 枚の画像を作成に追加しました。作成画面で元の EPUB の設定を確認できます。",
-    "cover": "表紙"
+    "cover": "表紙",
+    "downloadImage": "{$name} をダウンロード",
+    "selectedCount": "{$total :number} 枚中 {$selected :number} 枚を選択中",
+    "selectAll": "すべて選択",
+    "clearSelection": "選択を解除",
+    "openBuild": "作成画面を開く"
   },
   "inspection": {
     "cover": "表紙",
@@ -463,7 +471,12 @@
     "unavailable": "取得不可",
     "version": "EPUBバージョン {$version}",
     "viewport": "{$width :number} × {$height :number} px · スパイン {$pages :number} 項目",
-    "viewports": "固定レイアウトのビューポート"
+    "viewports": "固定レイアウトのビューポート",
+    "counts": {
+      "error": "エラー: {$count :number}",
+      "info": "参考情報: {$count :number}",
+      "warning": "警告: {$count :number}"
+    }
   },
   "limits": {
     "assetSize": "画像1枚あたり最大 {$size}",

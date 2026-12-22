@@ -85,6 +85,59 @@ const downloadLocalImages = async (
   );
 };
 
+interface ExtractActionsProps {
+  disabled: boolean;
+  hasFile: boolean;
+  hasResult: boolean;
+  inspecting: boolean;
+  onInspect: () => void;
+  onReset: () => void;
+  resetDisabled: boolean;
+  submitting: boolean;
+}
+
+/** Runs the selected EPUB, or clears the result that has released it. */
+const ExtractActions = ({
+  disabled,
+  hasFile,
+  hasResult,
+  inspecting,
+  onInspect,
+  onReset,
+  resetDisabled,
+  submitting,
+}: ExtractActionsProps) => {
+  const { t } = useAppIntl();
+  const className = "h-auto min-h-10 px-3 py-2 text-center whitespace-normal";
+
+  return hasResult ? (
+    <Button
+      className={className}
+      size="lg"
+      variant="outline"
+      disabled={resetDisabled}
+      onClick={onReset}
+    >
+      {t("extract.reset")}
+    </Button>
+  ) : (
+    <>
+      <ConversionSubmit pending={submitting} disabled={disabled}>
+        {t(submitting ? "extract.submitting" : "extract.submit")}
+      </ConversionSubmit>
+      <Button
+        className={className}
+        size="lg"
+        variant="outline"
+        disabled={!hasFile || disabled}
+        onClick={onInspect}
+      >
+        {t(inspecting ? "inspection.running" : "inspection.submit")}
+      </Button>
+    </>
+  );
+};
+
 export const ExtractForm = () => {
   const fieldId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -112,9 +165,14 @@ export const ExtractForm = () => {
     "extract.shouldResetForm",
     false
   );
-  const [inspection, setInspection] = useDraftState<Inspection | null>(
-    "extract.inspection",
-    null
+  const [inspection, setInspection] = useDraftState<{
+    report: Inspection;
+    sourceName: string;
+  } | null>("extract.inspection", null);
+  // Marks a result nobody has seen, which can arrive while the page is away.
+  const [isNewResult, setIsNewResult] = useDraftState(
+    "extract.isNewResult",
+    false
   );
   const [inspecting, setInspecting] = useDraftState(
     "extract.inspecting",
@@ -201,7 +259,8 @@ export const ExtractForm = () => {
       // The gallery and any Build inputs retain the successful project for
       // the remainder of the storage session.
       readQueue()?.reset(false);
-      setExtractResult(result);
+      setExtractResult({ ...result, sourceName: file.name });
+      setIsNewResult(true);
       setSuccess(localized("extract.success", { count: result.images.length }));
       draft.write({ extractFile: null });
       setShouldResetForm(true);
@@ -297,7 +356,7 @@ export const ExtractForm = () => {
       try {
         const result = await inspectMutationFn(await getConversionInput(file));
         if (draft.read().extractFile === file) {
-          setInspection(result);
+          setInspection({ report: result, sourceName: file.name });
         }
       } catch (caughtError) {
         if (draft.read().extractFile === file) {
@@ -323,6 +382,12 @@ export const ExtractForm = () => {
     if (isLatest() && validationError) {
       setValidationError(validationError);
     }
+  };
+
+  const handleReset = () => {
+    void handleExtractFileChange(null);
+    // The button goes away with the result, so keep the focus in the form.
+    fileInput.current?.focus();
   };
 
   const handleCardDropFiles = async (droppedFiles: readonly File[]) => {
@@ -356,14 +421,16 @@ export const ExtractForm = () => {
   const selectedImages = extractedPreviewItems.filter((image) =>
     selected.includes(image.key)
   );
-  const toggleSelection = (key: string) => {
-    setSelected((previous) =>
-      previous.includes(key)
-        ? previous.filter((item) => item !== key)
-        : [...previous, key]
-    );
+  const changeSelection = (keys: string[]) => {
+    setSelected(keys);
     setTransferred(0);
   };
+  const toggleSelection = (key: string) =>
+    changeSelection(
+      selected.includes(key)
+        ? selected.filter((item) => item !== key)
+        : [...selected, key]
+    );
 
   const handleDownloadImage: React.MouseEventHandler<HTMLButtonElement> = (
     e
@@ -382,6 +449,7 @@ export const ExtractForm = () => {
 
   const handleDownloadAllImages = async () => {
     if (extractResult && !downloading) {
+      setError(null);
       if ("project" in extractResult) {
         if (extractResult.archive) {
           triggerURLDownload(
@@ -502,6 +570,8 @@ export const ExtractForm = () => {
     setTransferred(imported.length);
   };
 
+  const sourceName = extractResult?.sourceName ?? extractResult?.title;
+
   return (
     <Card className="relative grid min-w-0 gap-4 p-fluid-sm" {...dragProps}>
       {isFormDragOver && <DropOverlay message={t("extract.dropOverlay")} />}
@@ -524,9 +594,13 @@ export const ExtractForm = () => {
                   error={field.state.meta.errors[0]?.(intl)}
                   id={`${fieldId}-epub`}
                   accept=".epub,application/epub+zip"
-                  ctaText={t("extract.epubPicker.cta")}
+                  ctaText={t(
+                    extractResult
+                      ? "extract.epubPicker.replace"
+                      : "extract.epubPicker.cta"
+                  )}
                   label={t("extract.epub")}
-                  hasSelection={!!extractFile}
+                  hasSelection={!!extractFile || !!extractResult}
                   help={<p className="m-0">{t("extract.epubPicker.helper")}</p>}
                   limitKinds={[
                     "requestSize",
@@ -535,9 +609,13 @@ export const ExtractForm = () => {
                     "timeout",
                   ]}
                   limitTitle={t("extract.limits.title")}
-                  selected={t("extract.selected", {
-                    name: extractFile?.name ?? t("extract.selectedNone"),
-                  })}
+                  selected={
+                    !extractFile && sourceName
+                      ? t("extract.source", { name: sourceName })
+                      : t("extract.selected", {
+                          name: extractFile?.name ?? t("extract.selectedNone"),
+                        })
+                  }
                   uploadBar={
                     upload?.file === extractFile && (
                       <FileUploadBar progress={upload} />
@@ -551,22 +629,21 @@ export const ExtractForm = () => {
           }
           actions={
             <>
-              <ConversionSubmit
-                pending={isSubmitting}
+              <ExtractActions
                 disabled={actionsDisabled}
-              >
-                {t(isSubmitting ? "extract.submitting" : "extract.submit")}
-              </ConversionSubmit>
-              <Button
-                className="h-auto min-h-10 px-3 py-2 text-center whitespace-normal"
-                size="lg"
-                variant="outline"
-                disabled={!extractFile || actionsDisabled}
-                onClick={handleInspect}
-              >
-                {t(inspecting ? "inspection.running" : "inspection.submit")}
-              </Button>
-              <ConversionFeedback error={error} success={success} />
+                hasFile={!!extractFile}
+                hasResult={!!extractResult}
+                inspecting={inspecting}
+                onInspect={handleInspect}
+                onReset={handleReset}
+                resetDisabled={downloading}
+                submitting={isSubmitting}
+              />
+              {/* The gallery shows errors next to its own actions. */}
+              <ConversionFeedback
+                error={extractResult ? null : error}
+                success={success}
+              />
             </>
           }
         >
@@ -593,10 +670,21 @@ export const ExtractForm = () => {
         </ConversionControls>
       </form>
 
-      {inspection && <InspectionReport report={inspection} />}
+      {inspection && (
+        <InspectionReport
+          collapsed={!!extractResult}
+          report={inspection.report}
+          sourceName={inspection.sourceName}
+        />
+      )}
       {extractResult && (
         <ExtractedImagesGallery
+          error={error?.(intl)}
+          isNew={isNewResult}
           items={extractedPreviewItems}
+          onSeen={() => setIsNewResult(false)}
+          onSelectionChange={changeSelection}
+          sourceName={sourceName}
           onDownloadAllImages={downloadAllHandler(
             extractResult,
             handleDownloadAllImages
