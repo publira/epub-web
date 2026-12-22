@@ -127,6 +127,43 @@ const closePageSettings = (label = "Close") =>
     })
   );
 
+const addImages = (...names: string[]) =>
+  act(() =>
+    fireEvent.change(getImagePicker(), {
+      target: {
+        files: names.map(
+          (name) => new File([name], name, { type: "image/png" })
+        ),
+      },
+    })
+  );
+
+const removeImage = (name: string) =>
+  act(() =>
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Remove ${name} from the selection`,
+      })
+    )
+  );
+
+const chooseCover = (option: string) => {
+  const select = screen.getByRole("combobox", { name: "Cover image" });
+  const { value } = within(select).getByRole<HTMLOptionElement>("option", {
+    name: option,
+  });
+  fireEvent.change(select, { target: { value } });
+};
+
+const getCover = () => ({
+  enabled: screen.getByRole<HTMLInputElement>("checkbox", {
+    name: "Mark an image as the cover",
+  }).checked,
+  image: screen.getByRole<HTMLSelectElement>("combobox", {
+    name: "Cover image",
+  }).selectedOptions[0]?.text,
+});
+
 describe("build form EPUB language", () => {
   beforeEach(() => {
     // jsdom implements the open attribute without the native dialog methods.
@@ -1033,6 +1070,30 @@ describe("build form EPUB language", () => {
     await expect(
       screen.findByText("Page size: 60 × 80 px")
     ).resolves.toBeTruthy();
+  });
+
+  it("falls back to the first image when the chosen cover is removed", async () => {
+    await renderBuildForm("en");
+    await addImages("a.png", "b.png", "c.png", "d.png");
+    chooseCover("3. c.png");
+    await removeImage("a.png");
+    expect(getCover()).toStrictEqual({ enabled: true, image: "2. c.png" });
+
+    await removeImage("c.png");
+    expect(getCover()).toStrictEqual({
+      enabled: true,
+      image: "First image in the selection",
+    });
+
+    chooseCover("2. d.png");
+    await act(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Remove all" }))
+    );
+    await addImages("e.png", "f.png");
+    expect(getCover()).toStrictEqual({
+      enabled: true,
+      image: "First image in the selection",
+    });
   });
 
   it("retains each image's overrides across replacement, reorder and language changes", async () => {
