@@ -134,7 +134,18 @@ const InspectionDetails = ({ summary }: { summary: Summary }) => {
 
 const severities = ["error", "warning", "info"] as const;
 
-export const InspectionReport = ({ report }: { report: Inspection }) => {
+interface InspectionReportProps {
+  /** Leaves only the summary open, such as above an extraction result. */
+  collapsed: boolean;
+  report: Inspection;
+  sourceName: string;
+}
+
+export const InspectionReport = ({
+  collapsed,
+  report,
+  sourceName,
+}: InspectionReportProps) => {
   const headingId = useId();
   const { t } = useAppIntl();
   const groups = severities.map((severity) => ({
@@ -145,59 +156,87 @@ export const InspectionReport = ({ report }: { report: Inspection }) => {
   }));
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className="my-4 min-w-0 space-y-3 rounded-control border border-border p-4 text-sm"
-    >
-      <h2 id={headingId} className="m-0 text-base font-semibold">
-        {t("inspection.heading")}
-      </h2>
-      <p className="text-muted-foreground">{t("inspection.scope")}</p>
-      <p>
-        {t("inspection.version", {
-          version: report.version || t("inspection.unavailable"),
-        })}
-      </p>
-      {report.findings.length === 0 && (
-        <output>{t("inspection.noFindings")}</output>
-      )}
-      {groups.map(
-        ({ severity, findings }) =>
-          findings.length > 0 && (
-            <div key={severity}>
-              <h3
-                className={
-                  severity === "error"
-                    ? "font-semibold text-destructive"
-                    : "font-semibold"
-                }
-              >
-                {t(`inspection.severity.${severity}`)}
-              </h3>
-              <ul className="list-disc space-y-1 ps-5 wrap-anywhere">
-                {findings.map(({ code, location, page }, index) => (
-                  // The same issue can occur at multiple omitted or shortened paths.
-                  // oxlint-disable-next-line react/no-array-index-key -- This list is a static report.
-                  <li key={index}>
-                    {t(`inspection.findings.${code}`)}
-                    {(page !== undefined || location) && (
-                      <span className="ms-2 text-muted-foreground">
-                        {page !== undefined && t("inspection.page", { page })}{" "}
-                        <bdi>{location}</bdi>
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )
-      )}
-      {report.omittedFindings > 0 && (
+    <section aria-labelledby={headingId} className="min-w-0 text-sm">
+      <details
+        className="rounded-control border border-border p-4 open:space-y-3"
+        open={!collapsed}
+      >
+        <summary className="cursor-pointer rounded-control focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <h2 id={headingId} className="m-0 inline text-base font-semibold">
+            {t("inspection.heading")}
+          </h2>
+          <span className="mt-1 block wrap-anywhere text-muted-foreground">
+            {t("extract.source", { name: sourceName })}
+          </span>
+          <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+            {groups.map(
+              ({ severity, findings }) =>
+                findings.length > 0 && (
+                  <span
+                    key={severity}
+                    className={
+                      severity === "error"
+                        ? "font-medium text-destructive"
+                        : "font-medium"
+                    }
+                  >
+                    {t(`inspection.counts.${severity}`, {
+                      count: findings.length,
+                    })}
+                  </span>
+                )
+            )}
+            {report.findings.length === 0 && (
+              <output>{t("inspection.noFindings")}</output>
+            )}
+            {report.omittedFindings > 0 && (
+              <span>
+                {t("inspection.omittedFindings", {
+                  count: report.omittedFindings,
+                })}
+              </span>
+            )}
+          </span>
+        </summary>
+        <p className="text-muted-foreground">{t("inspection.scope")}</p>
         <p>
-          {t("inspection.omittedFindings", { count: report.omittedFindings })}
+          {t("inspection.version", {
+            version: report.version || t("inspection.unavailable"),
+          })}
         </p>
-      )}
-      {report.summary && <InspectionDetails summary={report.summary} />}
+        {groups.map(
+          ({ severity, findings }) =>
+            findings.length > 0 && (
+              <div key={severity}>
+                <h3
+                  className={
+                    severity === "error"
+                      ? "font-semibold text-destructive"
+                      : "font-semibold"
+                  }
+                >
+                  {t(`inspection.severity.${severity}`)}
+                </h3>
+                <ul className="list-disc space-y-1 ps-5 wrap-anywhere">
+                  {findings.map(({ code, location, page }, index) => (
+                    // The same issue can occur at multiple omitted or shortened paths.
+                    // oxlint-disable-next-line react/no-array-index-key -- This list is a static report.
+                    <li key={index}>
+                      {t(`inspection.findings.${code}`)}
+                      {(page !== undefined || location) && (
+                        <span className="ms-2 text-muted-foreground">
+                          {page !== undefined && t("inspection.page", { page })}{" "}
+                          <bdi>{location}</bdi>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
+        )}
+        {report.summary && <InspectionDetails summary={report.summary} />}
+      </details>
     </section>
   );
 };

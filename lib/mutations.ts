@@ -430,6 +430,8 @@ export type ExtractResult = {
   images: ExtractedImage[];
   metadata?: ExtractMetadata;
   readingDirection: ReadingDirection;
+  /** The name of the EPUB, kept after the form releases the file itself. */
+  sourceName?: string;
   spreadStartIndex: number;
   title: string;
   zipFilename: string;

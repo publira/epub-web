@@ -128,6 +128,7 @@ const extractOutput = z.object({
   metadata: extractMetadataSchema.optional(),
   project: z.uuid(),
   readingDirection: z.enum(["ltr", "rtl"]),
+  sourceName: z.string().optional(),
   spreadStartIndex: z.int().nonnegative(),
   title: z.string(),
   zipFilename: z.string(),
