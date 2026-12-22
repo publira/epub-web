@@ -47,11 +47,14 @@ export const useDrafts = (): Drafts => {
 
 const unset = Symbol("unset");
 
-/** `useState`, shared by every instance of the form through the drafts. */
+/**
+ * `useState`, shared by every instance of the form through the drafts. The
+ * third item reads the current value, for a handler that awaited something.
+ */
 export const useDraftState = <T,>(
   key: string,
   initialValue: T
-): [T, (value: SetStateAction<T>) => void] => {
+): [T, (value: SetStateAction<T>) => void, () => T] => {
   const drafts = useDrafts();
   // The snapshot leaves out the initial value, which can be a new object on
   // each render, such as `[]`, and would never settle.
@@ -68,7 +71,7 @@ export const useDraftState = <T,>(
     );
   };
 
-  return [value, setValue];
+  return [value, setValue, read];
 };
 
 interface DraftForm<T> {

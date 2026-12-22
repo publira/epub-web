@@ -8,7 +8,7 @@ import {
   getBuildBlankPages,
   compareFilesByLastModified,
   compareFilesByName,
-  validateSelectedBuildFiles,
+  validateBuildEntries,
 } from "./build";
 import { createAppIntl } from "./i18n";
 
@@ -41,7 +41,7 @@ describe("build helpers", () => {
     expect(first.file).toBe(second.file);
   });
 
-  it("validateSelectedBuildFiles() validates max pages", () => {
+  it("validateBuildEntries() validates max pages", () => {
     const files = [
       createMockFile("1.png", 1),
       createMockFile("2.png", 1),
@@ -49,7 +49,7 @@ describe("build helpers", () => {
     ];
 
     expect(
-      validateSelectedBuildFiles(files, {
+      validateBuildEntries(files.map(createBuildAsset), {
         maxAssetBytes: 0,
         maxPages: 2,
         maxUploadMB: 0,
@@ -57,11 +57,26 @@ describe("build helpers", () => {
     ).toBe("An EPUB can have up to 2 pages.");
   }, 1000);
 
-  it("validateSelectedBuildFiles() validates max upload size", () => {
+  it("validateBuildEntries() counts blank pages toward max pages", () => {
+    const entries = [
+      createBuildAsset(createMockFile("1.png", 1)),
+      createBuildBlank(),
+    ];
+    const limits = { maxAssetBytes: 0, maxUploadMB: 0 };
+
+    expect(
+      validateBuildEntries(entries, { ...limits, maxPages: 1 })?.(en)
+    ).toBe("An EPUB can have up to 1 page.");
+    expect(
+      validateBuildEntries(entries, { ...limits, maxPages: 2 })
+    ).toBeNull();
+  });
+
+  it("validateBuildEntries() validates max upload size", () => {
     const files = [createMockFile("1.png", 2 * 1024 * 1024)];
 
     expect(
-      validateSelectedBuildFiles(files, {
+      validateBuildEntries(files.map(createBuildAsset), {
         maxAssetBytes: 0,
         maxPages: 0,
         maxUploadMB: 1,
@@ -69,11 +84,11 @@ describe("build helpers", () => {
     ).toBe("Each request can be up to 1 MiB.");
   }, 1000);
 
-  it("validateSelectedBuildFiles() validates max per-asset size", () => {
+  it("validateBuildEntries() validates max per-asset size", () => {
     const files = [createMockFile("1.png", 2 * 1024 * 1024)];
 
     expect(
-      validateSelectedBuildFiles(files, {
+      validateBuildEntries(files.map(createBuildAsset), {
         maxAssetBytes: 1024 * 1024,
         maxPages: 0,
         maxUploadMB: 0,
@@ -81,11 +96,11 @@ describe("build helpers", () => {
     ).toBe("Each image can be up to 1.0 MiB.");
   }, 1000);
 
-  it("validateSelectedBuildFiles() returns null when valid", () => {
+  it("validateBuildEntries() returns null when valid", () => {
     const files = [createMockFile("1.png", 10)];
 
     expect(
-      validateSelectedBuildFiles(files, {
+      validateBuildEntries(files.map(createBuildAsset), {
         maxAssetBytes: 1024,
         maxPages: 10,
         maxUploadMB: 1,

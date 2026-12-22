@@ -83,10 +83,15 @@ const getLanguageSelect = () =>
 
 const renderBuildForm = async (
   initialLocale: Locale,
-  supportedLanguages = config.supportedLanguages
+  supportedLanguages = config.supportedLanguages,
+  overrides: Partial<AppConfig> = {}
 ) => {
   const drafts = createDrafts();
-  const limits = Promise.resolve({ ...config, supportedLanguages });
+  const limits = Promise.resolve({
+    ...config,
+    ...overrides,
+    supportedLanguages,
+  });
   // The limits arrive inside act, so the parts waiting for them render.
   const { rerender } = await act(async () => {
     const result = render(buildFormTree(initialLocale, limits, drafts));
@@ -210,6 +215,61 @@ describe("build form EPUB language", () => {
     fireEvent.drop(picker.form, { dataTransfer: { files } });
     expect(screen.getByText("Drop image files here.")).toBeTruthy();
     expect(submit.disabled).toBeTruthy();
+  });
+
+  it("keeps the page list and its submission when an addition exceeds a limit", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    await renderBuildForm("en", undefined, {
+      maxAssetBytes: 1024 * 1024,
+      maxPages: 2,
+    });
+    const pageLimit = "An EPUB can have up to 2 pages.";
+    const assetLimit = "Each image can be up to 1.0 MiB.";
+    const getState = () => ({
+      blankPages: screen.queryAllByRole("button", { name: "Remove blank page" })
+        .length,
+      disabled: screen.getByRole<HTMLButtonElement>("button", {
+        name: "Generate and download EPUB",
+      }).disabled,
+      errors: [pageLimit, assetLimit].filter((text) =>
+        screen.queryByText(text)
+      ),
+      selected: screen.getByText(/^Selected:/u).textContent,
+    });
+    const large = new File(["1"], "large.png", { type: "image/png" });
+    Object.defineProperty(large, "size", { value: 2 * 1024 * 1024 });
+
+    await addImages("1.png");
+    await act(() =>
+      fireEvent.change(getImagePicker(), { target: { files: [large] } })
+    );
+    const unchanged = { blankPages: 0, disabled: false };
+    expect(getState()).toStrictEqual({
+      ...unchanged,
+      errors: [assetLimit],
+      selected: "Selected: 1 file",
+    });
+
+    await addImages("2.png");
+    await addImages("3.png");
+    const full = {
+      ...unchanged,
+      errors: [pageLimit],
+      selected: "Selected: 2 files",
+    };
+    expect(getState()).toStrictEqual(full);
+
+    // Removing a page clears the message, so the blank page brings it back.
+    await removeImage("2.png");
+    await addImages("2.png");
+    expect(getState()).toStrictEqual({ ...full, errors: [] });
+    await act(() =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Insert blank page after 1.png" })
+      )
+    );
+    expect(getState()).toStrictEqual(full);
   });
 
   it("announces a keyboard drag and cancellation for a blank page", async () => {

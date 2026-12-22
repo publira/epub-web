@@ -21,7 +21,11 @@ import {
   useUploadProgress,
 } from "#components/editor/upload-status";
 import { useConversionInput } from "#components/editor/use-conversion-input";
-import { createBuildAsset, isBuildAsset } from "#lib/build";
+import {
+  createBuildAsset,
+  isBuildAsset,
+  validateBuildEntries,
+} from "#lib/build";
 import { importChapterMarkers } from "#lib/build-chapters";
 import type { BuildImport } from "#lib/build-draft";
 import { getEmptyBuildValues } from "#lib/build-draft";
@@ -143,10 +147,8 @@ export const ExtractForm = () => {
   const fileInput = useRef<HTMLInputElement>(null);
   const intl = useAppIntl();
   const { locale, t } = intl;
-  const [extractResult, setExtractResult] = useDraftState<ExtractResult | null>(
-    "extract.result",
-    null
-  );
+  const [extractResult, setExtractResult, readExtractResult] =
+    useDraftState<ExtractResult | null>("extract.result", null);
   const {
     error,
     success,
@@ -183,7 +185,7 @@ export const ExtractForm = () => {
     useConversionInput("extract");
   const [upload] = useUploadProgress(queue).files;
 
-  const [selected, setSelected] = useDraftState<string[]>(
+  const [selected, setSelected, readSelected] = useDraftState<string[]>(
     "extract.selected",
     []
   );
@@ -192,7 +194,7 @@ export const ExtractForm = () => {
     "extract.downloading",
     false
   );
-  const [buildValues, setBuildValues] = useDraftState(
+  const [, setBuildValues, readBuildValues] = useDraftState(
     "build.values",
     getEmptyBuildValues()
   );
@@ -200,7 +202,7 @@ export const ExtractForm = () => {
     "build.import",
     null
   );
-  const [building] = useDraftState("build.isSending", false);
+  const [building, , readBuilding] = useDraftState("build.isSending", false);
 
   const clearResult = () => {
     setExtractResult((previous) => {
@@ -496,12 +498,24 @@ export const ExtractForm = () => {
     });
   };
 
-  const handleTransfer = () => {
+  const handleTransfer = async () => {
     if (!extractResult || selectedImages.length === 0) {
       return;
     }
+    setError(null);
+    const limits = await config;
+    // The result, the selection, or the build may have changed while the
+    // limits were on the way.
+    if (
+      readExtractResult() !== extractResult ||
+      readSelected() !== selected ||
+      readBuilding()
+    ) {
+      return;
+    }
+    const { buildAssets } = readBuildValues();
     const imported = selectedImages.map((image) => {
-      const existing = buildValues.buildAssets
+      const existing = buildAssets
         .filter(isBuildAsset)
         .find(
           ({ importKey, file }) =>
@@ -524,13 +538,16 @@ export const ExtractForm = () => {
           : asset.options,
       };
     });
-    setBuildValues((previous) => ({
-      ...previous,
-      buildAssets: [
-        ...previous.buildAssets,
-        ...imported.filter((asset) => !previous.buildAssets.includes(asset)),
-      ],
-    }));
+    const nextAssets = [
+      ...buildAssets,
+      ...imported.filter((asset) => !buildAssets.includes(asset)),
+    ];
+    const limitError = validateBuildEntries(nextAssets, limits);
+    if (limitError) {
+      setError(limitError);
+      return;
+    }
+    setBuildValues((previous) => ({ ...previous, buildAssets: nextAssets }));
     if (extractResult.metadata) {
       const chapters = importChapterMarkers(
         extractResult.chapters ?? [],
