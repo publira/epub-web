@@ -1,5 +1,42 @@
 # Changelog
 
+## [2.2.0](https://github.com/publira/epub-web/compare/v2.1.1...v2.2.0) (2026-12-22)
+
+
+### Features
+
+* **build:** edit pages consecutively and name the EPUB pages they become ([#782](https://github.com/publira/epub-web/issues/782)) ([5819c31](https://github.com/publira/epub-web/commit/5819c312a0be451885ec5c18558eb680e6582635))
+* **extract:** keep results in a workspace with source and selection controls ([#779](https://github.com/publira/epub-web/issues/779)) ([e6b4e6d](https://github.com/publira/epub-web/commit/e6b4e6d246f19c62685e36ae16fcadaa633b2306))
+
+
+### Dependencies
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#730](https://github.com/publira/epub-web/issues/730)) ([aa97573](https://github.com/publira/epub-web/commit/aa97573dbf463eea76a5514bd09fe25a01c14c19))
+* **deps:** update aws-sdk-go-v2 monorepo ([#745](https://github.com/publira/epub-web/issues/745)) ([8dd32a0](https://github.com/publira/epub-web/commit/8dd32a0dfe1ac827873f60a2076ddfc1c389f2b9))
+* **deps:** update aws-sdk-go-v2 monorepo ([#780](https://github.com/publira/epub-web/issues/780)) ([ada8d09](https://github.com/publira/epub-web/commit/ada8d095ea9310769018829912d2883d630a7ee7))
+* **deps:** update dependency @publira/comic-viewer to v1.0.2 ([#765](https://github.com/publira/epub-web/issues/765)) ([0f002c1](https://github.com/publira/epub-web/commit/0f002c1cf2e227b6976bc231a3a72232572bb6ec))
+* **deps:** update dependency @tanstack/react-query to v5.108.9 ([#766](https://github.com/publira/epub-web/issues/766)) ([4fc828e](https://github.com/publira/epub-web/commit/4fc828eef1bd290954a0fdfb59fe165af1386e50))
+* **deps:** update dependency lucide-react to v1.94.0 ([#768](https://github.com/publira/epub-web/issues/768)) ([6e20497](https://github.com/publira/epub-web/commit/6e204973dce29b8a910857492d2e4759bebe510c))
+* **deps:** update dependency next to v16.5.2 ([#746](https://github.com/publira/epub-web/issues/746)) ([69670a2](https://github.com/publira/epub-web/commit/69670a24c6e37408061c10f2ea171b22358727fe))
+* **deps:** update dependency next to v16.5.3 ([#761](https://github.com/publira/epub-web/issues/761)) ([a203ee9](https://github.com/publira/epub-web/commit/a203ee98d34465f45a8894e384414f0185741314))
+* **deps:** update module cloud.google.com/go/auth to v0.24.8 ([#748](https://github.com/publira/epub-web/issues/748)) ([b8fd3a1](https://github.com/publira/epub-web/commit/b8fd3a19525dcbd06682f064107740a80ba96ab3))
+* **deps:** update module cloud.google.com/go/storage to v1.72.0 ([#754](https://github.com/publira/epub-web/issues/754)) ([991ca0f](https://github.com/publira/epub-web/commit/991ca0f97c2168fa142116ea68aaf2ae395f109d))
+* **deps:** update module github.com/aws/smithy-go to v1.31.0 ([#720](https://github.com/publira/epub-web/issues/720)) ([7dba6d5](https://github.com/publira/epub-web/commit/7dba6d55e921005e2e60808e8aec5eecd44ab174))
+* **deps:** update module github.com/aws/smithy-go to v1.32.0 ([#770](https://github.com/publira/epub-web/issues/770)) ([a58c808](https://github.com/publira/epub-web/commit/a58c8080f8e3763903d113686b19864c4effc0c9))
+
+
+### Bug Fixes
+
+* **api:** make conversion resource limits configurable ([#738](https://github.com/publira/epub-web/issues/738)) ([7e330ec](https://github.com/publira/epub-web/commit/7e330ec32514ffa8d95c6f2b03742c35343f79ad))
+* **build:** keep the cover enabled when its chosen image is removed ([#775](https://github.com/publira/epub-web/issues/775)) ([44a13f8](https://github.com/publira/epub-web/commit/44a13f8f0e17870c95c6e7969bd4b7d8d0ebf915))
+* **editor:** explain drafts that no longer match the editor schema ([#774](https://github.com/publira/epub-web/issues/774)) ([d2d72da](https://github.com/publira/epub-web/commit/d2d72da9c9cb57ef1f328b459b1bd87ddcde27e5))
+* **editor:** keep editing during draft checks ([#739](https://github.com/publira/epub-web/issues/739)) ([2b20493](https://github.com/publira/epub-web/commit/2b204930cea5472d5f8eaf1e8087294a4ec79d8c))
+* **editor:** limit only keepalive draft saves to 60 KiB ([#776](https://github.com/publira/epub-web/issues/776)) ([720fa18](https://github.com/publira/epub-web/commit/720fa1894c25d863ad13a7472a499782348af48c))
+* **editor:** localize screen reader feedback ([#743](https://github.com/publira/epub-web/issues/743)) ([447a660](https://github.com/publira/epub-web/commit/447a660b2484fc0035eb2f7517bc9ca0edbb7783))
+* **extract:** enforce the Build limits when adding extracted images ([#781](https://github.com/publira/epub-web/issues/781)) ([afd8a10](https://github.com/publira/epub-web/commit/afd8a100bbe71197f59c7ea72ec1a52cc909a9b6))
+* **i18n:** upgrade @publira/intl to v0.1.2 and discover locale catalogs ([#758](https://github.com/publira/epub-web/issues/758)) ([25140c9](https://github.com/publira/epub-web/commit/25140c9f79df238a11effa1456fc4d44142ad445))
+* **preview:** keep comic viewer navigation visible ([#744](https://github.com/publira/epub-web/issues/744)) ([a3f947f](https://github.com/publira/epub-web/commit/a3f947f08cb7f72f2eaca058204f2a312e9e4e6f))
+
 ## [2.1.1](https://github.com/publira/epub-web/compare/v2.1.0...v2.1.1) (2026-12-15)
 
 
