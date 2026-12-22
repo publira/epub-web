@@ -156,6 +156,30 @@ export const getBuildPagePreviews = (
   return previews;
 };
 
+export interface BuildPageRange {
+  first: number;
+  last: number;
+}
+
+/**
+ * The one-based EPUB pages of each input. An input whose pages are not known
+ * yet leaves its own numbers and those of every later input open.
+ */
+export const getBuildPageRanges = (
+  images: readonly (readonly BuildPagePreview[] | null)[]
+): (BuildPageRange | null)[] => {
+  let last: number | null = 0;
+  return images.map((pages) => {
+    if (last === null || !pages) {
+      last = null;
+      return null;
+    }
+    const first = last + 1;
+    last += pages.length;
+    return { first, last };
+  });
+};
+
 export const getAutomaticViewport = (
   images: BuildPagePreview[][],
   cover: boolean,

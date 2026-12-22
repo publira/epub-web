@@ -5,19 +5,24 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { unzipSync } from "fflate";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { BuildImageOptions } from "#lib/build";
+import { isBuildAsset } from "#lib/build";
+import type { BuildEntry, BuildImageOptions } from "#lib/build";
 import {
   getChapterEntries,
   getChapterRows,
   importChapterMarkers,
 } from "#lib/build-chapters";
 import type { ChapterEntry } from "#lib/build-chapters";
+import { getEmptyBuildValues } from "#lib/build-draft";
+import { getBuildPayload } from "#lib/build-payload";
 import {
   getAutomaticViewport,
   getBuildPagePreviews,
+  getBuildPageRanges,
 } from "#lib/build-viewport";
+import { buildMutationFn } from "#lib/mutations";
 
 import { gif, png, readJSONError, sameOrigin } from "./fixtures";
 import { startServer } from "./server";
@@ -62,6 +67,9 @@ const waitFor = async (ready: () => boolean, what: string) => {
     await delay(20);
   }
 };
+
+const attribute = (tag: string, name: string) =>
+  new RegExp(` ${name}="(?<value>[^"]*)"`, "u").exec(tag)?.groups?.value;
 
 describe("the API", () => {
   let server: RunningServer;
@@ -522,6 +530,125 @@ describe("the API", () => {
           return [width, height];
         })
       );
+    }
+  );
+
+  it.each(["ltr", "rtl"] as const)(
+    "opens %s chapters at the EPUB pages the editor shows",
+    async (direction) => {
+      const sizes = {
+        "1": { height: 80, width: 60 },
+        "2": { height: 60, width: 120 },
+        "3": { height: 80, width: 60 },
+        "4": { height: 60, width: 120 },
+        "5": { height: 80, width: 60 },
+        "6": { height: 80, width: 60 },
+        "7": { height: 80, width: 60 },
+        "8": { height: 80, width: 60 },
+      };
+      const options: Record<string, BuildImageOptions> = {
+        "4": { split: "keep" },
+        "7": { rotation: 90 },
+      };
+      // Reordered, with a blank after the first split image.
+      const buildAssets: BuildEntry[] = [
+        "3",
+        "2",
+        "blank",
+        "1",
+        "4",
+        "8",
+        "6",
+        "7",
+        "5",
+      ].map((id) =>
+        id === "blank"
+          ? { id, options: {} }
+          : {
+              file: new File(
+                [png(sizes[id as "1"].width, sizes[id as "1"].height)],
+                `${id}.png`,
+                { type: "image/png" }
+              ),
+              id,
+              options: options[id] ?? {},
+            }
+      );
+      const assets = buildAssets.filter(isBuildAsset);
+      const chapters = ["5", "6", "2", "1"].map((assetId) => ({
+        assetId,
+        id: `chapter-${assetId}`,
+        title: `Image ${assetId}`,
+      }));
+      const values = {
+        ...getEmptyBuildValues(),
+        buildAssets,
+        chapters,
+        direction,
+      };
+      const rows = getChapterRows(chapters, assets);
+      const ranges = getBuildPageRanges(
+        getBuildPagePreviews(
+          buildAssets.map((entry) => ({
+            blank: !isBuildAsset(entry),
+            dimensions: isBuildAsset(entry) ? sizes[entry.id as "1"] : null,
+            options: entry.options,
+          })),
+          { ...values, coverIndex: 0 }
+        )
+      );
+      const shown = rows.map(({ assetId, title }) => [
+        title,
+        ranges[buildAssets.findIndex(({ id }) => id === assetId)]?.first,
+      ]);
+      expect(shown).toStrictEqual([
+        ["Image 2", 2],
+        ["Image 1", 5],
+        ["Image 6", 8],
+        ["Image 5", 11],
+      ]);
+
+      const requests = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementationOnce((endpoint, init) =>
+          post(server, String(endpoint), init?.body as FormData)
+        );
+      const result = await buildMutationFn(
+        getBuildPayload(values, {
+          chapters: getChapterEntries(rows),
+          locale: "en",
+          quality: { preset: "original" },
+          supportedLanguages: ["en"],
+          viewport: { mode: "auto" },
+        })
+      ).finally(() => requests.mockRestore());
+      if (!("blob" in result)) {
+        throw new Error("Expected a multipart build to return the EPUB.");
+      }
+      const files = unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+      const read = (suffix: string) =>
+        new TextDecoder().decode(
+          Object.entries(files).find(([name]) => name.endsWith(suffix))?.[1]
+        );
+      const opf = read(".opf");
+      const hrefs = new Map(
+        [...opf.matchAll(/<item .*?>/gsu)].map(([item]) => [
+          attribute(item, "id"),
+          attribute(item, "href"),
+        ])
+      );
+      const spine = [...opf.matchAll(/<itemref .*?>/gsu)].map(([item]) =>
+        hrefs.get(attribute(item, "idref"))
+      );
+      expect(spine).toHaveLength(ranges.at(-1)?.last ?? 0);
+      const [toc] = read("nav.xhtml").split("</nav>");
+      const links = [
+        ...toc.matchAll(/<a [^>]*href="(?<href>[^"]+)"[^>]*>(?<title>[^<]+)/gu),
+      ].map(({ groups }) => [
+        groups?.title,
+        spine.findIndex((href) => href && groups?.href.endsWith(href)) + 1,
+      ]);
+      expect(links).toStrictEqual(shown);
     }
   );
 

@@ -13,9 +13,12 @@ import { SortableImagePreviewList } from "#components/build/sortable-image-previ
 import { ExtractedImagesGallery } from "#components/extract/extracted-images-gallery";
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 import { createBuildAsset } from "#lib/build";
+import type { BuildEntry } from "#lib/build";
 import { getBuildThumbnail } from "#lib/build-thumbnail";
 import type { AppConfig } from "#lib/config";
 import { AppConfigContext } from "#lib/hooks";
+
+import { useBuildPagePlan } from "../build/use-build-page-plan";
 
 vi.mock(import("#lib/build-thumbnail"), { spy: true });
 
@@ -36,6 +39,48 @@ const limits = Promise.resolve<AppConfig>({
   supportedLanguages: ["en"],
 });
 
+const BuildPreview = ({
+  direction,
+  entries,
+}: {
+  direction: "ltr" | "rtl";
+  entries: BuildEntry[];
+}) => {
+  const settings = {
+    cover: false,
+    direction,
+    splitPolicy: "keep",
+    spread: "center",
+  } as const;
+  return (
+    <SortableImagePreviewList
+      activeId={null}
+      chapters={new Map()}
+      isSubmitting={false}
+      onDragCancel={() => {}}
+      onDragEnd={() => {}}
+      onDragStart={() => {}}
+      onImageOptions={() => {}}
+      onInsertBlank={() => {}}
+      onRemoveImage={() => {}}
+      onReplaceImage={() => {}}
+      pageElementId={(id) => id}
+      plan={useBuildPagePlan(entries, settings)}
+      qualityValues={{
+        format: "auto",
+        jpegQuality: null,
+        longEdge: null,
+        preset: "original",
+      }}
+      sensors={[]}
+      settings={settings}
+      title="Build preview"
+      uploads={null}
+      viewport={{ mode: "original" }}
+    />
+  );
+};
+
 const renderBuildPreview = async (direction: "ltr" | "rtl") => {
   const entries = images.map(({ name }) =>
     createBuildAsset(new File(["image"], name, { type: "image/png" }))
@@ -53,43 +98,7 @@ const renderBuildPreview = async (direction: "ltr" | "rtl") => {
     render(
       <AppConfigContext value={limits}>
         <TestIntlProvider>
-          <SortableImagePreviewList
-            activeId={null}
-            entries={entries}
-            imagePreviews={entries.map(({ file, id, options }, index) => ({
-              file,
-              id,
-              index,
-              lastModified: file.lastModified,
-              name: file.name,
-              options,
-              url: `blob:${file.name}`,
-            }))}
-            isSubmitting={false}
-            onDragCancel={() => {}}
-            onDragEnd={() => {}}
-            onDragStart={() => {}}
-            onImageOptions={() => {}}
-            onInsertBlank={() => {}}
-            onRemoveImage={() => {}}
-            onReplaceImage={() => {}}
-            qualityValues={{
-              format: "auto",
-              jpegQuality: null,
-              longEdge: null,
-              preset: "original",
-            }}
-            sensors={[]}
-            settings={{
-              cover: false,
-              direction,
-              splitPolicy: "keep",
-              spread: "center",
-            }}
-            title="Build preview"
-            uploads={null}
-            viewport={{ mode: "original" }}
-          />
+          <BuildPreview direction={direction} entries={entries} />
         </TestIntlProvider>
       </AppConfigContext>
     );

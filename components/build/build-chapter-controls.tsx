@@ -13,6 +13,11 @@ import {
   removeChapterMarker,
 } from "#lib/build-chapters";
 import type { ChapterMarker, ChapterRow } from "#lib/build-chapters";
+import type { BuildPageRange } from "#lib/build-viewport";
+
+import { ShowPageButton } from "./show-page-button";
+
+type PageRanges = ReadonlyMap<string, BuildPageRange | null>;
 
 interface ChapterNode {
   row: ChapterRow;
@@ -33,29 +38,40 @@ const chapterTree = (rows: readonly ChapterRow[]): ChapterNode[] => {
 const ChapterPreview = ({
   assets,
   nodes,
+  ranges,
 }: {
   assets: readonly BuildAsset[];
   nodes: ChapterNode[];
+  ranges: PageRanges;
 }) => {
-  const t = useClientMessages("build.chapters");
+  const t = useClientMessages("build");
   return (
     <ol className="my-1 list-decimal space-y-1 ps-6">
-      {nodes.map(({ children, row: { id, imageIndex, title } }) => (
-        <li key={id} className="wrap-anywhere">
-          <bdi>{title.trim()}</bdi>
-          {imageIndex !== undefined && (
-            <span className="ms-2 text-xs text-muted-foreground">
-              {t("previewTarget", {
-                index: imageIndex + 1,
-                name: assets[imageIndex].file.name,
-              })}
-            </span>
-          )}
-          {children.length > 0 && (
-            <ChapterPreview assets={assets} nodes={children} />
-          )}
-        </li>
-      ))}
+      {nodes.map(({ children, row: { assetId, id, imageIndex, title } }) => {
+        const range = assetId ? ranges.get(assetId) : null;
+        return (
+          <li key={id} className="wrap-anywhere">
+            <bdi>{title.trim()}</bdi>
+            {imageIndex !== undefined && (
+              <span className="ms-2 text-xs text-muted-foreground">
+                {t("chapters.image", {
+                  index: imageIndex + 1,
+                  name: assets[imageIndex].file.name,
+                })}
+                {range &&
+                  ` · ${t("pageEdits.epubPage", { page: range.first })}`}
+              </span>
+            )}
+            {children.length > 0 && (
+              <ChapterPreview
+                assets={assets}
+                nodes={children}
+                ranges={ranges}
+              />
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 };
@@ -64,14 +80,19 @@ interface BuildChapterControlsProps {
   assets: readonly BuildAsset[];
   disabled: boolean;
   markers: readonly ChapterMarker[];
+  /** The EPUB pages of each image, by its ID. */
+  ranges: PageRanges;
   onChange: (markers: ChapterMarker[]) => void;
+  onShowPage: (id: string) => void;
 }
 
 export const BuildChapterControls = ({
   assets,
   disabled,
   markers,
+  ranges,
   onChange,
+  onShowPage,
 }: BuildChapterControlsProps) => {
   const t = useClientMessages("build.chapters");
   if (assets.length === 0) {
@@ -114,6 +135,7 @@ export const BuildChapterControls = ({
             .slice(index, endOfSection === -1 ? rows.length : endOfSection)
             .some(({ depth }) => depth >= maxChapterDepth);
           const entry = index + 1;
+          const { assetId: target } = row;
           return (
             <div
               key={row.id}
@@ -153,6 +175,13 @@ export const BuildChapterControls = ({
                   </label>
                 )}
               </div>
+              {target && (
+                <ShowPageButton
+                  label={t("showImage", { entry })}
+                  page={ranges.get(target)?.first}
+                  onClick={() => onShowPage(target)}
+                />
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   aria-label={t("nestEntry", { entry })}
@@ -220,7 +249,11 @@ export const BuildChapterControls = ({
       )}
       <p className="mt-3 mb-1 font-medium">{t("preview")}</p>
       {preview.length > 0 ? (
-        <ChapterPreview assets={assets} nodes={chapterTree(preview)} />
+        <ChapterPreview
+          assets={assets}
+          nodes={chapterTree(preview)}
+          ranges={ranges}
+        />
       ) : (
         <p className="m-0 text-sm text-muted-foreground">{t("automatic")}</p>
       )}
