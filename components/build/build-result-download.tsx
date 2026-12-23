@@ -24,17 +24,21 @@ export const useBuildResult = () => {
   };
 };
 
-export const BuildResultDownload = ({
-  queue,
-}: {
-  queue: UploadQueue | null;
-}) => {
-  const t = useClientMessages("draft");
+/** The last generated EPUB, while its project is there to download it from. */
+export const useDownloadableResult = (queue: UploadQueue | null) => {
   const { output } = useBuildResult();
   const { canDiscard } = useUploadProgress(queue);
-  if (!output || !canDiscard || !queue?.containsProject(output.project)) {
-    return null;
-  }
+  return output && canDiscard && queue?.containsProject(output.project)
+    ? output
+    : null;
+};
+
+export const BuildResultDownload = ({
+  output,
+}: {
+  output: BuildDraftOutput;
+}) => {
+  const t = useClientMessages("draft");
   return (
     <Button
       onClick={() =>

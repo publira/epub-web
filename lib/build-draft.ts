@@ -84,10 +84,34 @@ export const getEmptyBuildValues = () => ({
   title: "",
 });
 
+export type BuildValues = ReturnType<typeof getEmptyBuildValues>;
+
+const isSameEntry = (a: BuildEntry, b: BuildEntry) =>
+  a === b ||
+  (a.id === b.id &&
+    // JSON holds nothing of a file.
+    (isBuildAsset(a) && a.file) === (isBuildAsset(b) && b.file) &&
+    JSON.stringify(a.options) === JSON.stringify(b.options));
+
+/** Whether two drafts hold the same pages and settings. */
+export const isSameBuild = (a: BuildValues, b: BuildValues): boolean => {
+  const { buildAssets: entries, ...settings } = a;
+  const { buildAssets: otherEntries, ...otherSettings } = b;
+  return (
+    entries.length === otherEntries.length &&
+    entries.every((entry, index) => isSameEntry(entry, otherEntries[index])) &&
+    Object.entries(settings).every(
+      ([key, value]) =>
+        JSON.stringify(value) ===
+        JSON.stringify(otherSettings[key as keyof typeof otherSettings])
+    )
+  );
+};
+
 export const applyBuildImport = (
-  draft: ReturnType<typeof getEmptyBuildValues>,
+  draft: BuildValues,
   source: BuildImport
-): ReturnType<typeof getEmptyBuildValues> => {
+): BuildValues => {
   const { coverAssetId, direction, metadata, viewport } = source;
   const {
     creators,

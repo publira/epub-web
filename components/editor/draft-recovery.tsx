@@ -118,6 +118,22 @@ const DraftSaveIssues = ({
   );
 };
 
+const useRecovery = () => {
+  const recovery = recoveryFor(useDrafts());
+  const view = useSyncExternalStore(
+    recovery.subscribe,
+    recovery.snapshot,
+    serverSnapshot
+  );
+  return { recovery, view };
+};
+
+const isChoicePending = ({ phase }: RecoveryNoticeProps["view"]) =>
+  phase === "offer" || phase === "loadError";
+
+/** True while the editor waits for a decision about the saved draft. */
+export const useDraftChoicePending = () => isChoicePending(useRecovery().view);
+
 export const DraftRecovery = ({
   children,
   timeZone,
@@ -127,12 +143,7 @@ export const DraftRecovery = ({
 }) => {
   const t = useClientMessages("draft");
   const config = useAppConfigPromise();
-  const recovery = recoveryFor(useDrafts());
-  const view = useSyncExternalStore(
-    recovery.subscribe,
-    recovery.snapshot,
-    serverSnapshot
-  );
+  const { recovery, view } = useRecovery();
   const { phase, status } = view;
   const handleRetryLoad = recovery.load;
   const handleContinue = recovery.continueWithoutRecovery;
@@ -191,10 +202,7 @@ export const DraftRecovery = ({
           </p>
         </Card>
       )}
-      <div
-        className="relative grid gap-5"
-        inert={phase === "offer" || phase === "loadError"}
-      >
+      <div className="relative grid gap-5" inert={isChoicePending(view)}>
         {phase === "active" && status?.saved && (
           <output className="absolute inset-x-0 bottom-full mb-1 truncate text-right text-xs/3 text-muted-foreground">
             {t("saved", { time: expires })}

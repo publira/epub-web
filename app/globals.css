@@ -14,18 +14,24 @@
   --transition-duration-state: 150ms;
   --ease-state: var(--ease-out);
 
-  --text-hero: clamp(1.8rem, 4vw, 3rem);
-  --text-hero--line-height: 1.08;
-
-  --padding-fluid: clamp(1.25rem, 2vw, 2rem);
   --padding-fluid-sm: clamp(1rem, 2vw, 1.8rem);
-  --width-content: min(960px, calc(100% - 2rem));
-  --width-content-sm: min(960px, calc(100% - 1rem));
+  --width-content: min(96rem, calc(100% - 2rem));
+  --width-content-sm: calc(100% - 1rem);
 }
+
+/* Tall enough to keep a bar or a panel in view without crowding out the rest,
+   which a phone on its side or a page zoomed in is not. */
+@custom-variant tall (@media (height >= 32rem));
 
 @layer base {
   body {
     @apply m-0 min-h-dvh bg-background font-sans text-foreground;
+  }
+
+  /* Keeps a focused control clear of the actions over the bottom edge, which
+     take up to this height. */
+  html:has([data-build-actions]) {
+    @apply tall:max-lg:scroll-pb-[45dvh];
   }
 }
 

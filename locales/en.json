@@ -271,6 +271,19 @@
       "label": "EPUB layout",
       "fixed": "Fixed layout",
       "reflowable": "Reflowable"
+    },
+    "editor": {
+      "pages": "Pages",
+      "settings": "Conversion settings",
+      "book": "Book settings",
+      "advanced": "Advanced settings"
+    },
+    "summary": {
+      "empty": "No images selected",
+      "images": ".input {$count :number}\n.match $count\none {{{$count} image}}\n* {{{$count} images}}",
+      "pages": ".input {$count :number}\n.match $count\none {{{$count} EPUB page}}\n* {{{$count} EPUB pages}}",
+      "staleEpub": "The last EPUB may not include your latest changes. Generate again to update it.",
+      "staleError": "This error is from the last attempt, before your latest changes."
     }
   },
   "comicViewer": {
