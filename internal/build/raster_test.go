@@ -9,12 +9,16 @@ import (
 	"image/draw"
 	"image/gif"
 	"image/jpeg"
+	"math"
 	"os"
 	"path"
+	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/publira/epub"
 	"github.com/publira/epub-web/internal/publication"
+	xdraw "golang.org/x/image/draw"
 )
 
 func TestNormalizeBuildRaster(t *testing.T) {
@@ -426,6 +430,195 @@ func TestBuildPaddingColorAcrossModes(t *testing.T) {
 			}
 			if got := color.RGBAModel.Convert(img.At(1, 3)); got != (color.RGBA{R: 255, A: 255}) {
 				t.Errorf("opaque ink = %v, want red", got)
+			}
+		})
+	}
+}
+
+// testScreentone returns a 45° halftone of black dots on white, whose dots
+// repeat about every three pixels.
+func testScreentone(size image.Point) *image.Gray {
+	const pitch = 3.2
+	img := image.NewGray(image.Rectangle{Max: size})
+	for y := range size.Y {
+		for x := range size.X {
+			u, v := float64(x+y)/math.Sqrt2, float64(x-y)/math.Sqrt2
+			if math.Cos(2*math.Pi*u/pitch)+math.Cos(2*math.Pi*v/pitch) < 0 {
+				img.Pix[y*img.Stride+x] = 0xff
+			}
+		}
+	}
+	return img
+}
+
+// testNoise returns every pixel format the decoders produce, with bounds that
+// do not start at zero.
+func testNoise(size image.Point) []image.Image {
+	rect := image.Rectangle{Max: size}.Add(image.Pt(3, 5))
+	fill := func(planes ...[]byte) {
+		state := uint32(1)
+		for _, plane := range planes {
+			for i := range plane {
+				state = state*1664525 + 1013904223
+				plane[i] = byte(state >> 24)
+			}
+		}
+	}
+	gray, gray16, cmyk := image.NewGray(rect), image.NewGray16(rect), image.NewCMYK(rect)
+	nrgba, nrgba64 := image.NewNRGBA(rect), image.NewNRGBA64(rect)
+	paletted := image.NewPaletted(rect, make(color.Palette, 256))
+	for i := range paletted.Palette {
+		paletted.Palette[i] = color.NRGBA{uint8(i), uint8(255 - i), uint8(i * 7), uint8(i | 1)}
+	}
+	ycbcr := image.NewYCbCr(rect, image.YCbCrSubsampleRatio420)
+	nycbcra := image.NewNYCbCrA(rect, image.YCbCrSubsampleRatio420)
+	fill(gray.Pix, gray16.Pix, cmyk.Pix, nrgba.Pix, nrgba64.Pix, paletted.Pix)
+	fill(ycbcr.Y, ycbcr.Cb, ycbcr.Cr, nycbcra.Y, nycbcra.Cb, nycbcra.Cr, nycbcra.A)
+	rgba, rgba64 := image.NewRGBA(rect), image.NewRGBA64(rect)
+	draw.Draw(rgba, rect, nrgba, rect.Min, draw.Src)
+	draw.Draw(rgba64, rect, nrgba64, rect.Min, draw.Src)
+	return []image.Image{gray, gray16, cmyk, nrgba, nrgba64, paletted, ycbcr, nycbcra, rgba, rgba64}
+}
+
+func TestBuildRasterScreentone(t *testing.T) {
+	src := testScreentone(image.Pt(1200, 900))
+	target := image.Rect(0, 0, 400, 300)
+	// Moiré is a variation in tone that the flat halftone does not have.
+	deviation := func(img image.Image) float64 {
+		var sum, squares, count float64
+		for y := 4; y < target.Dy()-4; y++ {
+			for x := 4; x < target.Dx()-4; x++ {
+				tone := float64(color.GrayModel.Convert(img.At(x, y)).(color.Gray).Y)
+				sum, squares, count = sum+tone, squares+tone*tone, count+1
+			}
+		}
+		return math.Sqrt(squares/count - (sum/count)*(sum/count))
+	}
+	unfiltered := image.NewRGBA(target)
+	xdraw.ApproxBiLinear.Scale(unfiltered, target, src, src.Bounds(), draw.Src, nil)
+	if got := deviation(unfiltered); got < 20 {
+		t.Fatalf("the pattern shows no moiré without a filter: deviation %.1f", got)
+	}
+	for _, angle := range []int{0, 180} {
+		if got := deviation(renderBuildRaster(rotateBuildRaster(src, angle), target.Max, false, nil)); got > 10 {
+			t.Errorf("rotation %d: tone deviates by %.1f, want at most 10", angle, got)
+		}
+	}
+}
+
+func TestFilterBuildRasterMatchesKernel(t *testing.T) {
+	compare := func(t *testing.T, src image.Image, canvas image.Point, fit bool, background color.Color) {
+		t.Helper()
+		got := renderBuildRaster(src, canvas, fit, background)
+		bounds := image.Rectangle{Max: canvas}
+		target, op := bounds, draw.Src
+		if fit {
+			target = fitBuildRaster(src.Bounds().Size(), canvas)
+		}
+		want := image.NewRGBA64(bounds)
+		if background != nil {
+			draw.Draw(want, bounds, image.NewUniform(background), image.Point{}, draw.Src)
+			op = draw.Over
+		}
+		xdraw.CatmullRom.Scale(want, target, src, src.Bounds(), op, nil)
+		for y := range canvas.Y {
+			for x := range canvas.X {
+				g, w := color.RGBA64Model.Convert(got.At(x, y)).(color.RGBA64), want.RGBA64At(x, y)
+				for _, pair := range [][2]uint16{{g.R, w.R}, {g.G, w.G}, {g.B, w.B}, {g.A, w.A}} {
+					if diff := int(pair[0]) - int(pair[1]); diff < -0x101 || diff > 0x101 {
+						t.Fatalf("pixel (%d,%d) = %v, want %v", x, y, g, w)
+					}
+				}
+			}
+		}
+	}
+	for _, src := range testNoise(image.Pt(61, 47)) {
+		t.Run(fmt.Sprintf("%T", src), func(t *testing.T) {
+			compare(t, src, image.Pt(20, 16), false, nil)
+			compare(t, src, image.Pt(30, 30), true, color.White)
+		})
+	}
+	// Wider than the columns filtered at once, and down to a single pixel.
+	wide := testNoise(image.Pt(4000, 5))[3]
+	compare(t, wide, image.Pt(2100, 3), false, nil)
+	compare(t, wide, image.Pt(1, 1), false, nil)
+}
+
+func TestFilterBuildRasterMemory(t *testing.T) {
+	for _, size := range []image.Point{{2000, 2000}, {40000, 100}, {100, 40000}} {
+		src := image.NewGray(image.Rectangle{Max: size})
+		canvas := size.Div(2)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		renderBuildRaster(src, canvas, false, nil)
+		runtime.ReadMemStats(&after)
+		raster := uint64(4 * canvas.X * canvas.Y)
+		if got := after.TotalAlloc - before.TotalAlloc; got > raster+1<<20 {
+			t.Errorf("%v: allocated %d bytes for a raster of %d", size, got, raster)
+		}
+	}
+}
+
+func TestRotateBuildRaster(t *testing.T) {
+	for _, src := range testNoise(image.Pt(7, 4)) {
+		for _, angle := range []int{90, 180, 270} {
+			t.Run(fmt.Sprintf("%T/%d", src, angle), func(t *testing.T) {
+				got := rotateBuildRaster(src, angle)
+				var want image.Image
+				switch src.(type) {
+				case *image.YCbCr:
+					want = &image.RGBA{}
+				case *image.NYCbCrA:
+					want = &image.NRGBA{}
+				default:
+					want = src
+				}
+				if reflect.TypeOf(got) != reflect.TypeOf(want) {
+					t.Fatalf("rotated into %T, want %T", got, want)
+				}
+				size := image.Pt(7, 4)
+				if angle != 180 {
+					size = image.Pt(4, 7)
+				}
+				if got.Bounds() != (image.Rectangle{Max: size}) {
+					t.Fatalf("bounds = %v, want size %v", got.Bounds(), size)
+				}
+				origin := src.Bounds().Min
+				for y := range 4 {
+					for x := range 7 {
+						at := map[int]image.Point{90: {3 - y, x}, 180: {6 - x, 3 - y}, 270: {y, 6 - x}}[angle]
+						want := got.ColorModel().Convert(src.At(origin.X+x, origin.Y+y))
+						if ycbcr, ok := src.(*image.NYCbCrA); ok {
+							c := ycbcr.NYCbCrAAt(origin.X+x, origin.Y+y)
+							r, g, b := color.YCbCrToRGB(c.Y, c.Cb, c.Cr)
+							want = color.NRGBA{r, g, b, c.A}
+						}
+						if pixel := got.At(at.X, at.Y); pixel != want {
+							t.Fatalf("source pixel (%d,%d) = %v, want %v", x, y, pixel, want)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func BenchmarkBuildRaster(b *testing.B) {
+	// A 4,000,000-pixel JPEG page, the default input limit, reduced threefold.
+	src := image.NewYCbCr(image.Rect(0, 0, 1632, 2448), image.YCbCrSubsampleRatio420)
+	tone := testScreentone(src.Rect.Max)
+	for y := range src.Rect.Max.Y {
+		copy(src.Y[y*src.YStride:], tone.Pix[y*tone.Stride:(y+1)*tone.Stride])
+	}
+	for i := range src.Cb {
+		src.Cb[i], src.Cr[i] = 128, 128
+	}
+	for _, angle := range []int{0, 90, 180} {
+		b.Run(fmt.Sprintf("rotation=%d", angle), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				page := rotateBuildRaster(src, angle)
+				renderBuildRaster(page, page.Bounds().Size().Div(3), false, nil)
 			}
 		})
 	}
