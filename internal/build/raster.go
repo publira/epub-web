@@ -362,17 +362,7 @@ func rotateBuildRaster(src image.Image, angle int) image.Image {
 		}
 		return dst
 	case *image.NYCbCrA:
-		dst := image.NewNRGBA(rect)
-		for y := range rect.Max.Y {
-			from := r.origin.Add(r.down.Mul(y))
-			for x := range rect.Max.X {
-				c := src.NYCbCrAAt(from.X, from.Y)
-				red, green, blue := color.YCbCrToRGB(c.Y, c.Cb, c.Cr)
-				dst.SetNRGBA(x, y, color.NRGBA{red, green, blue, c.A})
-				from = from.Add(r.right)
-			}
-		}
-		return dst
+		return r.convertNYCbCrA(rect, src)
 	default:
 		// RGBA64 keeps the precision of any other format.
 		dst := image.NewRGBA64(rect)
@@ -384,6 +374,41 @@ func rotateBuildRaster(src image.Image, angle int) image.Image {
 			}
 		}
 		return dst
+	}
+}
+
+// convertNYCbCrA copies src into a raster with the bounds rect. It leaves the
+// colors unassociated, so low alpha values do not reduce their precision.
+func (r buildRotation) convertNYCbCrA(rect image.Rectangle, src *image.NYCbCrA) *image.NRGBA {
+	dst := image.NewNRGBA(rect)
+	for y := range rect.Max.Y {
+		from := r.origin.Add(r.down.Mul(y))
+		for x := range rect.Max.X {
+			c := src.NYCbCrAAt(from.X, from.Y)
+			red, green, blue := color.YCbCrToRGB(c.Y, c.Cb, c.Cr)
+			dst.SetNRGBA(x, y, color.NRGBA{red, green, blue, c.A})
+			from = from.Add(r.right)
+		}
+	}
+	return dst
+}
+
+// pngBuildRaster converts 8-bit color models that png.Encode would write with
+// 16 bits per channel. A copy takes four bytes per pixel. Other rasters stay
+// as they are, so 16-bit sources keep their depth.
+func pngBuildRaster(src image.Image) image.Image {
+	bounds := src.Bounds()
+	rect := image.Rectangle{Max: bounds.Size()}
+	switch src := src.(type) {
+	case *image.YCbCr, *image.CMYK:
+		dst := image.NewRGBA(rect)
+		draw.Draw(dst, rect, src, bounds.Min, draw.Src)
+		return dst
+	case *image.NYCbCrA:
+		r := buildRotation{bounds.Min, image.Pt(1, 0), image.Pt(0, 1)}
+		return r.convertNYCbCrA(rect, src)
+	default:
+		return src
 	}
 }
 

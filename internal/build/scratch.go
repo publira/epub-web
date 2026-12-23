@@ -88,5 +88,5 @@ func encodeBuildImage(w io.Writer, img image.Image, format string, quality int) 
 		}
 		return jpeg.Encode(w, img, &jpeg.Options{Quality: quality})
 	}
-	return png.Encode(w, img)
+	return png.Encode(w, pngBuildRaster(img))
 }

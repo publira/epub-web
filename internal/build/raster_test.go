@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
@@ -9,6 +10,7 @@ import (
 	"image/draw"
 	"image/gif"
 	"image/jpeg"
+	"image/png"
 	"math"
 	"os"
 	"path"
@@ -608,6 +610,113 @@ func TestRotateBuildRaster(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestEncodeBuildImagePNGDepth(t *testing.T) {
+	for _, src := range testNoise(image.Pt(7, 4)) {
+		t.Run(fmt.Sprintf("%T", src), func(t *testing.T) {
+			// The right half of a split spread starts inside the planes.
+			pages, err := splitBuildImage(src, "right")
+			if err != nil {
+				t.Fatal(err)
+			}
+			page := pages[0]
+			var encoded bytes.Buffer
+			if err := encodeBuildImage(&encoded, page, "png", 0); err != nil {
+				t.Fatal(err)
+			}
+			got, err := png.Decode(&encoded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			deep := isDeepRaster(src)
+			if isDeepRaster(got) != deep {
+				t.Fatalf("decoded into %T, want 16-bit samples: %t", got, deep)
+			}
+			if got.Bounds().Size() != page.Bounds().Size() {
+				t.Fatalf("size = %v, want %v", got.Bounds().Size(), page.Bounds().Size())
+			}
+			origin := page.Bounds().Min
+			for y := range got.Bounds().Dy() {
+				for x := range got.Bounds().Dx() {
+					source := page.At(origin.X+x, origin.Y+y)
+					want := got.ColorModel().Convert(source)
+					if c, ok := source.(color.NYCbCrA); ok {
+						r, g, b := color.YCbCrToRGB(c.Y, c.Cb, c.Cr)
+						want = color.NRGBA{r, g, b, c.A}
+					}
+					if pixel := got.At(x, y); pixel != want {
+						t.Fatalf("pixel (%d,%d) = %v, want %v", x, y, pixel, want)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestBuildSplitPNGDepth(t *testing.T) {
+	// Lossy 6x2 WebP spreads with a red left half and a blue right half. The
+	// second one has an alpha value of 128 throughout.
+	webp := func(encoded string) []byte {
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	opaque := webp("UklGRk4AAABXRUJQVlA4IEIAAAAwAwCdASoGAAIAAUAmJagCdLoBQAPsArgD9AMsABZtZdRAAP70o4GmF/47df7f+tD9UZ8B/noeZrTOfXTCxzdAAAA=")
+	translucent := webp("UklGRnIAAABXRUJQVlA4WAoAAAAQAAAABQAAAQAAQUxQSAoAAAABB1DAiAhERP8DVlA4IEIAAAAwAwCdASoGAAIAAUAmJagCdLoBQAPsArgD9AMsABZtZdRAAP70o4GmF/47df7f+tD9UZ8B/noeZrTOfXTCxzdAAAA=")
+	deepSpread := image.NewNRGBA64(image.Rect(0, 0, 6, 2))
+	draw.Draw(deepSpread, image.Rect(0, 0, 3, 2), image.NewUniform(color.RGBA64{R: 0xc123, A: 0xffff}), image.Point{}, draw.Src)
+	draw.Draw(deepSpread, image.Rect(3, 0, 6, 2), image.NewUniform(color.RGBA64{B: 0xc123, A: 0xffff}), image.Point{}, draw.Src)
+	var deepPNG bytes.Buffer
+	if err := png.Encode(&deepPNG, deepSpread); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		input Image
+		alpha uint32
+		deep  bool
+	}{
+		{"WebP", testImage("spread.webp", opaque), 0xffff, false},
+		{"WebP with alpha", testImage("spread.webp", translucent), 0x8080, false},
+		{"16-bit PNG", testImage("spread.png", deepPNG.Bytes()), 0xffff, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := buildTestDocument(t, Options{Direction: "ltr"}, []Image{tc.input})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertPageSpreads(t, doc, []string{"left", "right"})
+			for i, ref := range qualitySpineImages(t, doc) {
+				page, err := png.Decode(bytes.NewReader(readBuildAsset(t, ref.Asset)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if isDeepRaster(page) != tc.deep {
+					t.Errorf("page %d decoded into %T, want 16-bit samples: %t", i, page, tc.deep)
+				}
+				if size := page.Bounds().Size(); size != image.Pt(3, 2) {
+					t.Errorf("page %d size = %v, want 3x2", i, size)
+				}
+				r, _, b, alpha := page.At(1, 1).RGBA()
+				if alpha != tc.alpha || (i == 0) != (r > b) {
+					t.Errorf("page %d has red %x, blue %x, and alpha %x", i, r, b, alpha)
+				}
+			}
+		})
+	}
+}
+
+func isDeepRaster(img image.Image) bool {
+	switch img.(type) {
+	case *image.Gray16, *image.NRGBA64, *image.RGBA64:
+		return true
+	default:
+		return false
 	}
 }
 
