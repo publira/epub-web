@@ -320,6 +320,7 @@
     },
     "invalidEpub": "Failed to parse the EPUB.",
     "invalidImage": "Failed to parse an image.",
+    "invalidLanguage": "The EPUB language is invalid or not supported. Choose another language in Publication details.",
     "invalidLayout": "The layout setting is invalid.",
     "invalidSpread": "The spread setting is invalid.",
     "missingEpubFile": "Please select an EPUB file.",

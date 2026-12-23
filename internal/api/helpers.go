@@ -118,6 +118,17 @@ func parseMultipartBuildMetadata(r *http.Request, req *BuildRequest) error {
 		}
 		req.CoverIndex = &i
 	}
+	return validatePublication(*req)
+}
+
+// validatePublication checks the normalized fields that describe the book.
+func validatePublication(req BuildRequest) error {
+	if err := publication.ValidateTitleAndAuthors(req.Title, req.Authors); err != nil {
+		return err
+	}
+	if err := publication.ValidateLanguage(req.Language, config.SupportedLanguages()); err != nil {
+		return err
+	}
 	return req.Metadata.Validate()
 }
 
@@ -352,6 +363,8 @@ func buildRequestError(err error) error {
 		return newBadRequestError("invalid_chapters", "Invalid chapter markers for the submitted images.", err)
 	case errors.Is(err, publication.ErrMetadata):
 		return newBadRequestError("invalid_metadata", "Publication metadata is invalid or exceeds its size limit.", err)
+	case errors.Is(err, publication.ErrLanguage):
+		return newBadRequestError("invalid_language", "Invalid or unsupported publication language.", err)
 	case errors.Is(err, build.ErrNoImages):
 		return newBadRequestError("no_images_provided", "No images provided.", err)
 	case errors.Is(err, build.ErrLayout):

@@ -79,7 +79,10 @@ describe("the API", () => {
   beforeAll(async () => {
     tempDir = mkdtempSync(path.join(tmpdir(), "epub-web-integration-"));
     // TMPDIR is where Go spills multipart uploads.
-    server = await startServer({ TMPDIR: tempDir });
+    server = await startServer({
+      EPUB_WEB_SUPPORTED_LANGUAGES: "ja,en,zh-Hant",
+      TMPDIR: tempDir,
+    });
   });
 
   afterAll(async () => {
@@ -352,6 +355,14 @@ describe("the API", () => {
     await expect(
       readJSONError(await post(server, "/api/build", form))
     ).resolves.toStrictEqual(jsonError(400, "invalid_chapters"));
+  });
+
+  it("rejects a publication language outside the configured ones", async () => {
+    const form = buildForm(1);
+    form.set("language", "fr");
+    await expect(
+      readJSONError(await post(server, "/api/build", form))
+    ).resolves.toStrictEqual(jsonError(400, "invalid_language"));
   });
 
   it("validates optional publication metadata and generates a new identifier when omitted", async () => {
