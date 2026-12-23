@@ -156,6 +156,7 @@ describe(DraftRecovery, () => {
     previous.set("build.values", { ...oldValues, title: "Saved book" });
     const restored = createDrafts();
     restoreDraft(restored, captureDraft(previous)?.editor, [], []);
+
     expect(restored.get("build.values")).toMatchObject({
       profile: "none",
       title: "Saved book",
@@ -221,7 +222,9 @@ describe(DraftRecovery, () => {
       title: "Recovered book",
     });
     const document = captureDraft(previous);
+
     expect(JSON.stringify(document)).not.toContain("signed=private");
+
     const status = savedStatus();
     const fetcher = vi
       .fn<typeof fetch>()
@@ -250,6 +253,7 @@ describe(DraftRecovery, () => {
     await act(() => {
       fireEvent.click(resume);
     });
+
     expect({
       availability,
       missing: screen.queryByText(/Select these files again/u)?.textContent,
@@ -264,7 +268,9 @@ describe(DraftRecovery, () => {
         { id: "blank", options: { background: "#aabbcc", placement: "left" } },
       ],
     });
+
     const restored = drafts.get("build.uploads") as UploadQueue;
+
     await expect(restored.ready()).resolves.toStrictEqual({
       assets: [asset],
       project,
@@ -302,6 +308,7 @@ describe(DraftRecovery, () => {
     await act(() => {
       fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
     });
+
     expect({
       alert: screen.getByRole("alert").textContent,
       discard: !!screen.queryByRole("button", {
@@ -316,6 +323,7 @@ describe(DraftRecovery, () => {
 
   it("restores a draft saved before later fields were added", async () => {
     await offerDraft(firstEditorDocument());
+
     expect({
       alert: screen.queryByRole("alert"),
       offer: screen.queryByText("Resume your saved draft?"),
@@ -347,6 +355,7 @@ describe(DraftRecovery, () => {
         Response.json({ ...savedStatus(), saved: false })
       );
       const edit = screen.getByRole("button", { name: "Edit title" });
+
       expect({
         alert: screen.getByRole("alert").textContent,
         header: !!screen.getByText("Header controls").closest("[inert]"),
@@ -373,6 +382,7 @@ describe(DraftRecovery, () => {
           })
         );
       });
+
       expect(fetcher).toHaveBeenLastCalledWith(
         "/api/v1/uploads/draft",
         expect.objectContaining({ method: "DELETE" })
@@ -395,6 +405,7 @@ describe(DraftRecovery, () => {
     await act(() => {
       fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
     });
+
     expect({
       alert: screen.getByRole("alert").textContent,
       resume: !!screen.queryByRole("button", { name: "Resume draft" }),
@@ -436,6 +447,7 @@ describe(DraftRecovery, () => {
     restoreDraft(first, captureDraft(drafts)?.editor, available, []);
     const second = createDrafts();
     restoreDraft(second, captureDraft(first)?.editor, available, []);
+
     expect(second.get("extract.result")).toMatchObject({
       chapters,
       images: [{ source: { id: kept }, sourceIndex: 1 }],
@@ -461,14 +473,17 @@ describe(DraftRecovery, () => {
         })
       );
     });
+
     expect(screen.queryByText("Resume your saved draft?")).toBeNull();
     expect(fetcher).toHaveBeenLastCalledWith(
       "/api/v1/uploads/draft",
       expect.objectContaining({ method: "DELETE" })
     );
     expect(screen.getByText("Changed")).toBeTruthy();
+
     await advanceAutosave();
     const [, request] = fetcher.mock.lastCall ?? [];
+
     expect({
       body: JSON.parse(String(request?.body)),
       method: request?.method,
@@ -515,18 +530,23 @@ describe(DraftRecovery, () => {
     });
 
     const restored = drafts.get("build.uploads") as UploadQueue;
+
     expect(restored.snapshot().deletionFailed).toBeTruthy();
+
     await act(() => {
       signing.resolve(
         Response.json([{ id: files[0].id, url: "/pending-put" }])
       );
       restored.retryDeletion();
     });
+
     expect(xhr).not.toHaveBeenCalled();
+
     const discards = fetcher.mock.calls.filter(
       ([url]) => url === "/api/v1/uploads/discard"
     );
     const discarded = { assets: [], project: replacedProject };
+
     expect(
       discards.map(([, request]) => JSON.parse(String(request?.body)))
     ).toStrictEqual([discarded, discarded]);
@@ -539,10 +559,13 @@ describe(DraftRecovery, () => {
     vi.stubGlobal("fetch", fetcher);
     await showEditor();
     const edit = screen.getByRole("button", { name: "Edit title" });
+
     expect(edit.closest("[inert]")).toBeNull();
+
     fireEvent.click(edit);
 
     await act(() => checking.resolve(Response.json(savedStatus())));
+
     expect(
       screen.getByRole("button", {
         description:
@@ -564,6 +587,7 @@ describe(DraftRecovery, () => {
       screen.getByRole("button", { name: "Keep editing without autosave" })
     );
     await advanceAutosave();
+
     expect({
       edits: screen.getByText("Changed").textContent,
       inert: edit.closest("[inert]"),
@@ -585,8 +609,11 @@ describe(DraftRecovery, () => {
         "Wait for the current operation to finish before resuming the saved draft.",
       name: "Resume draft",
     });
+
     expect(resume.disabled).toBeTruthy();
+
     act(() => drafts.set("build.isSending", false));
+
     expect(resume.disabled).toBeFalsy();
   });
 
@@ -599,24 +626,30 @@ describe(DraftRecovery, () => {
     vi.stubGlobal("fetch", fetcher);
     await showEditor();
     const edit = screen.getByRole("button", { name: "Edit title" });
+
     expect(edit.closest("[inert]")).toBeNull();
     expect(screen.getByRole("status").textContent).toBe(
       "Checking for a saved draft…"
     );
+
     fireEvent.click(edit);
     await advanceAutosave();
+
     expect(fetcher).toHaveBeenCalledOnce();
 
     await act(() =>
       checking.resolve(Response.json({ ...savedStatus(), saved: false }))
     );
+
     expect({
       edits: screen.getByText("Changed").textContent,
       inert: edit.closest("[inert]"),
       status: screen.getByRole("status").textContent,
     }).toStrictEqual({ edits: "Changed", inert: null, status: "" });
+
     await advanceAutosave();
     const [, request] = fetcher.mock.lastCall ?? [];
+
     expect({
       body: JSON.parse(String(request?.body)),
       method: request?.method,
@@ -639,12 +672,17 @@ describe(DraftRecovery, () => {
     vi.stubGlobal("fetch", fetcher);
     await showEditor();
     const edit = screen.getByRole("button", { name: "Edit title" });
+
     expect(edit.closest("[inert]")).toBeNull();
+
     fireEvent.click(edit);
     await advanceAutosave();
+
     expect(screen.getByText(/changed in another tab/u)).toBeTruthy();
     expect(screen.getByText("Changed")).toBeTruthy();
+
     window.dispatchEvent(new Event("pagehide"));
+
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
@@ -664,14 +702,19 @@ describe(DraftRecovery, () => {
     vi.stubGlobal("fetch", fetcher);
     await showEditor();
     const edit = screen.getByRole("button", { name: "Edit title" });
+
     expect(edit.closest("[inert]")).toBeNull();
+
     fireEvent.click(edit);
     await advanceAutosave();
     const alert = screen.getByRole("alert");
+
     expect(alert.textContent).toMatch(/wait a minute, then try again/iu);
+
     await act(() => {
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     });
+
     expect(screen.queryByRole("alert")).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(3);
     expect(screen.getByText("Changed")).toBeTruthy();
@@ -687,13 +730,18 @@ describe(DraftRecovery, () => {
     vi.stubGlobal("fetch", fetcher);
     await showEditor();
     const edit = screen.getByRole("button", { name: "Edit title" });
+
     expect(edit.closest("[inert]")).toBeNull();
 
     fireEvent.click(edit);
     await act(() => vi.advanceTimersByTimeAsync(449));
+
     expect(fetcher).toHaveBeenCalledOnce();
+
     await act(() => vi.advanceTimersByTimeAsync(1));
+
     expect(fetcher).toHaveBeenCalledTimes(2);
+
     fireEvent.click(edit);
     window.dispatchEvent(new Event("pagehide"));
 
@@ -704,6 +752,7 @@ describe(DraftRecovery, () => {
     }
     const initialBody = JSON.parse(String(initial?.body)) as WireBody;
     const finalBody: unknown = JSON.parse(String(final?.body));
+
     expect({
       first: initial?.keepalive,
       last: final?.keepalive,
@@ -725,6 +774,7 @@ describe(DraftRecovery, () => {
         )
       );
     });
+
     expect({
       alert: screen.queryByRole("alert"),
       status: screen.queryByText(/Draft saved until/u)?.textContent,
@@ -758,9 +808,12 @@ describe(DraftRecovery, () => {
 
     edit("Saved");
     await advanceAutosave();
+
     expect(fetcher).toHaveBeenCalledTimes(2);
+
     edit("Leaving");
     await act(() => window.dispatchEvent(new Event("pagehide")));
+
     expect({
       alert: screen.queryByRole("alert"),
       requests: fetcher.mock.calls.length,
@@ -777,6 +830,7 @@ describe(DraftRecovery, () => {
     const saved = JSON.parse(
       new TextDecoder().decode(gunzipSync(request?.body as Uint8Array))
     ) as unknown;
+
     expect({
       alert: screen.queryByRole("alert"),
       keepalive: request?.keepalive,
@@ -802,6 +856,7 @@ describe(DraftRecovery, () => {
     vi.stubGlobal("fetch", fetcher);
     await showEditor();
     const alert = screen.getByRole("alert");
+
     expect(alert.textContent).toMatch(/temporary session expired/u);
     expect(screen.queryByRole("button", { name: "Resume draft" })).toBeNull();
   });
@@ -811,14 +866,18 @@ describe(DraftRecovery, () => {
     const fetcher = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetcher);
     const html = renderToString(editorTree(createDrafts(), config.promise));
+
     expect(html).toContain("Edit title");
     expect(html).not.toContain("inert");
 
     await showEditor(config.promise);
     const edit = screen.getByRole("button", { name: "Edit title" });
+
     expect(edit.closest("[inert]")).toBeNull();
+
     fireEvent.click(edit);
     await act(() => config.resolve({ directUploads: false } as AppConfig));
+
     expect({
       edits: screen.getByText("Changed").textContent,
       inert: edit.closest("[inert]"),

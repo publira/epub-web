@@ -42,18 +42,26 @@ describe(encodeEditorDraft, () => {
     const text =
       "é".repeat(Math.floor(remaining / 2)) + "a".repeat(remaining % 2);
     const plain = encode(text, keepalive);
+
     expect(plain?.compressed).toBeUndefined();
+
     const plainBytes = await new Response(plain?.body).bytes();
+
     expect(plainBytes.byteLength).toBe(keepaliveLimit);
 
     const larger = `${text}a`;
     const zipped = encode(larger, keepalive);
+
     expect(zipped?.compressed).toBeTruthy();
+
     const body = await new Response(zipped?.body).bytes();
+
     expect(body.byteLength).toBeLessThanOrEqual(keepaliveLimit);
+
     const decoded: unknown = JSON.parse(
       new TextDecoder().decode(gunzipSync(body))
     );
+
     expect(decoded).toStrictEqual({
       ...status,
       document: makeDocument(larger),
@@ -69,6 +77,7 @@ describe(encodeEditorDraft, () => {
     "accepts $label save at the exact document limit and rejects one byte above it",
     ({ keepalive }) => {
       const text = "a".repeat(documentLimit - emptyWireSize);
+
       expect(encode(text, keepalive)?.compressed).toBeTruthy();
       expect(encode(`${text}a`, keepalive)).toBeNull();
     }
@@ -78,11 +87,16 @@ describe(encodeEditorDraft, () => {
     const text = Array.from({ length: 2048 }, (_, index) =>
       createHash("sha256").update(String(index)).digest("hex")
     ).join("");
+
     expect(text.length + emptyWireSize).toBeLessThan(documentLimit);
     expect(encode(text, true)).toBeNull();
+
     const ordinary = encode(text, false);
+
     expect(ordinary?.compressed).toBeTruthy();
+
     const body = await new Response(ordinary?.body).bytes();
+
     expect(body.byteLength).toBeGreaterThan(keepaliveLimit);
     expect(
       JSON.parse(new TextDecoder().decode(gunzipSync(body)))

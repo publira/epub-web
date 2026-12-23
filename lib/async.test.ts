@@ -77,6 +77,7 @@ describe("getSafeImageConcurrency()", () => {
     vi.stubGlobal("window");
 
     const concurrency = getSafeImageConcurrency();
+
     expect(concurrency).toBe(1);
 
     vi.stubGlobal("window", originalWindow);
@@ -88,6 +89,7 @@ describe("getSafeImageConcurrency()", () => {
     } as unknown as Navigator);
 
     const concurrency = getSafeImageConcurrency();
+
     expect(concurrency).toBe(1);
 
     vi.unstubAllGlobals();
@@ -97,6 +99,7 @@ describe("getSafeImageConcurrency()", () => {
     // Note: In Node environment, the actual value depends on the system.
     // This test verifies the function returns a valid range (1-4)
     const concurrency = getSafeImageConcurrency();
+
     expect(concurrency).toBeGreaterThanOrEqual(1);
     expect(concurrency).toBeLessThanOrEqual(4);
   }, 1000);
@@ -121,6 +124,7 @@ describe("createLimiter()", () => {
         })
       )
     );
+
     expect({
       peak,
       results: results.map((result) =>

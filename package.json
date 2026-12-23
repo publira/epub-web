@@ -56,7 +56,7 @@
     "oxlint": "1.98.0",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
-    "ultracite": "8.3.2",
+    "ultracite": "8.4.0",
     "vitest": "5.1.2"
   },
   "devEngines": {

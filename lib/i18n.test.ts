@@ -116,6 +116,7 @@ describe("locale catalogs", () => {
   it("preserves numeric formatting and plural selection", async () => {
     const en = createAppIntl("en", await loadMessages("en")).t;
     const ja = createAppIntl("ja", await loadMessages("ja")).t;
+
     expect(en("build.selectedCount", { count: 1 })).toBe("Selected: 1 file");
     expect(en("build.selectedCount", { count: 1234 })).toBe(
       "Selected: 1,234 files"

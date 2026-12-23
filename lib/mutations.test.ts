@@ -76,8 +76,11 @@ describe("mutations", () => {
     });
 
     const requestInit = fetchMock.mock.calls[0]?.[1] as RequestInit | undefined;
+
     expect(requestInit?.body).toBeInstanceOf(FormData);
+
     const formData = requestInit?.body as FormData;
+
     expect(formData.getAll("authors")).toStrictEqual(["Alice", "Bob"]);
   }, 1000);
 
@@ -151,6 +154,7 @@ describe("mutations", () => {
       file: new File(["epub"], "test.epub"),
     });
     const request = fetchMock.mock.lastCall?.[1]?.body;
+
     expect(request instanceof FormData && request.get("include_metadata")).toBe(
       "1"
     );
@@ -260,6 +264,7 @@ describe("mutations", () => {
       new ApiError(code, "Limit reached."),
       "error.buildFailed"
     );
+
     expect(message(en)).toMatch(english);
     expect(message(ja)).toMatch(japanese);
   });

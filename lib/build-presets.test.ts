@@ -72,6 +72,7 @@ describe("build preset versions and limits", () => {
         mode: "manual",
       },
     };
+
     expect(captureBuildPreset(values)).toBeNull();
     expect(
       captureBuildPreset({ ...values, layout: "reflowable" })

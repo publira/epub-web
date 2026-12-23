@@ -99,6 +99,7 @@ describe("the server lifecycle", () => {
     const upload = startSlowUpload(server);
     await delay(300);
     const goPids = childPids(server.process.pid ?? 0);
+
     expect(goPids.length).toBeGreaterThan(0);
 
     server.process.kill("SIGTERM");
@@ -109,6 +110,7 @@ describe("the server lifecycle", () => {
 
     upload.finish();
     const response = await upload.response;
+
     expect({
       body: JSON.parse(response.body) as unknown,
       status: response.status,
@@ -136,7 +138,9 @@ describe("the server lifecycle", () => {
     await expect(server.exited).resolves.toBe(1);
     expect(Date.now() - start).toBeLessThan(5000);
     expect(server.logs()).toContain("graceful shutdown did not finish");
+
     upload.request.destroy();
+
     // The Go executable sees its standard input close and exits as well.
     expect(goPids.length).toBeGreaterThan(0);
     await expect(runningAfterExit(goPids)).resolves.toStrictEqual([]);

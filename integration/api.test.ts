@@ -138,6 +138,7 @@ describe("the API", () => {
     });
 
     form.set("profile", "unknown");
+
     await expect(
       readJSONError(await post(server, "/api/build", form))
     ).resolves.toMatchObject(jsonError(400, "invalid_profile"));
@@ -179,7 +180,9 @@ describe("the API", () => {
       "x-epub-spread-start": "1",
       "x-epub-title": "テスト本",
     });
+
     const archive = new Uint8Array(await response.arrayBuffer());
+
     expect(Object.keys(unzipSync(archive))).toHaveLength(3);
   });
 
@@ -187,11 +190,14 @@ describe("the API", () => {
     const build = buildForm(2);
     build.set("cover", "true");
     const built = await post(server, "/api/build", build);
+
     expect(built.status).toBe(200);
+
     const form = new FormData();
     form.set("epub", await built.blob(), "private.epub");
 
     const response = await post(server, "/api/v1/inspect", form);
+
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     await expect(response.json()).resolves.toMatchObject({
@@ -248,15 +254,19 @@ describe("the API", () => {
 
     const extract = async (source: FormData) => {
       const built = await post(server, "/api/build", source);
+
       expect(built.status).toBe(200);
+
       const input = new FormData();
       input.set("epub", await built.blob(), "book.epub");
       input.set("include_metadata", "1");
       const response = await post(server, "/api/extract", input);
+
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       expect(response.headers.get("X-EPUB-Extract-Metadata")).toBe("zip-v1");
       expect(response.headers.get("X-EPUB-Title")).toBeNull();
+
       const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
       const manifest = JSON.parse(
         new TextDecoder().decode(files["epub-web.json"])
@@ -270,6 +280,7 @@ describe("the API", () => {
     };
 
     const { files, manifest } = await extract(build);
+
     expect(manifest).toMatchObject({
       chapters: [
         { imageIndex: 0, title: "第一章" },
@@ -289,6 +300,7 @@ describe("the API", () => {
       },
       readingDirection: "ltr",
     });
+
     const { language, title, ...reused } = manifest.metadata;
     const rebuilt = buildForm(0);
     rebuilt.set("title", title);
@@ -333,6 +345,7 @@ describe("the API", () => {
       );
     }
     const result = await extract(rebuilt);
+
     expect(result.manifest.chapters).toStrictEqual([
       { imageIndex: 0, title: "الختام" },
       { imageIndex: 1, title: "第一章" },
@@ -352,6 +365,7 @@ describe("the API", () => {
       "chapters",
       JSON.stringify([{ imageIndex: 2, title: "Missing image" }])
     );
+
     await expect(
       readJSONError(await post(server, "/api/build", form))
     ).resolves.toStrictEqual(jsonError(400, "invalid_chapters"));
@@ -360,6 +374,7 @@ describe("the API", () => {
   it("rejects a publication language outside the configured ones", async () => {
     const form = buildForm(1);
     form.set("language", "fr");
+
     await expect(
       readJSONError(await post(server, "/api/build", form))
     ).resolves.toStrictEqual(jsonError(400, "invalid_language"));
@@ -371,6 +386,7 @@ describe("the API", () => {
       "metadata",
       JSON.stringify({ descriptions: ["長".repeat(4096)] })
     );
+
     await expect(
       readJSONError(await post(server, "/api/build", build))
     ).resolves.toStrictEqual(jsonError(400, "invalid_metadata"));
@@ -378,10 +394,14 @@ describe("the API", () => {
     build.set("metadata", "{}");
     const readIdentifier = async () => {
       const res = await post(server, "/api/build", build);
+
       expect(res.status).toBe(200);
+
       const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
       const opf = new TextDecoder().decode(files["item/standard.opf"]);
+
       expect(opf).not.toContain("dc:description");
+
       return opf.match(
         /<dc:identifier[^>]*>(?<id>urn:uuid:[^<]+)<\/dc:identifier>/u
       )?.groups?.id;
@@ -390,6 +410,7 @@ describe("the API", () => {
       readIdentifier(),
       readIdentifier(),
     ]);
+
     expect(first).toStrictEqual(expect.any(String));
     expect(second).toStrictEqual(expect.any(String));
     expect(first).not.toBe(second);
@@ -411,13 +432,17 @@ describe("the API", () => {
     }
 
     const built = await post(server, "/api/build", build);
+
     expect(built.status).toBe(200);
+
     const epub = await built.blob();
     const files = unzipSync(new Uint8Array(await epub.arrayBuffer()));
     const pages = Object.entries(files)
       .filter(([name]) => name.startsWith("item/xhtml/"))
       .map(([, bytes]) => new TextDecoder().decode(bytes));
+
     expect(pages).toHaveLength(4);
+
     for (const page of pages) {
       expect(page).toContain('content="width=60, height=80"');
       expect(page.match(/preserveAspectRatio="xMidYMid meet"/gu)).toHaveLength(
@@ -428,6 +453,7 @@ describe("the API", () => {
     const extract = new FormData();
     extract.set("epub", epub, "viewport.epub");
     const extracted = await post(server, "/api/extract", extract);
+
     expect(extracted.status).toBe(200);
     expect(
       Object.values(unzipSync(new Uint8Array(await extracted.arrayBuffer())))
@@ -491,7 +517,9 @@ describe("the API", () => {
       const pages = preview.flat();
       const viewport = getAutomaticViewport(preview, true);
       const built = await post(server, "/api/build", build);
+
       expect(built.status).toBe(200);
+
       const bytes = await built.blob();
       const entries = unzipSync(new Uint8Array(await bytes.arrayBuffer()));
       const decoder = new TextDecoder();
@@ -509,6 +537,7 @@ describe("the API", () => {
         direction === "rtl"
           ? ["center", "center", "center", "right", "left", "right", "left"]
           : ["center", "center", "right", "left", "right", "left", "left"];
+
       expect({
         epub: placements,
         preview: pages.map(({ placement }) => placement),
@@ -516,10 +545,13 @@ describe("the API", () => {
         epub: expectedPlacements,
         preview: expectedPlacements,
       });
+
       const xhtml = Object.entries(entries).filter(([name]) =>
         name.startsWith("item/xhtml/")
       );
+
       expect(xhtml).toHaveLength(pages.length);
+
       for (const [, data] of xhtml) {
         expect(decoder.decode(data)).toContain(
           `content="width=${viewport?.width}, height=${viewport?.height}"`
@@ -528,13 +560,16 @@ describe("the API", () => {
       const extract = new FormData();
       extract.set("epub", bytes, "mixed.epub");
       const extracted = await post(server, "/api/extract", extract);
+
       expect(extracted.status).toBe(200);
+
       const imageSizes = Object.values(
         unzipSync(new Uint8Array(await extracted.arrayBuffer()))
       ).map((image) => {
         const header = new DataView(image.buffer, image.byteOffset);
         return [header.getUint32(16), header.getUint32(20)];
       });
+
       expect(imageSizes).toStrictEqual(
         pages.map((page) => {
           const { width, height } = page.blank && viewport ? viewport : page;
@@ -612,6 +647,7 @@ describe("the API", () => {
         title,
         ranges[buildAssets.findIndex(({ id }) => id === assetId)]?.first,
       ]);
+
       expect(shown).toStrictEqual([
         ["Image 2", 2],
         ["Image 1", 5],
@@ -651,7 +687,9 @@ describe("the API", () => {
       const spine = [...opf.matchAll(/<itemref .*?>/gsu)].map(([item]) =>
         hrefs.get(attribute(item, "idref"))
       );
+
       expect(spine).toHaveLength(ranges.at(-1)?.last ?? 0);
+
       const [toc] = read("nav.xhtml").split("</nav>");
       const links = [
         ...toc.matchAll(/<a [^>]*href="(?<href>[^"]+)"[^>]*>(?<title>[^<]+)/gu),
@@ -659,6 +697,7 @@ describe("the API", () => {
         groups?.title,
         spine.findIndex((href) => href && groups?.href.endsWith(href)) + 1,
       ]);
+
       expect(links).toStrictEqual(shown);
     }
   );
@@ -688,6 +727,7 @@ describe("the API", () => {
   ])("rejects invalid %s values", async (field, value, code) => {
     const build = buildForm(1);
     build.set(field, value);
+
     await expect(
       readJSONError(await post(server, "/api/build", build))
     ).resolves.toStrictEqual(jsonError(400, code));
@@ -713,19 +753,26 @@ describe("the API", () => {
     build.set("viewport_height", "60");
 
     const built = await post(server, "/api/build", build);
+
     expect(built.status).toBe(200);
+
     const book = await built.blob();
     const extract = new FormData();
     extract.set("epub", book, "raster.epub");
 
     const extracted = await post(server, "/api/extract", extract);
+
     expect(extracted.status).toBe(200);
+
     const images = Object.values(
       unzipSync(new Uint8Array(await extracted.arrayBuffer()))
     );
+
     expect(images).toHaveLength(2);
+
     for (const image of images) {
       const header = new DataView(image.buffer, image.byteOffset);
+
       expect([header.getUint32(16), header.getUint32(20)]).toStrictEqual([
         45, 60,
       ]);
@@ -747,6 +794,7 @@ describe("the API", () => {
     const build = buildForm(1);
     build.set("normalize_raster", "true");
     build.set("viewport", "original");
+
     await expect(
       readJSONError(await post(server, "/api/build", build))
     ).resolves.toStrictEqual(jsonError(400, "invalid_raster_mode"));
@@ -800,7 +848,9 @@ describe("the API", () => {
     await expect(readJSONError(response)).resolves.toStrictEqual(
       jsonError(400, "invalid_epub")
     );
+
     await waitFor(() => !hasTempFiles(), "the temporary file to go");
+
     expect(hasTempFiles()).toBeFalsy();
   });
 
@@ -829,8 +879,11 @@ describe("the API", () => {
     upload.destroy();
 
     await waitFor(() => !hasTempFiles(), "the temporary file to go");
+
     expect(hasTempFiles()).toBeFalsy();
+
     const live = await fetch(`${server.url}/livez`);
+
     expect(live.status).toBe(200);
   });
 });
@@ -877,10 +930,12 @@ describe("the API limits", () => {
 
     build.set("split_policy", "keep");
     const kept = await post(server, "/api/build", build);
+
     expect(kept.status).toBe(200);
 
     build.set("image_options", '[{},{"split":"split"}]');
     const forced = await post(server, "/api/build", build);
+
     await expect(readJSONError(forced)).resolves.toStrictEqual(
       jsonError(400, "page_limit_exceeded")
     );
@@ -893,6 +948,7 @@ describe("the API limits", () => {
     const alongsideSplitSpread = buildForm(1);
     alongsideSplitSpread.set("image_options", '[{"split":"split"}]');
     alongsideSplitSpread.set("blank_pages", blank);
+
     await expect(
       Promise.all(
         [alongsideTwoImages, alongsideSplitSpread].map(async (build) =>

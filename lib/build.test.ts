@@ -37,6 +37,7 @@ describe("build helpers", () => {
     const file = createMockFile("page-01.png", 1024, 123_456);
     const first = createBuildAsset(file);
     const second = createBuildAsset(file);
+
     expect(first.id).not.toBe(second.id);
     expect(first.file).toBe(second.file);
   });

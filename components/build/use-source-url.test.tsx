@@ -36,6 +36,7 @@ describe(useSourceURL, () => {
 
   it("uses the URL of a source that needs no decryption", () => {
     const { result } = renderHook(() => useSourceURL(plain));
+
     expect(result.current).toBe("/stored");
     expect(readStoredImage).not.toHaveBeenCalled();
   });
@@ -45,10 +46,15 @@ describe(useSourceURL, () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:decrypted");
     const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
     const { result, unmount } = renderHook(() => useSourceURL(encrypted));
+
     expect(result.current).toBeUndefined();
+
     await waitFor(() => expect(result.current).toBe("blob:decrypted"));
+
     expect(revokeObjectURL).not.toHaveBeenCalled();
+
     unmount();
+
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:decrypted");
   });
 
@@ -58,11 +64,14 @@ describe(useSourceURL, () => {
     const createObjectURL = vi.spyOn(URL, "createObjectURL");
     const { unmount } = renderHook(() => useSourceURL(encrypted));
     unmount();
+
     expect(vi.mocked(readStoredImage).mock.lastCall?.[1].aborted).toBeTruthy();
+
     await act(async () => {
       resolve(new Blob(["image"]));
       await promise;
     });
+
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 });

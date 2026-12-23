@@ -135,6 +135,7 @@ describe(UploadQueue, () => {
       new File(["image"], "retry.png"),
     ];
     queue.sync(files, prepare);
+
     await expect(queue.ready()).rejects.toMatchObject({
       code: "upload_incomplete",
     });
@@ -148,12 +149,15 @@ describe(UploadQueue, () => {
     const failed = queue
       .snapshot()
       .files.find(({ status }) => status === "failed");
+
     expect(failed).toMatchObject({
       error: { code: "upload_incomplete" },
       file: { name: "retry.png" },
     });
+
     queue.retry(failed?.id);
     const original = await queue.ready();
+
     expect({
       attempts: [
         storage.attempts.get("retry.png"),
@@ -167,6 +171,7 @@ describe(UploadQueue, () => {
 
     queue.sync(files.toReversed(), prepare);
     const reordered = await queue.ready();
+
     expect(reordered).toStrictEqual({
       assets: original.assets.toReversed(),
       project: original.project,
@@ -181,13 +186,16 @@ describe(UploadQueue, () => {
     await storage.putStarted;
     queue.sync([new File(["second"], "second.epub")], prepare);
     await vi.waitFor(() => expect(storage.attempts.get("second.epub")).toBe(1));
+
     expect(storage.fetcher.mock.calls.map(([path]) => path)).toStrictEqual([
       "/api/v1/uploads",
       "/api/v1/uploads/discard",
       "/api/v1/uploads",
     ]);
+
     queue.reset();
     await vi.waitFor(() => expect(storage.fetcher).toHaveBeenCalledTimes(4));
+
     expect(queue.snapshot().count).toBe(0);
   });
 
@@ -196,14 +204,17 @@ describe(UploadQueue, () => {
     const storage = fakeStorage("*", 1);
     const queue = new UploadQueue("build");
     queue.sync([new File(["secret image"], "page.png")], prepare);
+
     await expect(queue.ready()).rejects.toMatchObject({
       code: "upload_incomplete",
     });
+
     queue.retry();
     const refs = await queue.ready();
     const sent = await Promise.all(
       storage.bodies.map(async (body) => Buffer.from(await body.arrayBuffer()))
     );
+
     expect({
       distinct: !sent[0].equals(sent[1]),
       keyRequests: storage.fetcher.mock.calls.filter(
@@ -225,11 +236,14 @@ describe(UploadQueue, () => {
     const storage = fakeStorage("*", 1);
     const queue = new UploadQueue("build");
     queue.sync([new File(["secret image"], "page.png")], prepare);
+
     await expect(queue.ready()).rejects.toMatchObject({
       code: "upload_incomplete",
     });
+
     storage.renewWithoutEncryption();
     queue.retry();
+
     await expect(queue.ready()).rejects.toMatchObject({
       code: "upload_incomplete",
     });

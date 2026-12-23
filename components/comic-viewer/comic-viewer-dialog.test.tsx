@@ -213,6 +213,7 @@ describe("comic viewer entry points", () => {
       const caption = within(viewport).getByText("600 × 900 px · Center", {
         selector: "figcaption",
       });
+
       expect({
         canvas: caption.previousElementSibling?.querySelector("img")?.alt,
         navigation: viewport.nextElementSibling,
@@ -226,6 +227,7 @@ describe("comic viewer entry points", () => {
       fireEvent.keyDown(viewport, {
         key: direction === "rtl" ? "ArrowLeft" : "ArrowRight",
       });
+
       expect({
         previousDisabled: previous.disabled,
         progress: progress.value,
@@ -235,7 +237,9 @@ describe("comic viewer entry points", () => {
         progress: 2,
         status: "2 / 3",
       });
+
       fireEvent.click(previous);
+
       expect(dialog.getByRole("status").textContent).toBe("1 / 3");
     }
   );
@@ -273,6 +277,7 @@ describe("comic viewer entry points", () => {
       fireEvent.keyDown(close, {
         key: direction === "rtl" ? "ArrowLeft" : "ArrowRight",
       });
+
       expect({
         nextDisabled: next.disabled,
         status: dialog.getByRole("status").textContent,
@@ -281,8 +286,11 @@ describe("comic viewer entry points", () => {
       fireEvent.keyDown(previous, {
         key: direction === "rtl" ? "ArrowRight" : "ArrowLeft",
       });
+
       expect(dialog.getByRole("status").textContent).toBe("1 / 3");
+
       fireEvent.click(close);
+
       expect(screen.queryByRole("dialog")).toBeNull();
     }
   );
