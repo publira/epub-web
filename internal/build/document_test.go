@@ -6,13 +6,11 @@ import (
 	"errors"
 	"image"
 	"io/fs"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/epubcheck"
 	"github.com/publira/epub-web/internal/publication"
 )
 
@@ -397,17 +395,7 @@ func TestBuildChapterNavigation(t *testing.T) {
 			}
 
 			t.Run("EPUBCheck", func(t *testing.T) {
-				checker, err := exec.LookPath("epubcheck")
-				if err != nil {
-					t.Skip("epubcheck is not on PATH")
-				}
-				filename := filepath.Join(t.TempDir(), "chapters.epub")
-				if err := os.WriteFile(filename, output.Bytes(), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				if out, err := exec.CommandContext(t.Context(), checker, "--failonwarnings", filename).CombinedOutput(); err != nil {
-					t.Fatalf("EPUBCheck: %v\n%s", err, out)
-				}
+				epubcheck.Validate(t, output.Bytes())
 			})
 		})
 	}
@@ -442,17 +430,7 @@ func TestBuildWithoutCover(t *testing.T) {
 			}
 
 			t.Run("EPUBCheck", func(t *testing.T) {
-				checker, err := exec.LookPath("epubcheck")
-				if err != nil {
-					t.Skip("epubcheck is not on PATH")
-				}
-				filename := filepath.Join(t.TempDir(), "no-cover.epub")
-				if err := os.WriteFile(filename, output.Bytes(), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				if out, err := exec.CommandContext(t.Context(), checker, "--failonwarnings", filename).CombinedOutput(); err != nil {
-					t.Fatalf("EPUBCheck: %v\n%s", err, out)
-				}
+				epubcheck.Validate(t, output.Bytes())
 			})
 		})
 	}
