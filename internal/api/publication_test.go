@@ -6,14 +6,12 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/epubcheck"
 )
 
 func publicationForm(t *testing.T, title, language string, authors []string) *http.Request {
@@ -99,16 +97,6 @@ func TestBuildAcceptsPublicationFieldsAtTheirLimits(t *testing.T) {
 	}
 
 	t.Run("EPUBCheck", func(t *testing.T) {
-		checker, err := exec.LookPath("epubcheck")
-		if err != nil {
-			t.Skip("epubcheck is not on PATH")
-		}
-		filename := filepath.Join(t.TempDir(), "language.epub")
-		if err := os.WriteFile(filename, rec.Body.Bytes(), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if out, err := exec.CommandContext(t.Context(), checker, "--failonwarnings", filename).CombinedOutput(); err != nil {
-			t.Fatalf("EPUBCheck: %v\n%s", err, out)
-		}
+		epubcheck.Validate(t, rec.Body.Bytes())
 	})
 }

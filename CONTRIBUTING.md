@@ -58,6 +58,8 @@ golangci-lint run
 go test ./...
 ```
 
+Some Go tests validate generated EPUBs with [EPUBCheck](https://github.com/w3c/epubcheck). They need an `epubcheck` command on `PATH`, and skip that validation without one. CI installs the version pinned in `.github/workflows/ci.yml` and fails when the command is missing.
+
 The integration tests start the production build, `.next/standalone/server.js` with its Go executable, and exercise the page, the API, and the shutdown across the Node.js and Go processes:
 
 ```bash
