@@ -20,14 +20,7 @@ import {
   useState,
 } from "react";
 
-import {
-  ConversionControls,
-  ConversionSubmit,
-} from "#components/editor/conversion-controls";
-import {
-  ConversionFeedback,
-  useConversionFeedback,
-} from "#components/editor/conversion-feedback";
+import { useConversionFeedback } from "#components/editor/conversion-feedback";
 import { UploadPicker } from "#components/editor/upload-picker";
 import {
   DiscardUploads,
@@ -57,7 +50,7 @@ import {
   maxChapters,
 } from "#lib/build-chapters";
 import { applyBuildImport, getEmptyBuildValues } from "#lib/build-draft";
-import type { BuildImport } from "#lib/build-draft";
+import type { BuildImport, BuildValues } from "#lib/build-draft";
 import { getBuildPayload } from "#lib/build-payload";
 import { applyBuildPresetLimits } from "#lib/build-presets";
 import { getBuildImageQuality } from "#lib/build-quality";
@@ -89,19 +82,17 @@ import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
+import { BuildActions, useBuildAttempts } from "./build-actions";
 import { BuildChapterControls } from "./build-chapter-controls";
 import {
   BuildImportNotice,
   BuildMetadataControls,
 } from "./build-metadata-controls";
 import { BuildPresetControls } from "./build-preset-controls";
-import {
-  BuildProfileControls,
-  BuildProfileFindings,
-} from "./build-profile-controls";
+import { BuildProfileControls } from "./build-profile-controls";
 import type { BuildProfileResult } from "./build-profile-controls";
 import { BuildQualityControls } from "./build-quality-controls";
-import { BuildResultDownload, useBuildResult } from "./build-result-download";
+import { useBuildResult } from "./build-result-download";
 import {
   BuildViewportControls,
   getBuildViewport,
@@ -178,6 +169,12 @@ const EpubLanguageSelect = ({
   );
 };
 
+interface BuildRequest {
+  params: Parameters<typeof buildMutationFn>[0];
+  /** The draft the request was made from. */
+  values: BuildValues;
+}
+
 export const BuildForm = () => {
   const fieldId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -201,6 +198,7 @@ export const BuildForm = () => {
     useDraftState<BuildProfileResult | null>("build.profileResult", null);
 
   const { recordOutput, clearOutput } = useBuildResult();
+  const { setFailure, setGenerated } = useBuildAttempts();
   const config = useAppConfigPromise();
   const { queue, readQueue, syncUploads, prepareUploads } =
     useConversionInput("build");
@@ -224,17 +222,18 @@ export const BuildForm = () => {
   };
 
   const mutation = useMutation({
-    mutationFn: async (params: Parameters<typeof buildMutationFn>[0]) => {
+    mutationFn: async ({ params }: BuildRequest) => {
       const uploads = await prepareUploads(params.files);
       return buildMutationFn(uploads ? { ...params, uploads } : params);
     },
-    onError: async (caughtError) => {
+    onError: async (caughtError, { values }) => {
       clearClientValidationBlock();
-      await reportError(caughtError);
+      setFailure({ message: await reportError(caughtError), values });
       setSuccess(null);
     },
-    onSuccess: (result, { profile }) => {
+    onSuccess: (result, { params: { profile }, values }) => {
       clearClientValidationBlock();
+      setGenerated(values);
       if (profile) {
         setProfileResult({ requested: profile, report: result.profileReport });
       }
@@ -318,15 +317,16 @@ export const BuildForm = () => {
         clearClientValidationBlock();
 
         await mutation
-          .mutateAsync(
-            getBuildPayload(value, {
+          .mutateAsync({
+            params: getBuildPayload(value, {
               chapters,
               locale,
               quality,
               supportedLanguages: limits.supportedLanguages,
               viewport,
-            })
-          )
+            }),
+            values: value,
+          })
           .catch(() => {
             // The mutation exposes the failure as a localized form error.
           });
@@ -338,7 +338,8 @@ export const BuildForm = () => {
   const drafts = useDrafts();
   const choosePreset = useSelectionOrder("build.presetApplication");
 
-  const buildAssets = useStore(form.store, (s) => s.values.buildAssets);
+  const formValues = useStore(form.store, (s) => s.values);
+  const { buildAssets, coverAssetId, layout } = formValues;
 
   const syncSelectedUploads = useEffectEvent(async (signal: AbortSignal) => {
     const { directUploads } = await config;
@@ -358,39 +359,28 @@ export const BuildForm = () => {
     return () => controller.abort();
   }, [buildAssets, config]);
 
-  const coverEnabled = useStore(form.store, (s) => s.values.cover);
-  const coverAssetId = useStore(form.store, (s) => s.values.coverAssetId);
   const imageAssets = buildAssets.filter(isBuildAsset);
   const coverEntryId = coverAssetId || imageAssets[0]?.id;
   const coverIndex = buildAssets.findIndex(
     (entry) => isBuildAsset(entry) && entry.id === coverEntryId
   );
-  const buildCover = coverEnabled && (!coverAssetId || coverIndex !== -1);
-  const layout = useStore(form.store, (s) => s.values.layout);
-  const buildAuthors = useStore(form.store, (s) => s.values.authors);
-  const buildDirection = useStore(form.store, (s) => s.values.direction);
-  const buildSpread = useStore(form.store, (s) => s.values.spread);
-  const splitPolicy = useStore(form.store, (s) => s.values.splitPolicy);
-  const buildTitle = useStore(form.store, (s) => s.values.title);
-  const qualityValues = useStore(form.store, (s) => s.values.imageQuality);
-  const viewportValues = useStore(form.store, (s) => s.values.viewport);
+  const buildCover = formValues.cover && (!coverAssetId || coverIndex !== -1);
   const viewport =
     layout === "reflowable"
       ? { mode: "original" as const }
-      : getBuildViewport(viewportValues);
+      : getBuildViewport(formValues.viewport);
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
   const pageSettings = {
     cover: buildCover,
     coverIndex,
-    direction: buildDirection,
-    spread: buildSpread,
-    splitPolicy,
+    direction: formValues.direction,
+    spread: formValues.spread,
+    splitPolicy: formValues.splitPolicy,
   };
   const plan = useBuildPagePlan(buildAssets, pageSettings);
-  const chapterMarkers = useStore(form.store, (s) => s.values.chapters);
   const chapterTitles = getChapterTitles(
-    getChapterRows(chapterMarkers, imageAssets)
+    getChapterRows(formValues.chapters, imageAssets)
   );
   const pageElementId = (id: string) => `${fieldId}-page-${id}`;
   const showPage = (id: string) =>
@@ -399,9 +389,13 @@ export const BuildForm = () => {
       ?.focus();
   const [activeId, setActiveId] = useState<string | null>(null);
 
-  const handleSubmit: React.SubmitEventHandler<HTMLFormElement> = (e) => {
+  const handleSubmit: React.SubmitEventHandler<HTMLFormElement> = async (e) => {
     e.preventDefault();
-    form.handleSubmit();
+    await form.handleSubmit();
+    if (!form.state.isFieldsValid) {
+      // The picker shows the error, and may be out of view.
+      fileInput.current?.focus();
+    }
   };
 
   const handleAddAuthorField = () => {
@@ -644,146 +638,90 @@ export const BuildForm = () => {
   };
 
   return (
-    <Card className="relative grid min-w-0 gap-4 p-fluid-sm" {...dragProps}>
+    <div className="relative min-w-0" {...dragProps}>
       {isFormDragOver && <DropOverlay message={t("build.dropOverlay")} />}
 
-      <UploadFeedback queue={queue} disabled={isSubmitting} showError={false} />
-
-      <form className="grid gap-4" onSubmit={handleSubmit}>
-        {buildImport && (
-          <BuildImportNotice
-            source={buildImport}
+      <form
+        className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_25rem]"
+        // A field in a closed section would block the submission unseen.
+        noValidate
+        onSubmit={handleSubmit}
+      >
+        <Card className="grid min-w-0 gap-4 p-fluid-sm">
+          <h2 className="sr-only">{t("build.editor.pages")}</h2>
+          <UploadFeedback
+            queue={queue}
             disabled={isSubmitting}
-            onApply={() => {
-              setIsLanguagePicked(!!buildImport.metadata.language);
-              draft.write(applyBuildImport(draft.read(), buildImport));
-              setBuildImport(null);
-              clearMessages();
-              openDetails(metadataDetails.current);
-            }}
-            onKeep={() => setBuildImport(null)}
+            showError={false}
           />
-        )}
-
-        <ConversionControls
-          picker={
-            <form.Field
-              name="buildAssets"
-              validators={{
-                onSubmit: ({ value }) => {
-                  if (!value.some(isBuildAsset)) {
-                    return localized("error.noImagesProvided");
-                  }
-                },
-                onSubmitAsync: async ({ value }) => {
-                  const { maxPages } = await config;
-                  if (maxPages > 0 && value.length > maxPages) {
-                    return localized("error.pageLimit.known", {
-                      max: maxPages,
-                    });
-                  }
-                },
+          {buildImport && (
+            <BuildImportNotice
+              source={buildImport}
+              disabled={isSubmitting}
+              onApply={() => {
+                setIsLanguagePicked(!!buildImport.metadata.language);
+                draft.write(applyBuildImport(draft.read(), buildImport));
+                setBuildImport(null);
+                clearMessages();
+                openDetails(metadataDetails.current);
               }}
-            >
-              {(field) => (
-                <UploadPicker
-                  ref={fileInput}
-                  error={field.state.meta.errors[0]?.(intl)}
-                  id={`${fieldId}-images`}
-                  accept="image/*"
-                  multiple
-                  ctaText={t("build.imagePicker.cta")}
-                  label={t("build.images")}
-                  hasSelection={buildAssets.length > 0}
-                  help={
-                    <>
-                      <p className="m-0">{t("build.imagePicker.helper")}</p>
-                      {buildAssets.length > 0 && (
-                        <p className="m-0">{t("build.dragHint")}</p>
-                      )}
-                    </>
-                  }
-                  limitKinds={[
-                    "requestSize",
-                    "pages",
-                    "assetSize",
-                    "imagePixels",
-                    "imageLongEdge",
-                    "timeout",
-                  ]}
-                  limitTitle={t("build.limits.title")}
-                  selected={t("build.selectedCount", {
-                    count: imageAssets.length,
-                  })}
-                  disabled={isSubmitting}
-                  onFilesChange={(files) =>
-                    handleAddBuildFiles(files, "picker")
-                  }
-                />
-              )}
-            </form.Field>
-          }
-          actions={
-            <>
-              <form.Field name="title">
-                {(field) => (
-                  <div className="grid gap-1.5">
-                    <label className="font-medium" htmlFor={`${fieldId}-title`}>
-                      {t("build.title")}
-                    </label>
-                    <TextInput
-                      id={`${fieldId}-title`}
-                      type="text"
-                      value={field.state.value}
-                      onValueChange={field.handleChange}
-                      placeholder={t("build.untitled")}
-                      maxLength={120}
-                      disabled={isSubmitting}
-                    />
-                  </div>
-                )}
-              </form.Field>
-              <form.Field name="direction">
-                {(field) => (
-                  <div className="grid gap-1.5">
-                    <label
-                      className="font-medium"
-                      htmlFor={`${fieldId}-direction`}
-                    >
-                      {t("build.direction.label")}
-                    </label>
-                    <SelectInput
-                      id={`${fieldId}-direction`}
-                      value={field.state.value}
-                      onValueChange={(value) => {
-                        if (value === "ltr" || value === "rtl") {
-                          field.handleChange(value);
-                        }
-                      }}
-                      disabled={isSubmitting}
-                    >
-                      <option value="rtl">{t("build.direction.rtl")}</option>
-                      <option value="ltr">{t("build.direction.ltr")}</option>
-                    </SelectInput>
-                  </div>
-                )}
-              </form.Field>
-              <ConversionSubmit
-                pending={isSubmitting}
-                disabled={
-                  isSubmitting || isClientValidationBlocked || !viewport
+              onKeep={() => setBuildImport(null)}
+            />
+          )}
+
+          <form.Field
+            name="buildAssets"
+            validators={{
+              onSubmit: ({ value }) => {
+                if (!value.some(isBuildAsset)) {
+                  return localized("error.noImagesProvided");
                 }
-              >
-                {t(isSubmitting ? "build.submitting" : "build.submit")}
-              </ConversionSubmit>
-              <p className="m-0 text-sm text-destructive" hidden={!!viewport}>
-                {t("build.viewport.invalidDimensions")}
-              </p>
-              <BuildResultDownload queue={queue} />
-              <ConversionFeedback error={error} success={success} />
-            </>
-          }
-        >
+              },
+              onSubmitAsync: async ({ value }) => {
+                const { maxPages } = await config;
+                if (maxPages > 0 && value.length > maxPages) {
+                  return localized("error.pageLimit.known", {
+                    max: maxPages,
+                  });
+                }
+              },
+            }}
+          >
+            {(field) => (
+              <UploadPicker
+                ref={fileInput}
+                error={field.state.meta.errors[0]?.(intl)}
+                id={`${fieldId}-images`}
+                accept="image/*"
+                multiple
+                ctaText={t("build.imagePicker.cta")}
+                label={t("build.images")}
+                hasSelection={buildAssets.length > 0}
+                help={
+                  <>
+                    <p className="m-0">{t("build.imagePicker.helper")}</p>
+                    {buildAssets.length > 0 && (
+                      <p className="m-0">{t("build.dragHint")}</p>
+                    )}
+                  </>
+                }
+                limitKinds={[
+                  "requestSize",
+                  "pages",
+                  "assetSize",
+                  "imagePixels",
+                  "imageLongEdge",
+                  "timeout",
+                ]}
+                limitTitle={t("build.limits.title")}
+                selected={t("build.selectedCount", {
+                  count: imageAssets.length,
+                })}
+                disabled={isSubmitting}
+                onFilesChange={(files) => handleAddBuildFiles(files, "picker")}
+              />
+            )}
+          </form.Field>
           {buildAssets.length > 0 && (
             <div className="grid gap-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -819,9 +757,9 @@ export const BuildForm = () => {
                 <SortableImagePreviewList
                   sensors={sensors}
                   settings={pageSettings}
-                  title={buildTitle.trim() || t("build.untitled")}
+                  title={formValues.title.trim() || t("build.untitled")}
                   viewport={viewport}
-                  qualityValues={qualityValues}
+                  qualityValues={formValues.imageQuality}
                   plan={plan}
                   chapters={chapterTitles}
                   pageElementId={pageElementId}
@@ -887,6 +825,18 @@ export const BuildForm = () => {
               )}
             </div>
           )}
+          <form.Field name="chapters">
+            {(field) => (
+              <BuildChapterControls
+                assets={imageAssets}
+                disabled={isSubmitting}
+                markers={field.state.value}
+                ranges={plan.rangesById}
+                onShowPage={showPage}
+                onChange={field.handleChange}
+              />
+            )}
+          </form.Field>
           <DiscardUploads
             queue={queue}
             disabled={isSubmitting}
@@ -895,6 +845,8 @@ export const BuildForm = () => {
               draft.write(getEmptyBuildValues());
               setBuildImport(null);
               clearOutput();
+              setGenerated(null);
+              setFailure(null);
               setProfileResult(null);
               setIsLanguagePicked(false);
               clearMessages();
@@ -904,272 +856,361 @@ export const BuildForm = () => {
               }
             }}
           />
-        </ConversionControls>
+        </Card>
 
-        <BuildProfileFindings result={profileResult} />
-
-        <details
-          ref={settingsDetails}
-          className="rounded-control border border-border px-3 py-2"
-        >
-          <summary className="cursor-pointer font-medium">
-            {t("build.settings")}
-          </summary>
-          <div className="mt-3 grid gap-4">
-            <div className="grid items-start gap-3 md:grid-cols-3">
-              <form.Field name="layout">
-                {(field) => (
-                  <label className="grid gap-1.5 font-medium">
-                    {t("build.layout.label")}
-                    <SelectInput
-                      value={field.state.value}
-                      onValueChange={(next) => {
-                        if (next === "pre-paginated" || next === "reflowable") {
-                          field.handleChange(next);
-                        }
-                      }}
-                      disabled={isSubmitting}
-                    >
-                      <option value="pre-paginated">
-                        {t("build.layout.fixed")}
-                      </option>
-                      <option value="reflowable">
-                        {t("build.layout.reflowable")}
-                      </option>
-                    </SelectInput>
-                  </label>
-                )}
-              </form.Field>
-              <form.Field name="spread">
-                {(field) => (
-                  <div className="grid gap-1.5">
-                    <label
-                      className="font-medium"
-                      htmlFor={`${fieldId}-spread`}
-                    >
-                      {t("build.spread.label")}
-                    </label>
-                    <SelectInput
-                      id={`${fieldId}-spread`}
-                      value={field.state.value}
-                      onValueChange={(value) => {
-                        if (
-                          value === "left" ||
-                          value === "right" ||
-                          value === "center"
-                        ) {
-                          field.handleChange(value);
-                        }
-                      }}
-                      disabled={isSubmitting}
-                    >
-                      <option value="right">{t("build.spread.right")}</option>
-                      <option value="left">{t("build.spread.left")}</option>
-                      <option value="center">{t("build.spread.center")}</option>
-                    </SelectInput>
-                  </div>
-                )}
-              </form.Field>
-              <form.Field name="splitPolicy">
-                {(field) => (
-                  <div className="grid gap-1.5">
-                    <label
-                      className="font-medium"
-                      htmlFor={`${fieldId}-split-policy`}
-                    >
-                      {t("build.imageOptions.policy")}
-                    </label>
-                    <SelectInput
-                      id={`${fieldId}-split-policy`}
-                      value={field.state.value}
-                      onValueChange={(value) =>
-                        field.handleChange(value as BuildSplitPolicy)
-                      }
-                      disabled={isSubmitting}
-                    >
-                      <option value="auto">
-                        {t("build.imageOptions.splitLandscape")}
-                      </option>
-                      <option value="keep">
-                        {t("build.imageOptions.keep")}
-                      </option>
-                    </SelectInput>
-                  </div>
-                )}
-              </form.Field>
-            </div>
-            <div className="grid items-start gap-4 md:grid-cols-2">
-              {layout === "pre-paginated" && (
-                <form.Field name="viewport">
-                  {(field) => (
-                    <BuildViewportControls
-                      id={`${fieldId}-viewport`}
-                      value={field.state.value}
-                      onChange={field.handleChange}
-                      disabled={isSubmitting}
-                    />
-                  )}
-                </form.Field>
-              )}
-              <div className="grid gap-4">
-                <form.Field name="profile">
-                  {(field) => (
-                    <BuildProfileControls
-                      id={`${fieldId}-profile`}
-                      value={field.state.value}
-                      onChange={field.handleChange}
-                      onApplyJPEG={() =>
-                        form.setFieldValue("imageQuality", {
-                          format: "jpeg",
-                          jpegQuality: null,
-                          longEdge: null,
-                          preset: "standard",
-                        })
-                      }
-                      disabled={isSubmitting}
-                    />
-                  )}
-                </form.Field>
-                <form.Field name="imageQuality">
-                  {(field) => (
-                    <BuildQualityControls
-                      id={`${fieldId}-quality`}
-                      value={field.state.value}
-                      onChange={(value) => {
-                        setError(null);
-                        field.handleChange(value);
-                      }}
-                      disabled={isSubmitting}
-                    />
-                  )}
-                </form.Field>
-              </div>
-            </div>
-          </div>
-        </details>
-
-        <details
-          ref={metadataDetails}
-          className="rounded-control border border-border px-3 py-2"
-        >
-          <summary className="cursor-pointer font-medium">
-            {t("build.metadata.label")}
-          </summary>
-          <div className="mt-3 grid items-start gap-4 md:grid-cols-2">
-            <form.Field name="authors">
-              {(field) => (
-                <AddableSortableTextFields
-                  label={t("build.authors")}
-                  items={field.state.value}
-                  addButtonLabel={t("build.addAuthor")}
-                  inputIdPrefix={`${fieldId}-author`}
-                  placeholder={t("build.authorPlaceholder")}
-                  disabled={isSubmitting}
-                  addDisabled={
-                    field.state.value.length >= 16 ||
-                    field.state.value.some(
-                      (author) => author.value.trim().length === 0
-                    )
-                  }
-                  onAdd={handleAddAuthorField}
-                  onChange={handleChangeAuthor}
-                  onRemove={handleRemoveAuthor}
-                  onReorder={handleReorderAuthors}
-                />
-              )}
-            </form.Field>
-            <form.Field name="language">
-              {(field) => (
-                <div className="grid gap-1.5">
-                  <label
-                    className="font-medium"
-                    htmlFor={`${fieldId}-language`}
-                  >
-                    {t("build.language")}
-                  </label>
-                  <Suspense
-                    fallback={
-                      <SelectInput disabled id={`${fieldId}-language`} />
-                    }
-                  >
-                    <EpubLanguageSelect
-                      disabled={isSubmitting}
-                      id={`${fieldId}-language`}
-                      isPicked={isLanguagePicked}
-                      onDefault={(language) =>
-                        field.setValue(language, { dontUpdateMeta: true })
-                      }
-                      onPick={(language) => {
-                        setIsLanguagePicked(true);
-                        field.handleChange(language);
-                      }}
-                      value={field.state.value}
-                    />
-                  </Suspense>
-                </div>
-              )}
-            </form.Field>
-          </div>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {t("build.metadata.rebuildLimits")}
-          </p>
-          <form.Field name="metadata">
-            {(field) => (
-              <BuildMetadataControls
-                authors={buildAuthors}
+        {/* Below lg the parts join the form's own column, where the actions
+            stay in view next to the pages as well. */}
+        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:tall:sticky lg:tall:top-4 lg:tall:max-h-[calc(100dvh-6rem)]">
+          <Card className="@container relative min-w-0 p-fluid-sm lg:tall:min-h-0 lg:tall:overflow-y-auto">
+            <div className="grid gap-4">
+              <h2 className="m-0 text-lg font-medium">
+                {t("build.editor.settings")}
+              </h2>
+              <BuildPresetControls
                 disabled={isSubmitting}
-                value={field.state.value}
-                onChange={field.handleChange}
-                onAuthorSortKey={(id, fileAs) =>
-                  form.setFieldValue("authors", (authors) =>
-                    authors.map((author) =>
-                      author.id === id ? { ...author, fileAs } : author
-                    )
-                  )
-                }
+                readSettings={draft.read}
+                onApply={async (preset) => {
+                  const before = draft.read();
+                  const isLatest = choosePreset();
+                  const limits = await config;
+                  const current = draft.read();
+                  if (
+                    !isLatest() ||
+                    form.state.isSubmitting ||
+                    drafts.get("build.isSending") ||
+                    buildSettingsSchema
+                      .keyof()
+                      .options.some((key) => before[key] !== current[key])
+                  ) {
+                    return "applyInterrupted";
+                  }
+
+                  const { adjusted, settings } = applyBuildPresetLimits(
+                    preset,
+                    limits
+                  );
+                  draft.write({ ...current, ...settings });
+                  return adjusted ? "adjusted" : "applied";
+                }}
               />
-            )}
-          </form.Field>
-        </details>
+              <section
+                aria-labelledby={`${fieldId}-book`}
+                className="grid gap-3"
+              >
+                <h3 className="m-0 font-medium" id={`${fieldId}-book`}>
+                  {t("build.editor.book")}
+                </h3>
+                <div className="grid items-start gap-3 @2xl:grid-cols-2">
+                  <form.Field name="title">
+                    {(field) => (
+                      <div className="grid gap-1.5">
+                        <label
+                          className="font-medium"
+                          htmlFor={`${fieldId}-title`}
+                        >
+                          {t("build.title")}
+                        </label>
+                        <TextInput
+                          id={`${fieldId}-title`}
+                          type="text"
+                          value={field.state.value}
+                          onValueChange={field.handleChange}
+                          placeholder={t("build.untitled")}
+                          maxLength={120}
+                          disabled={isSubmitting}
+                        />
+                      </div>
+                    )}
+                  </form.Field>
+                  <form.Field name="authors">
+                    {(field) => (
+                      <AddableSortableTextFields
+                        label={t("build.authors")}
+                        items={field.state.value}
+                        addButtonLabel={t("build.addAuthor")}
+                        inputIdPrefix={`${fieldId}-author`}
+                        placeholder={t("build.authorPlaceholder")}
+                        disabled={isSubmitting}
+                        addDisabled={
+                          field.state.value.length >= 16 ||
+                          field.state.value.some(
+                            (author) => author.value.trim().length === 0
+                          )
+                        }
+                        onAdd={handleAddAuthorField}
+                        onChange={handleChangeAuthor}
+                        onRemove={handleRemoveAuthor}
+                        onReorder={handleReorderAuthors}
+                      />
+                    )}
+                  </form.Field>
+                  <form.Field name="language">
+                    {(field) => (
+                      <div className="grid gap-1.5">
+                        <label
+                          className="font-medium"
+                          htmlFor={`${fieldId}-language`}
+                        >
+                          {t("build.language")}
+                        </label>
+                        <Suspense
+                          fallback={
+                            <SelectInput disabled id={`${fieldId}-language`} />
+                          }
+                        >
+                          <EpubLanguageSelect
+                            disabled={isSubmitting}
+                            id={`${fieldId}-language`}
+                            isPicked={isLanguagePicked}
+                            onDefault={(language) =>
+                              field.setValue(language, { dontUpdateMeta: true })
+                            }
+                            onPick={(language) => {
+                              setIsLanguagePicked(true);
+                              field.handleChange(language);
+                            }}
+                            value={field.state.value}
+                          />
+                        </Suspense>
+                      </div>
+                    )}
+                  </form.Field>
+                  <form.Field name="direction">
+                    {(field) => (
+                      <div className="grid gap-1.5">
+                        <label
+                          className="font-medium"
+                          htmlFor={`${fieldId}-direction`}
+                        >
+                          {t("build.direction.label")}
+                        </label>
+                        <SelectInput
+                          id={`${fieldId}-direction`}
+                          value={field.state.value}
+                          onValueChange={(value) => {
+                            if (value === "ltr" || value === "rtl") {
+                              field.handleChange(value);
+                            }
+                          }}
+                          disabled={isSubmitting}
+                        >
+                          <option value="rtl">
+                            {t("build.direction.rtl")}
+                          </option>
+                          <option value="ltr">
+                            {t("build.direction.ltr")}
+                          </option>
+                        </SelectInput>
+                      </div>
+                    )}
+                  </form.Field>
+                </div>
+              </section>
+              <section
+                aria-labelledby={`${fieldId}-advanced`}
+                className="grid gap-3"
+              >
+                <h3 className="m-0 font-medium" id={`${fieldId}-advanced`}>
+                  {t("build.editor.advanced")}
+                </h3>
+                <details
+                  ref={settingsDetails}
+                  className="rounded-control border border-border px-3 py-2"
+                >
+                  <summary className="cursor-pointer font-medium">
+                    {t("build.settings")}
+                  </summary>
+                  <div className="mt-3 grid gap-4">
+                    <div className="grid items-start gap-3 @2xl:grid-cols-3">
+                      <form.Field name="layout">
+                        {(field) => (
+                          <label className="grid gap-1.5 font-medium">
+                            {t("build.layout.label")}
+                            <SelectInput
+                              value={field.state.value}
+                              onValueChange={(next) => {
+                                if (
+                                  next === "pre-paginated" ||
+                                  next === "reflowable"
+                                ) {
+                                  field.handleChange(next);
+                                }
+                              }}
+                              disabled={isSubmitting}
+                            >
+                              <option value="pre-paginated">
+                                {t("build.layout.fixed")}
+                              </option>
+                              <option value="reflowable">
+                                {t("build.layout.reflowable")}
+                              </option>
+                            </SelectInput>
+                          </label>
+                        )}
+                      </form.Field>
+                      <form.Field name="spread">
+                        {(field) => (
+                          <div className="grid gap-1.5">
+                            <label
+                              className="font-medium"
+                              htmlFor={`${fieldId}-spread`}
+                            >
+                              {t("build.spread.label")}
+                            </label>
+                            <SelectInput
+                              id={`${fieldId}-spread`}
+                              value={field.state.value}
+                              onValueChange={(value) => {
+                                if (
+                                  value === "left" ||
+                                  value === "right" ||
+                                  value === "center"
+                                ) {
+                                  field.handleChange(value);
+                                }
+                              }}
+                              disabled={isSubmitting}
+                            >
+                              <option value="right">
+                                {t("build.spread.right")}
+                              </option>
+                              <option value="left">
+                                {t("build.spread.left")}
+                              </option>
+                              <option value="center">
+                                {t("build.spread.center")}
+                              </option>
+                            </SelectInput>
+                          </div>
+                        )}
+                      </form.Field>
+                      <form.Field name="splitPolicy">
+                        {(field) => (
+                          <div className="grid gap-1.5">
+                            <label
+                              className="font-medium"
+                              htmlFor={`${fieldId}-split-policy`}
+                            >
+                              {t("build.imageOptions.policy")}
+                            </label>
+                            <SelectInput
+                              id={`${fieldId}-split-policy`}
+                              value={field.state.value}
+                              onValueChange={(value) =>
+                                field.handleChange(value as BuildSplitPolicy)
+                              }
+                              disabled={isSubmitting}
+                            >
+                              <option value="auto">
+                                {t("build.imageOptions.splitLandscape")}
+                              </option>
+                              <option value="keep">
+                                {t("build.imageOptions.keep")}
+                              </option>
+                            </SelectInput>
+                          </div>
+                        )}
+                      </form.Field>
+                    </div>
+                    <div className="grid items-start gap-4 @2xl:grid-cols-2">
+                      {layout === "pre-paginated" && (
+                        <form.Field name="viewport">
+                          {(field) => (
+                            <BuildViewportControls
+                              id={`${fieldId}-viewport`}
+                              value={field.state.value}
+                              onChange={field.handleChange}
+                              disabled={isSubmitting}
+                            />
+                          )}
+                        </form.Field>
+                      )}
+                      <div className="grid gap-4">
+                        <form.Field name="profile">
+                          {(field) => (
+                            <BuildProfileControls
+                              id={`${fieldId}-profile`}
+                              value={field.state.value}
+                              onChange={field.handleChange}
+                              onApplyJPEG={() =>
+                                form.setFieldValue("imageQuality", {
+                                  format: "jpeg",
+                                  jpegQuality: null,
+                                  longEdge: null,
+                                  preset: "standard",
+                                })
+                              }
+                              disabled={isSubmitting}
+                            />
+                          )}
+                        </form.Field>
+                        <form.Field name="imageQuality">
+                          {(field) => (
+                            <BuildQualityControls
+                              id={`${fieldId}-quality`}
+                              value={field.state.value}
+                              onChange={(value) => {
+                                setError(null);
+                                field.handleChange(value);
+                              }}
+                              disabled={isSubmitting}
+                            />
+                          )}
+                        </form.Field>
+                      </div>
+                    </div>
+                  </div>
+                </details>
 
-        <form.Field name="chapters">
-          {(field) => (
-            <BuildChapterControls
-              assets={imageAssets}
-              disabled={isSubmitting}
-              markers={field.state.value}
-              ranges={plan.rangesById}
-              onShowPage={showPage}
-              onChange={field.handleChange}
+                <details
+                  ref={metadataDetails}
+                  className="rounded-control border border-border px-3 py-2"
+                >
+                  <summary className="cursor-pointer font-medium">
+                    {t("build.metadata.label")}
+                  </summary>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {t("build.metadata.rebuildLimits")}
+                  </p>
+                  <form.Field name="metadata">
+                    {(field) => (
+                      <BuildMetadataControls
+                        authors={formValues.authors}
+                        disabled={isSubmitting}
+                        value={field.state.value}
+                        onChange={field.handleChange}
+                        onAuthorSortKey={(id, fileAs) =>
+                          form.setFieldValue("authors", (authors) =>
+                            authors.map((author) =>
+                              author.id === id ? { ...author, fileAs } : author
+                            )
+                          )
+                        }
+                      />
+                    )}
+                  </form.Field>
+                </details>
+              </section>
+            </div>
+          </Card>
+          <Card
+            className="z-20 min-w-0 shrink-0 bg-surface p-3 lg:border-t-0 tall:sticky tall:bottom-0 tall:max-h-[45dvh] tall:overflow-y-auto"
+            data-build-actions
+          >
+            <BuildActions
+              disabled={isSubmitting || isClientValidationBlocked || !viewport}
+              error={error}
+              pending={isSubmitting}
+              plan={plan}
+              profileResult={profileResult}
+              queue={queue}
+              success={success}
+              values={formValues}
+              viewportInvalid={!viewport}
             />
-          )}
-        </form.Field>
+          </Card>
+        </div>
       </form>
-
-      <BuildPresetControls
-        disabled={isSubmitting}
-        readSettings={draft.read}
-        onApply={async (preset) => {
-          const before = draft.read();
-          const isLatest = choosePreset();
-          const limits = await config;
-          const current = draft.read();
-          if (
-            !isLatest() ||
-            form.state.isSubmitting ||
-            drafts.get("build.isSending") ||
-            buildSettingsSchema
-              .keyof()
-              .options.some((key) => before[key] !== current[key])
-          ) {
-            return "applyInterrupted";
-          }
-
-          const { adjusted, settings } = applyBuildPresetLimits(preset, limits);
-          draft.write({ ...current, ...settings });
-          return adjusted ? "adjusted" : "applied";
-        }}
-      />
-    </Card>
+    </div>
   );
 };

@@ -271,6 +271,19 @@
       "label": "EPUB のレイアウト",
       "fixed": "固定レイアウト",
       "reflowable": "リフロー型"
+    },
+    "editor": {
+      "pages": "ページ",
+      "settings": "変換設定",
+      "book": "書籍の設定",
+      "advanced": "詳細設定"
+    },
+    "summary": {
+      "empty": "画像が選択されていません",
+      "images": "画像 {$count :number} 枚",
+      "pages": "EPUB {$count :number} ページ",
+      "staleEpub": "直近に生成した EPUB には最新の変更が含まれていない可能性があります。反映するにはもう一度生成してください。",
+      "staleError": "このエラーは、最新の変更を行う前の生成時のものです。"
     }
   },
   "comicViewer": {

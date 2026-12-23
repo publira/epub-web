@@ -18,7 +18,7 @@ import type { AppConfig } from "#lib/hooks";
 import { AppConfigContext } from "#lib/hooks";
 import { UploadQueue } from "#lib/uploads";
 
-import { DraftRecovery } from "./draft-recovery";
+import { DraftRecovery, useDraftChoicePending } from "./draft-recovery";
 import { EditorStateProvider, useDraftState } from "./editor-state";
 
 const scope = "922efca4-2d1a-496c-b63a-4a35a7907091";
@@ -104,6 +104,11 @@ const Editor = () => {
   );
 };
 
+// Stands for a control outside the editor, such as the mode tabs.
+const Header = () => (
+  <span inert={useDraftChoicePending()}>Header controls</span>
+);
+
 const editorTree = (
   drafts: ReturnType<typeof createDrafts>,
   config: Promise<AppConfig>
@@ -111,6 +116,7 @@ const editorTree = (
   <TestIntlProvider>
     <AppConfigContext value={config}>
       <EditorStateProvider drafts={drafts}>
+        <Header />
         <DraftRecovery timeZone="UTC">
           <Editor />
         </DraftRecovery>
@@ -343,6 +349,7 @@ describe(DraftRecovery, () => {
       const edit = screen.getByRole("button", { name: "Edit title" });
       expect({
         alert: screen.getByRole("alert").textContent,
+        header: !!screen.getByText("Header controls").closest("[inert]"),
         inert: !!edit.closest("[inert]"),
         keepEditing: !!screen.queryByRole("button", {
           name: "Keep editing without autosave",
@@ -352,6 +359,7 @@ describe(DraftRecovery, () => {
       }).toStrictEqual({
         alert:
           "This draft was saved by an older version of the app and can no longer be restored. Discard it to start a new draft.",
+        header: true,
         inert: true,
         keepEditing: true,
         resume: null,
@@ -371,8 +379,9 @@ describe(DraftRecovery, () => {
       );
       expect({
         alert: screen.queryByRole("alert"),
+        header: screen.getByText("Header controls").closest("[inert]"),
         inert: edit.closest("[inert]"),
-      }).toStrictEqual({ alert: null, inert: null });
+      }).toStrictEqual({ alert: null, header: null, inert: null });
     }
   );
 

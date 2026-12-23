@@ -3,7 +3,7 @@ import type { Locale } from "#locales";
 import { getBuildBlankPages, isBuildAsset } from "./build";
 import type { ChapterEntry } from "./build-chapters";
 import { getBuildMetadata } from "./build-draft";
-import type { getEmptyBuildValues } from "./build-draft";
+import type { BuildValues } from "./build-draft";
 import type { BuildImageQuality } from "./build-quality";
 import type { BuildViewport } from "./build-viewport";
 import { resolveEpubLanguage } from "./i18n";
@@ -18,7 +18,7 @@ interface BuildPayloadOptions {
 }
 
 export const getBuildPayload = (
-  value: ReturnType<typeof getEmptyBuildValues>,
+  value: BuildValues,
   {
     chapters,
     locale,

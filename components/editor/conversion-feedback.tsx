@@ -48,21 +48,28 @@ export const useConversionFeedback = (mode: Mode) => {
     reportError: async (
       caughtError: unknown,
       defaultMessageKey: MessageKey = failureKeys[mode]
-    ) => {
-      setError(
-        getApiErrorMessage(caughtError, defaultMessageKey, await config)
+    ): Promise<LocalizedText> => {
+      const message = getApiErrorMessage(
+        caughtError,
+        defaultMessageKey,
+        await config
       );
+      setError(message);
+      return message;
     },
   };
 };
 
 interface ConversionFeedbackProps {
   error: LocalizedText | null;
+  /** The messages that the draft has moved on from. */
+  stale?: { error: boolean; success: boolean };
   success: LocalizedText | null;
 }
 
 export const ConversionFeedback = ({
   error,
+  stale,
   success,
 }: ConversionFeedbackProps) => {
   const intl = useAppIntl();
@@ -72,14 +79,14 @@ export const ConversionFeedback = ({
       <p
         aria-live="polite"
         aria-atomic="true"
-        className="m-0 text-sm font-medium text-destructive empty:sr-only"
+        className={`m-0 text-sm font-medium empty:sr-only ${stale?.error ? "text-muted-foreground" : "text-destructive"}`}
       >
         {error?.(intl)}
       </p>
       <p
         aria-live="polite"
         aria-atomic="true"
-        className="m-0 text-sm font-medium text-success empty:sr-only"
+        className={`m-0 text-sm font-medium empty:sr-only ${stale?.success ? "text-muted-foreground" : "text-success"}`}
       >
         {success?.(intl)}
       </p>

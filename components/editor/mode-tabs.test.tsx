@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
 
-import { ModeTabPanel } from "./mode-tabs";
+import { ModeTabPanel, ModeTabs, ModeTabsProvider } from "./mode-tabs";
 
 const navigation = vi.hoisted(() => ({ segment: null as string | null }));
 
@@ -25,9 +25,12 @@ vi.mock(import("next/navigation"), async (importOriginal) => ({
 const renderModeTabPanel = (locale: "en" | "ja" = "en") =>
   render(
     <TestIntlProvider locale={locale}>
-      <ModeTabPanel>
-        <p>Mode page</p>
-      </ModeTabPanel>
+      <ModeTabsProvider>
+        <ModeTabs />
+        <ModeTabPanel>
+          <p>Mode page</p>
+        </ModeTabPanel>
+      </ModeTabsProvider>
     </TestIntlProvider>
   );
 
@@ -82,6 +85,20 @@ describe("mode tabs", () => {
     expect(selected.classList).not.toContain("bg-card");
     expect(unselected.classList).toContain("bg-card");
     expect(unselected.classList).not.toContain("bg-accent");
+  });
+
+  it("moves between the tabs with the arrow keys", () => {
+    renderModeTabPanel();
+    const build = screen.getByRole("tab", { name: "Images to EPUB" });
+    const extract = screen.getByRole("tab", { name: "EPUB to images" });
+
+    build.focus();
+    fireEvent.keyDown(build, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(extract);
+    fireEvent.keyDown(extract, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(build);
+    fireEvent.keyDown(build, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(extract);
   });
 
   it("links each tab to its mode, keeping the other parameters", () => {

@@ -64,6 +64,8 @@ export const useBuildPagePlan = (
     imageCount: imageNumbers.at(-1) ?? 0,
     imageNumbers,
     images,
+    /** The number of EPUB pages, once those of every input are known. */
+    pageCount: ranges.at(-1)?.last,
     pages,
     previews,
     rangesById,

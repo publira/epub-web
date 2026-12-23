@@ -520,6 +520,8 @@ export const restoreDraft = (
   drafts.set("build.import", editor.buildImport ?? null);
   drafts.set("build.result", validBuildOutput ? buildOutput : null);
   drafts.set("build.error", null);
+  drafts.set("build.failure", null);
+  drafts.set("build.generated", null);
   drafts.set("build.isClientValidationBlocked", false);
   drafts.set("build.profileResult", null);
   drafts.set("build.success", null);

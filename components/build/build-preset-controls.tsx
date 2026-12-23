@@ -121,6 +121,8 @@ export const BuildPresetControls = ({
         <label className="grid gap-1.5 font-medium" htmlFor={`${id}-name`}>
           {t("name")}
           <TextInput
+            // Without a form owner, Enter does not submit the build form.
+            form=""
             id={`${id}-name`}
             maxLength={maxPresetNameLength}
             onValueChange={(next) => {

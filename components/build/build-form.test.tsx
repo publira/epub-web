@@ -1261,6 +1261,151 @@ describe("build form EPUB language", () => {
   });
 });
 
+const generate = () =>
+  act(() =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Generate and download EPUB" })
+    )
+  );
+
+const changeTitle = (value: string) =>
+  fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+    target: { value },
+  });
+
+describe("build actions", () => {
+  const staleEpub =
+    "The last EPUB may not include your latest changes. Generate again to update it.";
+  const staleError =
+    "This error is from the last attempt, before your latest changes.";
+
+  beforeEach(() => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the draft while settings change between conversions and marks the EPUB they leave behind", async () => {
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(new Blob(["epub"])))
+      .mockResolvedValueOnce(new Response(new Blob(["epub"])));
+    await renderBuildForm("en");
+    await addImages("1.png", "2.png");
+    changeTitle("First");
+    const settings = openDisclosure("Layout and image settings");
+    fireEvent.change(
+      settings.getByRole("combobox", { name: "First spread page" }),
+      { target: { value: "center" } }
+    );
+    await generate();
+    await screen.findByText(/^Downloaded the EPUB/u);
+    expect(screen.queryByText(staleEpub)).toBeNull();
+
+    changeTitle("Second");
+    expect(screen.getByText(staleEpub)).toBeTruthy();
+    changeTitle("First");
+    expect(screen.queryByText(staleEpub)).toBeNull();
+
+    changeTitle("Second");
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Binding direction" }),
+      { target: { value: "ltr" } }
+    );
+    expect(screen.getByText(staleEpub)).toBeTruthy();
+    await generate();
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    await screen.findByText(/^Downloaded the EPUB/u);
+
+    const sent = fetcher.mock.lastCall?.[1]?.body as FormData;
+    expect({
+      direction: sent.get("direction"),
+      images: sent.getAll("images").map((file) => (file as File).name),
+      selected: screen.getByText(/^Selected:/u).textContent,
+      spread: sent.get("spread"),
+      stale: screen.queryByText(staleEpub),
+      title: sent.get("title"),
+    }).toStrictEqual({
+      direction: "ltr",
+      images: ["1.png", "2.png"],
+      selected: "Selected: 2 files",
+      spread: "center",
+      stale: null,
+      title: "Second",
+    });
+  });
+
+  it("marks a conversion error once the draft moves on, and only that error", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ code: "invalid_image", message: "" }, { status: 400 })
+    );
+    await renderBuildForm("en");
+    await addImages("1.png");
+    await generate();
+    await screen.findByText("Failed to parse an image.");
+    expect(screen.queryByText(staleError)).toBeNull();
+
+    changeTitle("Changed");
+    expect(screen.getByText(staleError)).toBeTruthy();
+
+    fireEvent.change(getImagePicker(), {
+      target: { files: [new File(["text"], "a.txt", { type: "text/plain" })] },
+    });
+    expect(screen.getByText("Please select image files.")).toBeTruthy();
+    expect(screen.queryByText(staleError)).toBeNull();
+  });
+
+  it("moves to the image picker when a conversion lacks images", async () => {
+    await renderBuildForm("en");
+    expect(screen.getByText("No images selected")).toBeTruthy();
+    await generate();
+    await screen.findByText("Please select at least one image.");
+    await waitFor(() => expect(document.activeElement).toBe(getImagePicker()));
+  });
+
+  it("opens the closed section that a missing identifier belongs to", async () => {
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    await renderBuildForm("en");
+    await addImages("1.png");
+    const details = screen
+      .getByText("Publication details", { selector: "summary" })
+      .closest("details") as HTMLDetailsElement;
+    fireEvent.change(
+      within(details).getByRole("combobox", {
+        hidden: true,
+        name: "Publication identity",
+      }),
+      { target: { value: "reuse" } }
+    );
+    await generate();
+    await screen.findByText("Enter an identifier to reuse it.");
+    expect({
+      open: details.open,
+      requests: fetcher.mock.calls,
+    }).toStrictEqual({ open: true, requests: [] });
+  });
+
+  it("offers presets before the settings they change, outside the form submission", async () => {
+    await renderBuildForm("en");
+    const presets = openDisclosure("Build presets");
+    const name = presets.getByRole<HTMLInputElement>("textbox", {
+      name: "Preset name",
+    });
+    expect({
+      before:
+        name.compareDocumentPosition(
+          screen.getByRole("combobox", { name: "Binding direction" })
+        ) === Node.DOCUMENT_POSITION_FOLLOWING,
+      form: name.form,
+    }).toStrictEqual({ before: true, form: null });
+  });
+});
+
 const openPresets = (label = "Build presets") => openDisclosure(label);
 
 describe("build presets", () => {
