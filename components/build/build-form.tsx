@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
 import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useForm } from "@tanstack/react-form";
@@ -88,6 +83,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { DropOverlay } from "../ui/drop-overlay";
 import { SelectInput } from "../ui/select-input";
+import { SortableKeyboardSensor } from "../ui/sortable-keyboard-sensor";
 import { TextInput } from "../ui/text-input";
 import { BuildActions, useBuildAttempts } from "./build-actions";
 import { BuildChapterControls } from "./build-chapter-controls";
@@ -641,7 +637,7 @@ export const BuildForm = () => {
         distance: 8,
       },
     }),
-    useSensor(KeyboardSensor, {
+    useSensor(SortableKeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     })
   );
