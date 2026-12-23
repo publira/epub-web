@@ -182,7 +182,7 @@ describe("the page", () => {
   it("passes the limits of the running environment to the UI", async () => {
     const { html } = await getPage(server, "/");
 
-    expect(html).toContain("Up to 7 pages per EPUB");
+    expect(html).toContain("Up to 7 pages per book");
     expect(html).toContain('<option value="fr">');
   });
 

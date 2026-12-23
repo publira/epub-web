@@ -107,6 +107,49 @@ describe("the API", () => {
     });
   });
 
+  it("builds a CBZ of the page images in order", async () => {
+    const page = png(60, 80);
+    const last = gif();
+    const form = buildForm(0);
+    form.set("output_format", "cbz");
+    form.set("layout", "pre-paginated");
+    form.set("image_options", JSON.stringify([{}, { rotation: 90 }, {}]));
+    for (const [name, data] of Object.entries({
+      "z.jpg": page,
+      "spread.png": png(50, 30),
+      "a.gif": last,
+    })) {
+      form.append("images", new Blob([data]), name);
+    }
+    const response = await post(server, "/api/build", form);
+    const archive = unzipSync(new Uint8Array(await response.arrayBuffer()));
+    const rotated = new DataView(archive["002.png"].buffer);
+
+    expect({
+      disposition: response.headers.get("content-disposition"),
+      height: rotated.getUint32(20),
+      images: [archive["001.png"], archive["003.gif"]],
+      names: Object.keys(archive),
+      status: response.status,
+      type: response.headers.get("content-type"),
+      width: rotated.getUint32(16),
+    }).toStrictEqual({
+      disposition: expect.stringContaining(".cbz"),
+      height: 50,
+      images: [page, last],
+      names: ["001.png", "002.png", "003.gif"],
+      status: 200,
+      type: "application/vnd.comicbook+zip",
+      width: 30,
+    });
+
+    form.set("output_format", "cbr");
+
+    await expect(
+      readJSONError(await post(server, "/api/build", form))
+    ).resolves.toMatchObject(jsonError(400, "invalid_output_format"));
+  });
+
   it("reports publication profile errors alongside the unchanged EPUB", async () => {
     const image = gif();
     const form = buildForm(0);

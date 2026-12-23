@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"uuid"
 
+	"github.com/publira/epub-web/internal/cbz"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/extract"
 	"github.com/publira/epub-web/internal/publication"
@@ -100,7 +101,7 @@ func publishExtraction(w http.ResponseWriter, r *http.Request, project uuid.UUID
 		return err
 	}
 	filename := extractZIPFilename(input.info.Name)
-	signed, err := conversion.WriteZIP(ctx, formatContentDisposition(filename), func(out io.Writer) error {
+	signed, err := conversion.WriteArchive(ctx, "application/zip", formatContentDisposition(filename), func(out io.Writer) error {
 		return book.WriteZIP(ctx, out)
 	})
 	if err != nil {
@@ -175,22 +176,35 @@ func handleExtractDownload(w http.ResponseWriter, r *http.Request) {
 var ExtractSelection http.Handler = withLog(withFetchSiteCheck(withObjectConversionLimit(handleExtractSelection)))
 
 func handleExtractSelection(w http.ResponseWriter, r *http.Request) {
-	var request uploadRefs
+	var request struct {
+		uploadRefs
+		Format string `json:"format"`
+		Title  string `json:"title"`
+	}
 	if err := readUploadJSON(w, r, &request); err != nil {
 		writeUploadError(w, err)
 		return
 	}
+	contentType, extension, write := "application/zip", ".zip", extract.WriteSelectionZIP
+	switch request.Format {
+	case "", "zip":
+	case "cbz":
+		contentType, extension, write = cbz.MIMEType, ".cbz", extract.WriteSelectionCBZ
+	default:
+		writeUploadError(w, upload.ErrInvalid)
+		return
+	}
+	filename := archiveFilename(request.Title, "selected-images", extension)
 	ctx := r.Context()
 	withObjectInputs(w, r, func(s upload.Service) (upload.Conversion, error) {
 		return s.BeginSelection(ctx, request.Project, request.Assets)
 	}, func(conversion upload.Conversion, files []objectInput) {
-		const filename = "selected-images.zip"
-		signed, err := conversion.WriteZIP(ctx, formatContentDisposition(filename), func(out io.Writer) error {
+		signed, err := conversion.WriteArchive(ctx, contentType, formatContentDisposition(filename), func(out io.Writer) error {
 			images := make([]extract.SelectionImage, len(files))
 			for i, file := range files {
 				images[i] = extract.SelectionImage{Name: file.info.Name, Size: file.info.Size, Reader: file.reader}
 			}
-			return extract.WriteSelectionZIP(ctx, out, images)
+			return write(ctx, out, images)
 		})
 		if err != nil {
 			writeUploadError(w, err)

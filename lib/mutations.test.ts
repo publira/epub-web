@@ -84,6 +84,55 @@ describe("mutations", () => {
     expect(formData.getAll("authors")).toStrictEqual(["Alice", "Bob"]);
   }, 1000);
 
+  it("buildMutationFn asks for a CBZ in either request and names it", async () => {
+    const params = {
+      authors: [],
+      cover: false,
+      direction: "rtl",
+      files: [new File(["x"], "a.png", { type: "image/png" })],
+      language: "ja",
+      outputFormat: "cbz" as const,
+      spread: "right",
+      title: "comic",
+    };
+    fetchMock.mockResolvedValueOnce(new Response(new Blob(["cbz"])));
+
+    await expect(buildMutationFn(params)).resolves.toMatchObject({
+      filename: "comic.cbz",
+    });
+
+    const form = fetchMock.mock.lastCall?.[1]?.body as FormData;
+
+    expect(form.get("output_format")).toBe("cbz");
+
+    const stored = {
+      filename: "comic.cbz",
+      size: 3,
+      url: "https://storage.example/comic.cbz",
+    };
+    fetchMock.mockResolvedValueOnce(Response.json(stored));
+
+    await expect(
+      buildMutationFn({
+        ...params,
+        uploads: { assets: ["asset"], project: "project" },
+      })
+    ).resolves.toStrictEqual(stored);
+    expect(
+      JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body))
+    ).toStrictEqual({
+      assets: ["asset"],
+      authors: [],
+      cover: false,
+      direction: "rtl",
+      language: "ja",
+      output_format: "cbz",
+      project: "project",
+      spread: "right",
+      title: "comic",
+    });
+  }, 1000);
+
   it("extractMutationFn extracts image files only", async () => {
     const zipped = await zipAsync({
       "images/1.jpg": new Uint8Array([1, 2, 3]),

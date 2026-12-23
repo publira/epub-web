@@ -19,6 +19,7 @@ import (
 	_ "image/png"
 
 	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/cbz"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/logging"
 	"github.com/publira/epub-web/internal/publication"
@@ -471,8 +472,11 @@ func getAssetImageInfo(ctx context.Context, asset *epub.Asset) (imageInfo, error
 		return imageInfo{}, err
 	}
 	defer func() { _ = rc.Close() }()
+	return decodeImageInfo(ctx, rc)
+}
 
-	config, format, err := image.DecodeConfig(imageReader{ctx, rc})
+func decodeImageInfo(ctx context.Context, reader io.Reader) (imageInfo, error) {
+	config, format, err := image.DecodeConfig(imageReader{ctx, reader})
 	if errors.Is(err, image.ErrFormat) {
 		return imageInfo{}, fmt.Errorf("%w: %w", ErrImageFormat, err)
 	}
@@ -519,11 +523,11 @@ func (r imageReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
-// SelectionImage is an already-extracted image to include in a selection ZIP.
+// SelectionImage is an already-extracted image to include in a selection archive.
 type SelectionImage struct {
 	Name   string
 	Size   int64
-	Reader io.Reader
+	Reader io.ReadSeeker
 }
 
 // WriteSelectionZIP stores the selected images with numbered names in the supplied order.
@@ -541,4 +545,24 @@ func WriteSelectionZIP(ctx context.Context, w io.Writer, images []SelectionImage
 		}
 	}
 	return archive.Close()
+}
+
+// WriteSelectionCBZ stores the selected images as comic pages in the supplied
+// order, with the extension of the format identified from each image.
+func WriteSelectionCBZ(ctx context.Context, w io.Writer, images []SelectionImage) error {
+	pages := make([]cbz.Page, len(images))
+	for i, image := range images {
+		info, err := decodeImageInfo(ctx, image.Reader)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if err != nil {
+			return err
+		}
+		pages[i] = cbz.Page{MIMEType: info.mimeType, Size: image.Size, Open: func() (io.ReadCloser, error) {
+			_, err := image.Reader.Seek(0, io.SeekStart)
+			return io.NopCloser(image.Reader), err
+		}}
+	}
+	return cbz.Write(ctx, w, pages)
 }

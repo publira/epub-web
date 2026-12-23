@@ -15,18 +15,21 @@ import type {
   BuildRotation,
   BuildSplitPolicy,
 } from "#lib/build";
-import type { BuildPageRange } from "#lib/build-viewport";
+import { buildOutputFormatNames } from "#lib/build-settings";
+import type { BuildOutputFormat } from "#lib/build-settings";
 import { formatLastModified } from "#lib/format";
 
 import { BuildPageImage } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
 import type { BuildEntryPreview } from "./image-preview-cards";
-import { formatEpubPages } from "./use-build-page-plan";
+import { formatOutputPages } from "./use-build-page-plan";
+import type { BuildOutputPages } from "./use-build-page-plan";
 
 interface BuildPageSettingsDialogProps {
   preview: BuildEntryPreview;
   layout?: BuildImagePreviewLayout;
-  range?: BuildPageRange | null;
+  outputFormat: BuildOutputFormat;
+  range?: BuildOutputPages | null;
   /** One-based position among the images, without blank pages. */
   imageNumber: number;
   imageCount: number;
@@ -118,10 +121,14 @@ const SplitOption = ({
   layout,
   disabled,
   canSplit,
+  outputFormat,
   splitPolicy,
   onOptions,
 }: OptionProps &
-  Pick<BuildPageSettingsDialogProps, "canSplit" | "splitPolicy">) => {
+  Pick<
+    BuildPageSettingsDialogProps,
+    "canSplit" | "outputFormat" | "splitPolicy"
+  >) => {
   const t = useClientMessages("build");
   let note: string | undefined;
   if (!canSplit) {
@@ -130,7 +137,8 @@ const SplitOption = ({
     note = t(
       layout.pages.length === 2
         ? "pageEdits.resultSplit"
-        : "pageEdits.resultIntact"
+        : "pageEdits.resultIntact",
+      { format: buildOutputFormatNames[outputFormat] }
     );
   }
   return (
@@ -326,7 +334,10 @@ const PagePreview = ({
               </div>
               <figcaption className="text-center text-xs text-muted-foreground">
                 {range &&
-                  `${t("build.pageEdits.epubPage", { page: range.first + index })} · `}
+                  `${t("build.pageEdits.outputPage", {
+                    format: range.format,
+                    page: range.first + index,
+                  })} · `}
                 {t(`build.spread.${page.placement}`)}
               </figcaption>
             </figure>
@@ -345,6 +356,7 @@ const PagePreview = ({
 export const BuildPageSettingsDialog = ({
   preview,
   layout,
+  outputFormat,
   range,
   imageNumber,
   imageCount,
@@ -424,7 +436,7 @@ export const BuildPageSettingsDialog = ({
                         count: imageCount,
                         index: imageNumber,
                       }),
-                    range && formatEpubPages(t, range),
+                    range && formatOutputPages(t, range),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -479,10 +491,14 @@ export const BuildPageSettingsDialog = ({
               <SplitOption
                 {...optionProps}
                 canSplit={canSplit}
+                outputFormat={outputFormat}
                 splitPolicy={splitPolicy}
               />
             )}
-            {!isCover && <PlacementOption {...optionProps} />}
+            {/* The pages of a CBZ have no sides. */}
+            {!isCover && outputFormat === "epub" && (
+              <PlacementOption {...optionProps} />
+            )}
             <BackgroundOption {...optionProps} />
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">

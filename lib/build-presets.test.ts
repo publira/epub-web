@@ -53,6 +53,43 @@ describe("build preset versions and limits", () => {
     ]);
   });
 
+  it("reads presets saved before the file format as EPUB without an adjustment", () => {
+    const { outputFormat: _outputFormat, ...settings } = defaultBuildSettings;
+    const saved = [
+      { name: "Before", settings },
+      { name: "Unknown", settings: { ...settings, outputFormat: "cb7" } },
+      { name: "Comic", settings: { ...settings, outputFormat: "cbz" } },
+    ];
+
+    expect(
+      decodeBuildPresets(JSON.stringify({ presets: saved, version: 1 }))
+    ).toStrictEqual([
+      { adjusted: false, name: "Before", settings: defaultBuildSettings },
+      { adjusted: true, name: "Unknown", settings: defaultBuildSettings },
+      {
+        adjusted: false,
+        name: "Comic",
+        settings: { ...defaultBuildSettings, outputFormat: "cbz" },
+      },
+    ]);
+  });
+
+  it("keeps the page size of a CBZ whatever the EPUB layout is", () => {
+    const values: BuildSettings = {
+      ...defaultBuildSettings,
+      layout: "reflowable",
+      outputFormat: "cbz",
+      viewport: {
+        height: "800",
+        mode: "manual",
+        normalizeRaster: true,
+        width: "600",
+      },
+    };
+
+    expect(captureBuildPreset(values)).toStrictEqual(values);
+  });
+
   it("rejects unknown versions and corrupted envelopes", () => {
     expect(decodeBuildPresets('{"presets":[],"version":2}')).toBeNull();
     expect(decodeBuildPresets("{")).toBeNull();

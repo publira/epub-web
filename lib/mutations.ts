@@ -10,6 +10,7 @@ import type { ChapterEntry } from "./build-chapters";
 import { buildProfileReportSchema } from "./build-profile";
 import type { BuildProfileReport, PublicationProfile } from "./build-profile";
 import type { BuildImageQuality } from "./build-quality";
+import type { BuildOutputFormat } from "./build-settings";
 import type { BuildViewport } from "./build-viewport";
 import type { AppConfig } from "./config";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
@@ -110,6 +111,8 @@ type ExtractMutationParams =
   | { file: UploadSource; uploads: UploadRefs };
 
 export interface BuildMutationParams {
+  /** An EPUB when left out. */
+  outputFormat?: BuildOutputFormat;
   title: string;
   authors: string[];
   direction: string;
@@ -162,6 +165,7 @@ const apiErrorMessageResolvers: Record<
   invalid_metadata: (intl) => intl.t("build.metadata.invalid"),
   invalid_chapters: (intl) => intl.t("build.chapters.invalid"),
   invalid_language: (intl) => intl.t("error.invalidLanguage"),
+  invalid_output_format: (intl) => intl.t("build.outputFormat.invalid"),
   invalid_layout: (intl) => intl.t("error.invalidLayout"),
   invalid_raster_mode: (intl) => intl.t("build.viewport.invalidRasterMode"),
   invalid_image_quality: (intl) => intl.t("build.imageQuality.invalid"),
@@ -293,6 +297,9 @@ const buildQualityFields = (quality: BuildImageQuality | undefined) => {
 
 const buildFormData = (params: BuildMutationParams) => {
   const data = new FormData();
+  if (params.outputFormat) {
+    data.set("output_format", params.outputFormat);
+  }
   data.set("title", params.title);
   data.set("direction", params.direction);
   if (params.layout !== undefined) {
@@ -351,6 +358,7 @@ export const buildMutationFn = async (
   params: BuildMutationParams
 ): Promise<BuildResult> => {
   const {
+    outputFormat,
     uploads,
     viewport,
     quality,
@@ -368,6 +376,7 @@ export const buildMutationFn = async (
           ...buildViewportFields(viewport),
           ...buildQualityFields(quality),
           ...uploads,
+          output_format: outputFormat,
           split_policy: splitPolicy,
           image_options: imageOptions,
           blank_pages: blankPages,
@@ -377,6 +386,7 @@ export const buildMutationFn = async (
           files,
           blankPages,
           imageOptions,
+          outputFormat,
           quality,
           splitPolicy,
           viewport,
@@ -384,7 +394,7 @@ export const buildMutationFn = async (
   );
 
   if (!res.ok) {
-    throw await toApiError(res, "build_failed", "Failed to build EPUB.");
+    throw await toApiError(res, "build_failed", "Failed to build the file.");
   }
 
   let profileReport: BuildProfileReport | undefined;
@@ -413,7 +423,7 @@ export const buildMutationFn = async (
   const blob = await res.blob();
   const filename = parseFilename(
     res.headers.get("Content-Disposition"),
-    `${params.title || "Untitled"}.epub`
+    `${params.title || "Untitled"}.${outputFormat ?? "epub"}`
   );
 
   return { blob, filename, ...report };
@@ -475,6 +485,11 @@ const directExtractSchema = archiveDownloadSchema.extend({
   title: z.string().max(4096),
 });
 
+/** What the extracted images can be downloaded as. */
+export const imageArchiveFormats = ["zip", "cbz"] as const;
+
+export type ImageArchiveFormat = (typeof imageArchiveFormats)[number];
+
 const extractDownloadPath = "/api/v1/uploads/download";
 
 export const extractedAssetURL = (project: string, asset: string) =>
@@ -487,8 +502,18 @@ export const storageAssetURL = (
 ) =>
   `${extractDownloadPath}?${new URLSearchParams({ asset, project, ...(kind && { kind }) })}`;
 
-export const downloadExtractedSelection = async (refs: UploadRefs) => {
-  const res = await sendConversion(extractDownloadPath, refs);
+/**
+ * Stores the images in an archive, in the order of their IDs. A ZIP keeps their
+ * names, and a CBZ numbers them as pages. The title names the archive.
+ */
+export const downloadExtractedSelection = async (
+  refs: UploadRefs,
+  options: { format?: ImageArchiveFormat; title?: string } = {}
+) => {
+  const res = await sendConversion(extractDownloadPath, {
+    ...refs,
+    ...options,
+  });
   if (!res.ok) {
     throw await toApiError(res, "extract_failed", "Failed to extract images.");
   }

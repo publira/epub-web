@@ -214,15 +214,12 @@ type ArchiveDownload struct {
 	ID   uuid.UUID
 }
 
-// WriteBuild publishes a complete EPUB at a fresh, session-scoped key. Return
-// a signed URL only after the write is complete.
-func (c Conversion) WriteBuild(ctx context.Context, disposition string, produce func(io.Writer) error) (ArchiveDownload, error) {
-	return c.writeArchive(ctx, storage.WriteOptions{
-		ContentType: "application/epub+zip", ContentDisposition: disposition, MaxBytes: config.MaxConversionScratchBytes(),
-	}, produce)
-}
-
-func (c Conversion) writeArchive(ctx context.Context, options storage.WriteOptions, produce func(io.Writer) error) (ArchiveDownload, error) {
+// WriteArchive publishes a complete EPUB, ZIP, or CBZ at a fresh,
+// session-scoped key. Return a signed URL only after the write is complete.
+func (c Conversion) WriteArchive(ctx context.Context, contentType, disposition string, produce func(io.Writer) error) (ArchiveDownload, error) {
+	options := storage.WriteOptions{
+		ContentType: contentType, ContentDisposition: disposition, MaxBytes: config.MaxConversionScratchBytes(),
+	}
 	key, err := c.service.outputKey(c.projectID, c.lease)
 	if err != nil {
 		return ArchiveDownload{}, err
@@ -259,14 +256,6 @@ func (c Conversion) writeArchive(ctx context.Context, options storage.WriteOptio
 	}
 	signed, err := c.service.store.PresignGet(ctx, key)
 	return ArchiveDownload{SignedRequest: signed, Size: size, ID: c.lease}, err
-}
-
-// WriteZIP publishes a complete selection or full extraction ZIP.
-func (c Conversion) WriteZIP(ctx context.Context, disposition string, produce func(io.Writer) error) (storage.SignedRequest, error) {
-	archive, err := c.writeArchive(ctx, storage.WriteOptions{
-		ContentType: "application/zip", ContentDisposition: disposition, MaxBytes: config.MaxConversionScratchBytes(),
-	}, produce)
-	return archive.SignedRequest, err
 }
 
 func reserveOutput(state *ledger, size int64) error {

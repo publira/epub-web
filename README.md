@@ -4,8 +4,8 @@ A web application that builds EPUB files from images and extracts the images fro
 
 ## Features
 
-- **Build**: Generates a fixed-layout EPUB from multiple image files. Select images, ZIP or CBZ archives, or a folder. The browser unpacks archives and uploads only their PNG, JPEG, GIF, and WebP images, in the order of their paths. Preview a uniform page size chosen automatically or set it yourself. You can also keep each page's original size.
-- **Extract**: Inspects an existing EPUB for reader compatibility and extracts its images as a ZIP file.
+- **Build**: Generates a fixed-layout EPUB from multiple image files. Select images, ZIP or CBZ archives, or a folder. The browser unpacks archives and uploads only their PNG, JPEG, GIF, and WebP images, in the order of their paths. Preview a uniform page size chosen automatically or set it yourself. You can also keep each page's original size. Choose CBZ as the file format to generate a comic archive of the same page images instead.
+- **Extract**: Inspects an existing EPUB for reader compatibility and extracts its images as a ZIP or CBZ file.
 
 The interface is available in English and Japanese. On the first visit it follows the browser's language setting (`Accept-Language`). A language chosen from the on-screen language menu or with `/?lang=ja` or `/?lang=en` is reflected in the URL's `lang` parameter and saved in the `epub-web-locale` cookie for a year, so the server renders later visits in it.
 
@@ -45,7 +45,7 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_MAX_IMAGE_LONG_EDGE` | `2048` | Maximum length of an image's long edge (px). `0` means unlimited |
 | `EPUB_WEB_MAX_IMAGE_PIXELS` | `4000000` | Maximum number of pixels in an image (W × H). `0` means unlimited |
 | `EPUB_WEB_WORKERS` | `2` | Number of parallel image processing workers. `1` or more |
-| `EPUB_WEB_MAX_CONVERSIONS` | `2` | Maximum concurrent conversions per Go process, shared by build, extract, inspection, and selected-image ZIPs. `0` means unlimited |
+| `EPUB_WEB_MAX_CONVERSIONS` | `2` | Maximum concurrent conversions per Go process, shared by build, extract, inspection, and selected-image archives. `0` means unlimited |
 | `EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES` | `536870912` | Maximum bytes per conversion scratch file. Applies to downloaded inputs, generated image spools, profile archives, and storage output spools. `0` means unlimited |
 | `EPUB_WEB_REQUEST_TIMEOUT` | `60s` | Timeout for API requests. `0` means unlimited |
 | `EPUB_WEB_SHUTDOWN_TIMEOUT` | `10s` | How long to wait for requests in flight after `SIGTERM` or `SIGINT` before exiting with status `1`. `0` means unlimited |
@@ -108,7 +108,7 @@ Configure bucket lifecycle rules before issuing signed URLs. Use the common pref
 | Prefix | Contents |
 | --- | --- |
 | `epub-web/tmp/inputs/` | Uploaded source files |
-| `epub-web/tmp/outputs/` | Generated EPUBs and ZIPs, and extracted images |
+| `epub-web/tmp/outputs/` | Generated EPUBs, CBZs, and ZIPs, and extracted images |
 | `epub-web/tmp/manifests/` | Upload sessions, project metadata, and admission counters |
 
 Set object expiration to **one day** by default. For S3-compatible buckets, also abort incomplete multipart uploads after **one day**. Keep these settings aligned with the deployment's retention policy. Use a dedicated bucket with versioning disabled from creation, no Object Lock, and no replication or backups of temporary data. Delete any older versions when migrating a previously versioned deployment. For GCS, disable soft delete and keep the bucket free of retention policies and object holds that prevent overwrites or deletions. Versioning, soft delete, replication and backups can preserve file contents after a discard. Rules must be present in the bucket itself so they continue to work across application restarts. [GCS lifecycle rules](https://docs.cloud.google.com/storage/docs/lifecycle), [GCS soft delete](https://docs.cloud.google.com/storage/docs/disable-soft-delete), [AWS lifecycle rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html), [R2 lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
@@ -127,7 +127,7 @@ The hourly session allowance bounds the storage that anonymous sessions can rese
 
 Set `EPUB_WEB_STORAGE_ENCRYPTION_KEY` to have the browser encrypt every image uploaded in Build before its PUT. The bucket then holds ciphertext, so an exposed bucket, leaked storage credentials, or a leaked signed URL do not reveal those images on their own. This adds to HTTPS and to the provider's encryption at rest. It is not end-to-end encryption: the application server holds the key and decrypts each image to build the EPUB.
 
-Encryption covers the images uploaded in Build. EPUBs uploaded in Extract, extracted images, generated EPUBs and ZIPs, and the manifests, which contain filenames, sizes, and draft settings, are stored as before. Multipart builds, which use no object storage, are unaffected.
+Encryption covers the images uploaded in Build. EPUBs uploaded in Extract, extracted images, generated EPUBs, CBZs, and ZIPs, and the manifests, which contain filenames, sizes, and draft settings, are stored as before. Multipart builds, which use no object storage, are unaffected.
 
 - **Key.** Generate a key with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'`, use a different value from `EPUB_WEB_UPLOAD_SESSION_SECRET`, and share it across all replicas from a secret store that the bucket's credentials cannot read. Each project gets its own key, derived with HKDF-SHA-256 from the master key, the session, and the project. The browser that owns the project receives that key over HTTPS and keeps it in memory. Neither key is written to the bucket, signed URLs, logs, or saved drafts.
 - **Format.** Images use AES-256-GCM with a random 96-bit nonce, and are bound to their project and asset. The server authenticates a whole image before decoding any of it, which needs one buffer of up to `EPUB_WEB_MAX_ASSET_BYTES` for each concurrent conversion. The envelope adds 33 bytes to each object. The limits on image and request size apply to the images themselves, and the project and session storage allowances include the envelopes.
@@ -189,10 +189,11 @@ Treat each signed URL as a bearer credential and keep it out of logs. Use a file
 
 These endpoints accept multipart uploads or JSON references to confirmed temporary objects. Errors are returned as JSON (`{"code": "...", "message": "..."}`).
 
-#### `POST /api/build` (build an EPUB)
+#### `POST /api/build` (build an EPUB or CBZ)
 
 - `images`: **[required]** Image files
-- `title`: EPUB title, up to 4 KiB of UTF-8
+- `output_format`: `epub` (default) or `cbz`. See [CBZ output](#cbz-output). Any other value returns `invalid_output_format`.
+- `title`: Book title, up to 4 KiB of UTF-8. The download is named after it.
 - `direction`: Page progression direction (`rtl` / `ltr`)
 - `layout`: `pre-paginated` (default) or `reflowable`
 - `spread`: Spread placement (`left` / `right` / `center`)
@@ -216,9 +217,9 @@ These endpoints accept multipart uploads or JSON references to confirmed tempora
 - `image_max_long_edge` and `image_jpeg_quality` are required for `custom`. Send both as decimal strings. The long edge must be at least 1 px and within the server's limits. JPEG quality ranges from 1 to 100.
 - `image_format` defaults to `auto`. Optimized presets recompress JPEG sources and retain other source formats when their rasters can be copied. Transformed non-JPEG sources use lossless PNG with transparency, and transformed GIFs use their first frame. Choose `png` to produce lossless PNG pages or `jpeg` to encode all pages as lossy JPEGs on white. The `original` preset uses `auto` and keeps unchanged assets byte for byte.
 
-Open **Build presets** to save reusable conversion settings in the current browser. Enter a name and choose **Save as new preset**. Select a saved preset and choose **Apply preset** to replace the current conversion settings. To rename a preset or replace its saved settings, select it, edit the name or conversion settings, and choose **Update preset from current settings**. Presets include layout, binding direction, spread placement, split policy, fixed-layout page sizing, image quality, and publication profile. Book metadata, per-page edits, and source files stay with the book. Presets are available with either upload transport and are independent of temporary drafts.
+Open **Build presets** to save reusable conversion settings in the current browser. Enter a name and choose **Save as new preset**. Select a saved preset and choose **Apply preset** to replace the current conversion settings. To rename a preset or replace its saved settings, select it, edit the name or conversion settings, and choose **Update preset from current settings**. Presets include the file format, layout, binding direction, spread placement, split policy, fixed-layout page sizing, image quality, and publication profile. Book metadata, per-page edits, and source files stay with the book. Presets are available with either upload transport and are independent of temporary drafts.
 
-The Build list shows the pages in rows. Drag a page by its handle to reorder it, or focus the handle and use the keyboard. A mouse can also drag the thumbnail. To reach a page of a long book, choose it above the list and select **Go to page**. The summary next to the generate button counts the images, the blank pages, the images split in two, and the EPUB pages they become.
+The Build list shows the pages in rows. Drag a page by its handle to reorder it, or focus the handle and use the keyboard. A mouse can also drag the thumbnail. To reach a page of a long book, choose it above the list and select **Go to page**. The summary next to the generate button counts the images, the blank pages, the images split in two, and the output pages they become.
 
 Select **Page settings** on a page in the Build list to rotate, split, or place it, to change its background, to replace its image, and to insert a blank page after it. A page with settings of its own is marked **Custom settings** in the list. **Previous page** and **Next page** move through the list without closing the dialog. Each setting shows whether it follows the book settings or is set for that page, and **Reset** returns it to the inherited value. The list, the cover control, and the chapter controls name both the position of an image among the images and the EPUB pages it becomes, because split images and blank pages shift the pages that follow. **Show in page list** next to the cover and chapter controls moves to the image they refer to.
 
@@ -241,6 +242,16 @@ The configured pixel and long-edge limits apply to input rasters and normalized 
 Each blank uses the common canvas in automatic and manual modes. With original sizing or a reflowable layout, blanks use the most frequent body image page size after rotation and splitting, or the cover size if there are no body images. A blank is encoded as a solid image and survives image extraction. Each explicit background override fits its image to the common canvas and bakes in the selected color for viewport-only and raster-normalized output. In original sizing it fills transparency at the page's own raster size. The image quality settings still cap the output raster size.
 
 Clients can send `viewport=original` to keep per-page sizing. For reflowable output, the API ignores the three viewport fields. Requesting raster normalization with original sizing or reflowable output returns `invalid_raster_mode`.
+
+##### CBZ output
+
+A CBZ holds the page images that the EPUB would show, in the same order, and nothing else. The cover stays in its submitted position, and split policy, page edits, blank pages, reading direction (for the order of split halves), and image quality apply as they do to an EPUB. Images that no setting changes keep their original bytes.
+
+- Pages are named by number and image type, such as `001.jpg` and `002.png`. Numbers have at least three digits and as many as the last page needs. Input file names are not used. The same pages produce the same archive.
+- The images are stored without compression, and the response has the `application/vnd.comicbook+zip` content type.
+- `layout` is ignored. The viewport fields only apply with `normalize_raster`, which resizes the images to that page size.
+- `authors`, `metadata`, `chapters`, `language`, `spread`, and page placement are validated but not stored. The Build form hides them and keeps their values for a later EPUB.
+- Publication profiles check EPUB files, so a `profile` other than `none` returns `invalid_profile`.
 
 ##### Fixed-layout verification
 
@@ -274,10 +285,10 @@ Upload management and conversion requests use same-origin JSON authenticated by 
 - `POST /api/v1/uploads/draft` reads the current draft status with `{}` or resumes it with `{resume: {scope, revision}}`. `PUT` saves `{scope, revision, document}`. `DELETE` accepts `{scope, revision}`, revokes the saved draft and its projects, and retries any outstanding cleanup. Stale writes receive `409 draft_conflict`. Draft saves accept gzip-compressed JSON. The editor uses keepalive to send a final snapshot on page exit and can supersede its own still-pending save. If that snapshot is too large for a keepalive request, the most recent regular save remains the recoverable draft.
 - `POST /api/v1/uploads/discard` revokes those references and attempts cleanup. An empty `assets` list discards the project and its outputs. A `204` confirms cleanup. On a temporary error, retry the same request.
 - Send `{project, assets: [id]}` to `/api/build`, `/api/extract`, or `/api/v1/inspect` once the inputs are confirmed. For builds, list assets in page order and include EPUB metadata such as `title`, `authors`, `direction`, `layout`, `spread`, `language`, `cover`, the viewport fields, and the image quality fields in the same JSON body. Supply manual viewport dimensions as decimal strings. Extraction and inspection take exactly one asset.
-- A JSON build request generates the EPUB synchronously and returns `{project, asset, filename, size, url}` after the file has been saved in private storage. The `size` field gives the archive length in bytes. Navigate to the short-lived signed URL to download the EPUB with its filename and `application/epub+zip` content type. The URL grants access to anyone who has it until it expires or the file is discarded. A fresh build can reuse the same confirmed inputs while the project session is valid. Multipart builds return the EPUB in the response.
+- A JSON build request generates the file synchronously and returns `{project, asset, filename, size, url}` after the file has been saved in private storage. The `size` field gives the archive length in bytes. Navigate to the short-lived signed URL to download it with its filename and `application/epub+zip` content type, or `application/vnd.comicbook+zip` for a CBZ. The URL grants access to anyone who has it until it expires or the file is discarded. A fresh build can reuse the same confirmed inputs while the project session is valid. Multipart builds return the file in the response.
 
 - A JSON extraction returns `{project, archive, filename, url, title, readingDirection, spreadStartIndex, metadata, chapters?, images: [{id, name, size, mimeType, cover?, placement?, viewport?}]}` after the ZIP and images have been written to private storage. Images are listed in spine order. The signed `url` downloads the ZIP as `application/zip`. Publication details are returned in the private JSON response and stay out of the stored image ZIP.
-- `GET /api/v1/uploads/download?project=…&asset=…` redirects to a fresh signed URL for one image or the archive under the same session. Use `kind=input` for a confirmed upload, which is an envelope if its project is encrypted, or `kind=output` for a published conversion result. `POST /api/v1/uploads/download` takes `{project, assets: [id]}` and returns `{filename, url}` for a ZIP of the selected images in request order. The project must still be active to resolve its references. Signed URLs expire at their own deadline. Discard closes access to the stored files before then when cleanup succeeds.
+- `GET /api/v1/uploads/download?project=…&asset=…` redirects to a fresh signed URL for one image or the archive under the same session. Use `kind=input` for a confirmed upload, which is an envelope if its project is encrypted, or `kind=output` for a published conversion result. `POST /api/v1/uploads/download` takes `{project, assets: [id]}` and returns `{filename, url}` for a ZIP of the selected images in request order. Add `format: "cbz"` for a CBZ, which numbers the pages and takes their extensions from the image contents, and `title` to name the archive (`selected-images` by default). The project must still be active to resolve its references. Signed URLs expire at their own deadline. Discard closes access to the stored files before then when cleanup succeeds.
 - To reuse extracted images in a JSON build, list their IDs alongside any confirmed uploads in `assets`, and set `sources` to an object mapping each extracted image ID to its Extract project ID. Use a fresh Build project UUID when there are no new uploads. The source projects and the Build project must belong to the same upload session.
 - Extraction and inspection also bound archives to 2,048 entries, 512 MiB of uncompressed data, 64 MiB per entry, and 1 MiB per package, container, or XHTML entry. Direct extraction returns at most 256 image references. Configured upload, image, page, and timeout limits still apply.
 

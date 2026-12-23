@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { useConversionFeedback } from "#components/editor/conversion-feedback";
@@ -57,7 +58,12 @@ import type { BuildSelection } from "#lib/build-file-import";
 import { getBuildPayload } from "#lib/build-payload";
 import { applyBuildPresetLimits } from "#lib/build-presets";
 import { getBuildImageQuality } from "#lib/build-quality";
-import { buildSettingsSchema } from "#lib/build-settings";
+import {
+  buildOutputFormatNames,
+  buildSettingsSchema,
+  hasFixedLayout,
+} from "#lib/build-settings";
+import type { BuildOutputFormat } from "#lib/build-settings";
 import { formatLanguageName, formatSizeLabel } from "#lib/format";
 import {
   useAppConfig,
@@ -92,6 +98,7 @@ import {
   BuildImportNotice,
   BuildMetadataControls,
 } from "./build-metadata-controls";
+import { BuildOutputFormatControl } from "./build-output-format-control";
 import { BuildPresetControls } from "./build-preset-controls";
 import { BuildProfileControls } from "./build-profile-controls";
 import type { BuildProfileResult } from "./build-profile-controls";
@@ -99,7 +106,7 @@ import { BuildQualityControls } from "./build-quality-controls";
 import { useBuildResult } from "./build-result-download";
 import {
   BuildViewportControls,
-  getBuildViewport,
+  getOutputViewport,
 } from "./build-viewport-controls";
 import { PageNavigator } from "./page-navigator";
 import { ShowPageButton } from "./show-page-button";
@@ -175,6 +182,18 @@ const EpubLanguageSelect = ({
   );
 };
 
+/**
+ * Controls that a CBZ, which holds the page images alone, has no use for. The
+ * form keeps their values until EPUB is chosen again.
+ */
+const EpubOnly = ({
+  children,
+  format,
+}: {
+  children: ReactNode;
+  format: BuildOutputFormat;
+}) => format === "epub" && children;
+
 interface BuildRequest {
   params: Parameters<typeof buildMutationFn>[0];
   /** The draft the request was made from. */
@@ -239,6 +258,7 @@ export const BuildForm = () => {
       setSuccess(null);
     },
     onSuccess: (result, { params: { profile }, values }) => {
+      const format = buildOutputFormatNames[values.outputFormat];
       clearClientValidationBlock();
       setGenerated(values);
       if (profile) {
@@ -256,6 +276,7 @@ export const BuildForm = () => {
         t: translate,
       }) =>
         translate("build.success", {
+          format,
           size: formatSizeLabel(messageLocale, size),
         });
       setSuccess(message);
@@ -277,10 +298,8 @@ export const BuildForm = () => {
   const form = useForm({
     defaultValues: getEmptyBuildValues(),
     onSubmit: async ({ value }) => {
-      const viewport =
-        value.layout === "reflowable"
-          ? { mode: "original" as const }
-          : getBuildViewport(value.viewport);
+      const isEPUB = value.outputFormat === "epub";
+      const viewport = getOutputViewport(value);
       if (isSending || isImporting || !viewport) {
         return;
       }
@@ -290,6 +309,7 @@ export const BuildForm = () => {
         setProfileResult(null);
 
         if (
+          isEPUB &&
           value.metadata.reuseIdentifier &&
           !value.metadata.identifier?.trim()
         ) {
@@ -301,7 +321,10 @@ export const BuildForm = () => {
         const chapters = getChapterEntries(
           getChapterRows(value.chapters, assets)
         );
-        if (chapters.length > maxChapters || !chapterTitlesFit(chapters)) {
+        if (
+          isEPUB &&
+          (chapters.length > maxChapters || !chapterTitlesFit(chapters))
+        ) {
           setError(localized("build.chapters.invalid"));
           return;
         }
@@ -346,7 +369,7 @@ export const BuildForm = () => {
   const choosePreset = useSelectionOrder("build.presetApplication");
 
   const formValues = useStore(form.store, (s) => s.values);
-  const { buildAssets, coverAssetId, layout } = formValues;
+  const { buildAssets, coverAssetId, outputFormat } = formValues;
 
   const syncSelectedUploads = useEffectEvent(async (signal: AbortSignal) => {
     const { directUploads } = await config;
@@ -372,10 +395,7 @@ export const BuildForm = () => {
     (entry) => isBuildAsset(entry) && entry.id === coverEntryId
   );
   const buildCover = formValues.cover && (!coverAssetId || coverIndex !== -1);
-  const viewport =
-    layout === "reflowable"
-      ? { mode: "original" as const }
-      : getBuildViewport(formValues.viewport);
+  const viewport = getOutputViewport(formValues);
   const isSubmitting = useStore(form.store, (s) => s.isSubmitting) || isSending;
 
   const pageSettings = {
@@ -385,9 +405,11 @@ export const BuildForm = () => {
     spread: formValues.spread,
     splitPolicy: formValues.splitPolicy,
   };
-  const plan = useBuildPagePlan(buildAssets, pageSettings);
+  const plan = useBuildPagePlan(buildAssets, pageSettings, outputFormat);
   const chapterTitles = getChapterTitles(
-    getChapterRows(formValues.chapters, imageAssets)
+    outputFormat === "epub"
+      ? getChapterRows(formValues.chapters, imageAssets)
+      : []
   );
   const pageElementId = (id: string) => `${fieldId}-page-${id}`;
   const showPage = (id: string) =>
@@ -837,24 +859,26 @@ export const BuildForm = () => {
               {buildCover && coverEntryId && (
                 <ShowPageButton
                   label={t("build.pageEdits.showCover")}
-                  page={plan.rangesById.get(coverEntryId)?.first}
+                  range={plan.rangesById.get(coverEntryId)}
                   onClick={() => showPage(coverEntryId)}
                 />
               )}
             </div>
           )}
-          <form.Field name="chapters">
-            {(field) => (
-              <BuildChapterControls
-                assets={imageAssets}
-                disabled={isSubmitting}
-                markers={field.state.value}
-                ranges={plan.rangesById}
-                onShowPage={showPage}
-                onChange={field.handleChange}
-              />
-            )}
-          </form.Field>
+          <EpubOnly format={outputFormat}>
+            <form.Field name="chapters">
+              {(field) => (
+                <BuildChapterControls
+                  assets={imageAssets}
+                  disabled={isSubmitting}
+                  markers={field.state.value}
+                  ranges={plan.rangesById}
+                  onShowPage={showPage}
+                  onChange={field.handleChange}
+                />
+              )}
+            </form.Field>
+          </EpubOnly>
           <DiscardUploads
             queue={queue}
             disabled={isSubmitting}
@@ -912,6 +936,16 @@ export const BuildForm = () => {
                   return adjusted ? "adjusted" : "applied";
                 }}
               />
+              <form.Field name="outputFormat">
+                {(field) => (
+                  <BuildOutputFormatControl
+                    disabled={isSubmitting}
+                    id={`${fieldId}-output-format`}
+                    value={field.state.value}
+                    onChange={field.handleChange}
+                  />
+                )}
+              </form.Field>
               <section
                 aria-labelledby={`${fieldId}-book`}
                 className="grid gap-3"
@@ -941,59 +975,68 @@ export const BuildForm = () => {
                       </div>
                     )}
                   </form.Field>
-                  <form.Field name="authors">
-                    {(field) => (
-                      <AddableSortableTextFields
-                        label={t("build.authors")}
-                        items={field.state.value}
-                        addButtonLabel={t("build.addAuthor")}
-                        inputIdPrefix={`${fieldId}-author`}
-                        placeholder={t("build.authorPlaceholder")}
-                        disabled={isSubmitting}
-                        addDisabled={
-                          field.state.value.length >= 16 ||
-                          field.state.value.some(
-                            (author) => author.value.trim().length === 0
-                          )
-                        }
-                        onAdd={handleAddAuthorField}
-                        onChange={handleChangeAuthor}
-                        onRemove={handleRemoveAuthor}
-                        onReorder={handleReorderAuthors}
-                      />
-                    )}
-                  </form.Field>
-                  <form.Field name="language">
-                    {(field) => (
-                      <div className="grid gap-1.5">
-                        <label
-                          className="font-medium"
-                          htmlFor={`${fieldId}-language`}
-                        >
-                          {t("build.language")}
-                        </label>
-                        <Suspense
-                          fallback={
-                            <SelectInput disabled id={`${fieldId}-language`} />
+                  <EpubOnly format={outputFormat}>
+                    <form.Field name="authors">
+                      {(field) => (
+                        <AddableSortableTextFields
+                          label={t("build.authors")}
+                          items={field.state.value}
+                          addButtonLabel={t("build.addAuthor")}
+                          inputIdPrefix={`${fieldId}-author`}
+                          placeholder={t("build.authorPlaceholder")}
+                          disabled={isSubmitting}
+                          addDisabled={
+                            field.state.value.length >= 16 ||
+                            field.state.value.some(
+                              (author) => author.value.trim().length === 0
+                            )
                           }
-                        >
-                          <EpubLanguageSelect
-                            disabled={isSubmitting}
-                            id={`${fieldId}-language`}
-                            isPicked={isLanguagePicked}
-                            onDefault={(language) =>
-                              field.setValue(language, { dontUpdateMeta: true })
+                          onAdd={handleAddAuthorField}
+                          onChange={handleChangeAuthor}
+                          onRemove={handleRemoveAuthor}
+                          onReorder={handleReorderAuthors}
+                        />
+                      )}
+                    </form.Field>
+                  </EpubOnly>
+                  <EpubOnly format={outputFormat}>
+                    <form.Field name="language">
+                      {(field) => (
+                        <div className="grid gap-1.5">
+                          <label
+                            className="font-medium"
+                            htmlFor={`${fieldId}-language`}
+                          >
+                            {t("build.language")}
+                          </label>
+                          <Suspense
+                            fallback={
+                              <SelectInput
+                                disabled
+                                id={`${fieldId}-language`}
+                              />
                             }
-                            onPick={(language) => {
-                              setIsLanguagePicked(true);
-                              field.handleChange(language);
-                            }}
-                            value={field.state.value}
-                          />
-                        </Suspense>
-                      </div>
-                    )}
-                  </form.Field>
+                          >
+                            <EpubLanguageSelect
+                              disabled={isSubmitting}
+                              id={`${fieldId}-language`}
+                              isPicked={isLanguagePicked}
+                              onDefault={(language) =>
+                                field.setValue(language, {
+                                  dontUpdateMeta: true,
+                                })
+                              }
+                              onPick={(language) => {
+                                setIsLanguagePicked(true);
+                                field.handleChange(language);
+                              }}
+                              value={field.state.value}
+                            />
+                          </Suspense>
+                        </div>
+                      )}
+                    </form.Field>
+                  </EpubOnly>
                   <form.Field name="direction">
                     {(field) => (
                       <div className="grid gap-1.5">
@@ -1041,68 +1084,72 @@ export const BuildForm = () => {
                   </summary>
                   <div className="mt-3 grid gap-4">
                     <div className="grid items-start gap-3 @2xl:grid-cols-3">
-                      <form.Field name="layout">
-                        {(field) => (
-                          <label className="grid gap-1.5 font-medium">
-                            {t("build.layout.label")}
-                            <SelectInput
-                              value={field.state.value}
-                              onValueChange={(next) => {
-                                if (
-                                  next === "pre-paginated" ||
-                                  next === "reflowable"
-                                ) {
-                                  field.handleChange(next);
-                                }
-                              }}
-                              disabled={isSubmitting}
-                            >
-                              <option value="pre-paginated">
-                                {t("build.layout.fixed")}
-                              </option>
-                              <option value="reflowable">
-                                {t("build.layout.reflowable")}
-                              </option>
-                            </SelectInput>
-                          </label>
-                        )}
-                      </form.Field>
-                      <form.Field name="spread">
-                        {(field) => (
-                          <div className="grid gap-1.5">
-                            <label
-                              className="font-medium"
-                              htmlFor={`${fieldId}-spread`}
-                            >
-                              {t("build.spread.label")}
+                      <EpubOnly format={outputFormat}>
+                        <form.Field name="layout">
+                          {(field) => (
+                            <label className="grid gap-1.5 font-medium">
+                              {t("build.layout.label")}
+                              <SelectInput
+                                value={field.state.value}
+                                onValueChange={(next) => {
+                                  if (
+                                    next === "pre-paginated" ||
+                                    next === "reflowable"
+                                  ) {
+                                    field.handleChange(next);
+                                  }
+                                }}
+                                disabled={isSubmitting}
+                              >
+                                <option value="pre-paginated">
+                                  {t("build.layout.fixed")}
+                                </option>
+                                <option value="reflowable">
+                                  {t("build.layout.reflowable")}
+                                </option>
+                              </SelectInput>
                             </label>
-                            <SelectInput
-                              id={`${fieldId}-spread`}
-                              value={field.state.value}
-                              onValueChange={(value) => {
-                                if (
-                                  value === "left" ||
-                                  value === "right" ||
-                                  value === "center"
-                                ) {
-                                  field.handleChange(value);
-                                }
-                              }}
-                              disabled={isSubmitting}
-                            >
-                              <option value="right">
-                                {t("build.spread.right")}
-                              </option>
-                              <option value="left">
-                                {t("build.spread.left")}
-                              </option>
-                              <option value="center">
-                                {t("build.spread.center")}
-                              </option>
-                            </SelectInput>
-                          </div>
-                        )}
-                      </form.Field>
+                          )}
+                        </form.Field>
+                      </EpubOnly>
+                      <EpubOnly format={outputFormat}>
+                        <form.Field name="spread">
+                          {(field) => (
+                            <div className="grid gap-1.5">
+                              <label
+                                className="font-medium"
+                                htmlFor={`${fieldId}-spread`}
+                              >
+                                {t("build.spread.label")}
+                              </label>
+                              <SelectInput
+                                id={`${fieldId}-spread`}
+                                value={field.state.value}
+                                onValueChange={(value) => {
+                                  if (
+                                    value === "left" ||
+                                    value === "right" ||
+                                    value === "center"
+                                  ) {
+                                    field.handleChange(value);
+                                  }
+                                }}
+                                disabled={isSubmitting}
+                              >
+                                <option value="right">
+                                  {t("build.spread.right")}
+                                </option>
+                                <option value="left">
+                                  {t("build.spread.left")}
+                                </option>
+                                <option value="center">
+                                  {t("build.spread.center")}
+                                </option>
+                              </SelectInput>
+                            </div>
+                          )}
+                        </form.Field>
+                      </EpubOnly>
                       <form.Field name="splitPolicy">
                         {(field) => (
                           <div className="grid gap-1.5">
@@ -1132,7 +1179,7 @@ export const BuildForm = () => {
                       </form.Field>
                     </div>
                     <div className="grid items-start gap-4 @2xl:grid-cols-2">
-                      {layout === "pre-paginated" && (
+                      {hasFixedLayout(formValues) && (
                         <form.Field name="viewport">
                           {(field) => (
                             <BuildViewportControls
@@ -1145,24 +1192,26 @@ export const BuildForm = () => {
                         </form.Field>
                       )}
                       <div className="grid gap-4">
-                        <form.Field name="profile">
-                          {(field) => (
-                            <BuildProfileControls
-                              id={`${fieldId}-profile`}
-                              value={field.state.value}
-                              onChange={field.handleChange}
-                              onApplyJPEG={() =>
-                                form.setFieldValue("imageQuality", {
-                                  format: "jpeg",
-                                  jpegQuality: null,
-                                  longEdge: null,
-                                  preset: "standard",
-                                })
-                              }
-                              disabled={isSubmitting}
-                            />
-                          )}
-                        </form.Field>
+                        <EpubOnly format={outputFormat}>
+                          <form.Field name="profile">
+                            {(field) => (
+                              <BuildProfileControls
+                                id={`${fieldId}-profile`}
+                                value={field.state.value}
+                                onChange={field.handleChange}
+                                onApplyJPEG={() =>
+                                  form.setFieldValue("imageQuality", {
+                                    format: "jpeg",
+                                    jpegQuality: null,
+                                    longEdge: null,
+                                    preset: "standard",
+                                  })
+                                }
+                                disabled={isSubmitting}
+                              />
+                            )}
+                          </form.Field>
+                        </EpubOnly>
                         <form.Field name="imageQuality">
                           {(field) => (
                             <BuildQualityControls
@@ -1181,34 +1230,38 @@ export const BuildForm = () => {
                   </div>
                 </details>
 
-                <details
-                  ref={metadataDetails}
-                  className="rounded-control border border-border px-3 py-2"
-                >
-                  <summary className="cursor-pointer font-medium">
-                    {t("build.metadata.label")}
-                  </summary>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {t("build.metadata.rebuildLimits")}
-                  </p>
-                  <form.Field name="metadata">
-                    {(field) => (
-                      <BuildMetadataControls
-                        authors={formValues.authors}
-                        disabled={isSubmitting}
-                        value={field.state.value}
-                        onChange={field.handleChange}
-                        onAuthorSortKey={(id, fileAs) =>
-                          form.setFieldValue("authors", (authors) =>
-                            authors.map((author) =>
-                              author.id === id ? { ...author, fileAs } : author
+                <EpubOnly format={outputFormat}>
+                  <details
+                    ref={metadataDetails}
+                    className="rounded-control border border-border px-3 py-2"
+                  >
+                    <summary className="cursor-pointer font-medium">
+                      {t("build.metadata.label")}
+                    </summary>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      {t("build.metadata.rebuildLimits")}
+                    </p>
+                    <form.Field name="metadata">
+                      {(field) => (
+                        <BuildMetadataControls
+                          authors={formValues.authors}
+                          disabled={isSubmitting}
+                          value={field.state.value}
+                          onChange={field.handleChange}
+                          onAuthorSortKey={(id, fileAs) =>
+                            form.setFieldValue("authors", (authors) =>
+                              authors.map((author) =>
+                                author.id === id
+                                  ? { ...author, fileAs }
+                                  : author
+                              )
                             )
-                          )
-                        }
-                      />
-                    )}
-                  </form.Field>
-                </details>
+                          }
+                        />
+                      )}
+                    </form.Field>
+                  </details>
+                </EpubOnly>
               </section>
             </div>
           </Card>

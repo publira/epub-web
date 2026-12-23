@@ -13,12 +13,12 @@ import { useClientMessages } from "#components/i18n/client-messages";
 import { Badge } from "#components/ui/badge";
 import { Button } from "#components/ui/button";
 import type { BuildImageOptions } from "#lib/build";
-import type { BuildPageRange } from "#lib/build-viewport";
 import type { UploadSource } from "#lib/uploads";
 
 import { BuildImageThumbnail, getPageRasterSize } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
-import { formatEpubPages } from "./use-build-page-plan";
+import { formatOutputPages } from "./use-build-page-plan";
+import type { BuildOutputPages } from "./use-build-page-plan";
 import type { BuildThumbnailURLs } from "./use-build-thumbnails";
 
 export interface ImagePreview {
@@ -38,7 +38,7 @@ export type BuildEntryPreview =
 interface SortableImagePreviewCardProps {
   /** Element ID other controls use to bring the card into view. */
   id: string;
-  range?: BuildPageRange | null;
+  range?: BuildOutputPages | null;
   /** One-based position among the images, without blank pages. */
   imageNumber: number;
   chapters?: readonly string[];
@@ -114,7 +114,7 @@ const PageReferences = ({
     <div id={id} className="grid gap-1 text-xs">
       {range && (
         <p className="m-0 text-muted-foreground tabular-nums">
-          {formatEpubPages(t, range)}
+          {formatOutputPages(t, range)}
         </p>
       )}
       {isCover && (

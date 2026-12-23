@@ -244,7 +244,7 @@ describe(importBuildFiles, () => {
     );
 
     expect(errors).toStrictEqual([
-      "An EPUB can have up to 3 pages.",
+      "A book can have up to 3 pages.",
       "Each image can be up to 0.0 MiB.",
       "Each request can be up to 1 MiB.",
     ]);

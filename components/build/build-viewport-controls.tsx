@@ -1,6 +1,7 @@
 import { useClientMessages } from "#components/i18n/client-messages";
 import { InfoPopover } from "#components/ui/info-popover";
-import type { ViewportValues } from "#lib/build-settings";
+import { hasFixedLayout } from "#lib/build-settings";
+import type { BuildSettings, ViewportValues } from "#lib/build-settings";
 import { parseViewportDimensions } from "#lib/build-viewport";
 import type { BuildViewport } from "#lib/build-viewport";
 
@@ -19,6 +20,19 @@ export const getBuildViewport = (
   }
   const dimensions = parseViewportDimensions(value.width, value.height);
   return dimensions && { dimensions, mode, normalizeRaster };
+};
+
+/** The viewport that applies to the chosen output, or null if it is invalid. */
+export const getOutputViewport = (
+  settings: Pick<BuildSettings, "layout" | "outputFormat" | "viewport">
+): BuildViewport | null => {
+  const { outputFormat, viewport } = settings;
+  // The pages of a CBZ are the images themselves, so a page size only matters
+  // when the images are resized to it.
+  return !hasFixedLayout(settings) ||
+    (outputFormat === "cbz" && !viewport.normalizeRaster)
+    ? { mode: "original" }
+    : getBuildViewport(viewport);
 };
 
 interface ViewportControlsProps {

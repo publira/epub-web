@@ -4,10 +4,13 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { useClientMessages } from "#components/i18n/client-messages";
 import { getModeHref } from "#lib/mode";
+import { imageArchiveFormats } from "#lib/mutations";
+import type { ImageArchiveFormat } from "#lib/mutations";
 import type { ExtractedPage } from "#lib/publication";
 
 import { ComicViewerDialog } from "../comic-viewer/comic-viewer-dialog";
 import { Button, buttonVariants } from "../ui/button";
+import { SelectInput } from "../ui/select-input";
 
 interface ExtractedPreviewItem {
   key: string;
@@ -34,6 +37,9 @@ interface ExtractedImagesGalleryProps {
   onDownloadSelected: () => void;
   onTransfer: () => void;
   downloading: boolean;
+  /** What both archive downloads make. */
+  downloadFormat: ImageArchiveFormat;
+  onDownloadFormat: (format: ImageArchiveFormat) => void;
   hasMetadata: boolean;
   transferDisabled: boolean;
   transferred: number;
@@ -88,6 +94,8 @@ export const ExtractedImagesGallery = ({
   onSelectionChange,
   onTransfer,
   downloading,
+  downloadFormat,
+  onDownloadFormat,
   hasMetadata,
   sourceName,
   transferDisabled,
@@ -161,6 +169,28 @@ export const ExtractedImagesGallery = ({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            {t("gallery.format.label")}
+            <SelectInput
+              className="h-8 w-auto py-1"
+              disabled={downloading}
+              onValueChange={(value) => {
+                const format = imageArchiveFormats.find(
+                  (name) => name === value
+                );
+                if (format) {
+                  onDownloadFormat(format);
+                }
+              }}
+              value={downloadFormat}
+            >
+              {imageArchiveFormats.map((format) => (
+                <option key={format} value={format}>
+                  {t(`gallery.format.${format}`)}
+                </option>
+              ))}
+            </SelectInput>
+          </label>
           <Button
             size="sm"
             variant="outline"

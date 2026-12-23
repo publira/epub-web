@@ -163,6 +163,24 @@ describe(DraftRecovery, () => {
     });
   });
 
+  it("defaults to EPUB for drafts saved before the file format selection", () => {
+    const restored = createDrafts();
+    restoreDraft(restored, firstEditorDocument(), [], []);
+
+    expect(restored.get("build.values")).toMatchObject({
+      outputFormat: "epub",
+    });
+
+    const chosen = createDrafts();
+    chosen.set("build.values", {
+      ...getEmptyBuildValues(),
+      outputFormat: "cbz",
+    });
+    restoreDraft(restored, captureDraft(chosen)?.editor, [], []);
+
+    expect(restored.get("build.values")).toMatchObject({ outputFormat: "cbz" });
+  });
+
   it("restores saved metadata strings as distinct rows and saves the same strings", () => {
     const values = getEmptyBuildValues();
     const saved = {
