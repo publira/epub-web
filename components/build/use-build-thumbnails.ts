@@ -54,7 +54,7 @@ const subscribeToPixelRatio = (onChange: () => void) => {
 };
 
 export const useBuildThumbnails = (
-  imagePreviews: readonly { file: UploadSource; url: string }[]
+  imagePreviews: readonly { file: UploadSource }[]
 ) => {
   const pixelRatio = useSyncExternalStore(
     subscribeToPixelRatio,
@@ -96,7 +96,7 @@ export const useBuildThumbnails = (
       );
     }
 
-    const queued = imagePreviews.flatMap(({ file, url }) => {
+    const queued = imagePreviews.flatMap(({ file }) => {
       const cached = cache.get(file);
       if (cached && !cached.failed) {
         return [];
@@ -106,7 +106,7 @@ export const useBuildThumbnails = (
         maxDimension,
       };
       cache.set(file, entry);
-      return [{ entry, file, url }];
+      return [{ entry, file }];
     });
     if (queued.length === 0) {
       return;
@@ -118,7 +118,7 @@ export const useBuildThumbnails = (
       mapConcurrent(
         queued,
         getSafeImageConcurrency(),
-        async ({ entry, file, url }) => {
+        async ({ entry, file }) => {
           const { signal } = entry.controller;
           if (signal.aborted) {
             return;
@@ -126,7 +126,6 @@ export const useBuildThumbnails = (
           try {
             const { dimensions, oriented, original } = await getBuildThumbnail(
               file,
-              url,
               maxDimension,
               signal
             );
