@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -43,9 +44,14 @@ type conversionBucket struct {
 	objects map[string][]byte
 	types   map[string]string
 	failZIP bool
+	// onOutput runs before an output object is stored.
+	onOutput func()
 }
 
 func (b *conversionBucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if b.onOutput != nil && r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/outputs/") {
+		b.onOutput()
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	data, exists := b.objects[r.URL.Path]
@@ -298,6 +304,62 @@ func TestObjectBuildRejectsUnauthenticatedInputWithoutPublishing(t *testing.T) {
 		if strings.Contains(path, "/outputs/") {
 			t.Fatalf("a failed build published %s", path)
 		}
+	}
+}
+
+func TestCanceledObjectConversionReleasesResources(t *testing.T) {
+	image := testPNGWithSize(t, 2, 3)
+	for _, tc := range []struct {
+		name    string
+		handler http.Handler
+		mode    upload.Mode
+		input   []byte
+		options string
+	}{
+		// The preset re-encodes the page, so the build has a scratch file.
+		{"build", Build, upload.Build, image, `,"image_preset":"standard","image_format":"jpeg"`},
+		{"extract", Extract, upload.Extract, buildTestEPUBWithImages(t, [][]byte{image, image}), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bucket, cookie := conversionFixture(t, false)
+			t.Setenv("EPUB_WEB_MAX_CONVERSIONS", "1")
+			temp := t.TempDir()
+			t.Setenv("TMPDIR", temp)
+			session := conversionRequest(t, "/", "application/json", nil)
+			session.AddCookie(cookie)
+			project, ids, _ := confirmConversionInputs(t, session, bucket, tc.mode, []string{"input"}, [][]byte{tc.input})
+			body := fmt.Sprintf(`{"project":%q,"assets":[%q]%s}`, project, ids[0], tc.options)
+			convert := func(ctx context.Context) *httptest.ResponseRecorder {
+				req := conversionRequest(t, "/", "application/json", strings.NewReader(body)).WithContext(ctx)
+				req.AddCookie(cookie)
+				rec := httptest.NewRecorder()
+				tc.handler.ServeHTTP(rec, req)
+				return rec
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var once sync.Once
+			spooled := 0
+			bucket.onOutput = func() {
+				once.Do(func() {
+					entries, _ := os.ReadDir(temp)
+					spooled = len(entries)
+					cancel()
+				})
+			}
+			rec := convert(ctx)
+			if rec.Code != http.StatusGatewayTimeout || decodeErrorResponse(t, rec).Code != "request_timeout" {
+				t.Fatalf("canceled conversion returned %d %s", rec.Code, rec.Body)
+			}
+			if entries, err := os.ReadDir(temp); err != nil || spooled == 0 || len(entries) != 0 {
+				t.Fatalf("%d of %d scratch files remain: %v", len(entries), spooled, err)
+			}
+			// A retry needs the only conversion slot and the project lease.
+			if rec := convert(t.Context()); rec.Code != http.StatusOK {
+				t.Fatalf("conversion after a cancellation returned %d %s", rec.Code, rec.Body)
+			}
+		})
 	}
 }
 

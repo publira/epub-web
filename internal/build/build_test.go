@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -9,9 +10,12 @@ import (
 	"image/png"
 	"io"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/publira/epub"
 )
@@ -232,6 +236,170 @@ func TestBuildSplitRequiresTwoColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPageSpreads(t, doc, []string{"center"})
+}
+
+// hookedReader calls hook before each read of an image.
+type hookedReader struct {
+	io.ReaderAt
+	hook func()
+}
+
+func (r hookedReader) ReadAt(p []byte, offset int64) (int, error) {
+	r.hook()
+	return r.ReaderAt.ReadAt(p, offset)
+}
+
+func hookImage(data []byte, hook func()) Image {
+	input := testImage("page.png", data)
+	input.Reader = hookedReader{input.Reader, hook}
+	return input
+}
+
+func TestBuildValidationStopsEarly(t *testing.T) {
+	t.Setenv("EPUB_WEB_WORKERS", "1")
+	data := testPNG(t)
+	for _, tc := range []struct {
+		name  string
+		first func(cancel func()) Image
+		want  error
+	}{
+		{"after a failure", func(func()) Image { return testImage("broken.png", []byte("broken")) }, ErrImageDimensions},
+		{"after a cancellation", func(cancel func()) Image { return hookImage(data, cancel) }, context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			later := 0
+			images := []Image{tc.first(cancel)}
+			for range 5 {
+				images = append(images, hookImage(data, func() { later++ }))
+			}
+			if _, err := validateBuildImages(ctx, images, buildDimensionLimits{}); !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+			if later != 0 {
+				t.Errorf("read later images %d times", later)
+			}
+		})
+	}
+}
+
+func TestPrepareInterruptedBetweenPages(t *testing.T) {
+	data := testPNGWithSize(t, 20, 30)
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	scratchFiles := func() int {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Error(err)
+		}
+		return len(entries)
+	}
+	for _, tc := range []struct {
+		name string
+		// The deadline passes in fake time, while the second image is read.
+		interrupt func(ctx context.Context, cancel func())
+		want      error
+	}{
+		{"canceled", func(_ context.Context, cancel func()) { cancel() }, context.Canceled},
+		{"deadline", func(ctx context.Context, _ func()) { <-ctx.Done() }, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				interrupted, later := false, 0
+				images := []Image{
+					testImage("first.png", data),
+					// Validation reads the images before the first page is encoded.
+					hookImage(data, func() {
+						if scratchFiles() > 0 {
+							interrupted = true
+							tc.interrupt(ctx, cancel)
+						}
+					}),
+					hookImage(data, func() {
+						if interrupted {
+							later++
+						}
+					}),
+				}
+				opts := Options{ImageQualityOptions: ImageQualityOptions{ImagePreset: "standard", ImageFormat: "jpeg"}}
+				book, err := Prepare(ctx, opts, images, 0)
+				if book != nil {
+					book.Close()
+					t.Fatal("prepared an interrupted book")
+				}
+				if !errors.Is(err, tc.want) {
+					t.Errorf("got %v, want %v", err, tc.want)
+				}
+				if !interrupted || later != 0 {
+					t.Errorf("interrupted = %t, then read the next image %d times", interrupted, later)
+				}
+				if count := scratchFiles(); count != 0 {
+					t.Errorf("left %d scratch files behind", count)
+				}
+			})
+		})
+	}
+}
+
+// stageImage counts the pixels that a stage reads after decoding.
+type stageImage struct {
+	image.Image
+	reads int
+}
+
+func (i *stageImage) At(x, y int) color.Color {
+	i.reads++
+	return i.Image.At(x, y)
+}
+
+// decodeStageImage is the decoder of the "stage" test format.
+var decodeStageImage func() image.Image
+
+func init() {
+	image.RegisterFormat("stage", "STAGE", func(io.Reader) (image.Image, error) {
+		return decodeStageImage(), nil
+	}, func(io.Reader) (image.Config, error) {
+		return image.Config{ColorModel: color.RGBAModel, Width: 4, Height: 6}, nil
+	})
+}
+
+func TestBuildStopsBetweenStages(t *testing.T) {
+	newStage := func() *stageImage {
+		return &stageImage{Image: image.NewRGBA(image.Rect(0, 0, 4, 6))}
+	}
+
+	t.Run("after decoding", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stage := newStage()
+		decodeStageImage = func() image.Image {
+			cancel()
+			return stage
+		}
+		opts := Options{ImageOptions: []ImageOptions{{Rotation: 90}}}
+		book, err := Prepare(ctx, opts, []Image{testImage("page", []byte("STAGE"))}, 0)
+		if book != nil {
+			book.Close()
+		}
+		if !errors.Is(err, context.Canceled) || stage.reads != 0 {
+			t.Fatalf("got %v after reading %d pixels", err, stage.reads)
+		}
+	})
+
+	t.Run("before encoding", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		stage := newStage()
+		scratch := &buildScratch{ctx: ctx}
+		defer scratch.close()
+		err := addEncodedBuildPage(&epub.Document{}, stage, "jpeg", 0, "center", image.Point{}, false, scratch)
+		if !errors.Is(err, context.Canceled) || stage.reads != 0 {
+			t.Fatalf("got %v after reading %d pixels", err, stage.reads)
+		}
+	})
 }
 
 func readBuildAsset(t *testing.T, asset *epub.Asset) []byte {

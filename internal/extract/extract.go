@@ -263,12 +263,16 @@ func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) (
 	var infoCache sync.Map
 	mimeTypes := make([]string, len(refs))
 
-	var eg errgroup.Group
+	eg, groupCtx := errgroup.WithContext(ctx)
 	eg.SetLimit(config.Workers())
 
 	for i, ref := range refs {
+		// The first failure cancels the group as well as the request does.
+		if groupCtx.Err() != nil {
+			break
+		}
 		eg.Go(func() error {
-			if err := ctx.Err(); err != nil {
+			if err := groupCtx.Err(); err != nil {
 				return err
 			}
 
@@ -282,8 +286,12 @@ func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) (
 			if cached, ok := infoCache.Load(ref.Href); ok {
 				info = cached.(imageInfo)
 			} else {
-				decodedInfo, err := getAssetImageInfo(ref.Asset)
+				decodedInfo, err := getAssetImageInfo(groupCtx, ref.Asset)
 				if err != nil {
+					// The decoder reports an interrupted read as an unknown format.
+					if ctxErr := groupCtx.Err(); ctxErr != nil {
+						return ctxErr
+					}
 					if errors.Is(err, ErrImageFormat) {
 						slog.Warn("extract: unsupported image format", "operation", "decode_image_config", "input_index", i)
 						return fmt.Errorf("%w: %s", err, ref.Href)
@@ -308,11 +316,15 @@ func validateExtractRefs(ctx context.Context, refs []epub.SpineImageReference) (
 				return fmt.Errorf("%w: %s", ErrImageLongEdge, ref.Href)
 			}
 
-			return ctx.Err()
+			return groupCtx.Err()
 		})
 	}
 
 	if err := eg.Wait(); err != nil {
+		return nil, err
+	}
+	// Images skipped by a cancellation leave no error in the group.
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return mimeTypes, nil
@@ -449,7 +461,7 @@ func getFileSize(file io.Seeker) (int64, error) {
 
 // getAssetImageInfo reads the image header for its dimensions and identifies
 // its format from the content, whatever type the EPUB declares.
-func getAssetImageInfo(asset *epub.Asset) (imageInfo, error) {
+func getAssetImageInfo(ctx context.Context, asset *epub.Asset) (imageInfo, error) {
 	if asset == nil {
 		return imageInfo{}, fmt.Errorf("asset is nil")
 	}
@@ -460,7 +472,7 @@ func getAssetImageInfo(asset *epub.Asset) (imageInfo, error) {
 	}
 	defer func() { _ = rc.Close() }()
 
-	config, format, err := image.DecodeConfig(rc)
+	config, format, err := image.DecodeConfig(imageReader{ctx, rc})
 	if errors.Is(err, image.ErrFormat) {
 		return imageInfo{}, fmt.Errorf("%w: %w", ErrImageFormat, err)
 	}

@@ -64,6 +64,10 @@ func (r buildReader) ReadAt(p []byte, offset int64) (int, error) {
 }
 
 func addEncodedBuildPage(doc *epub.Document, img image.Image, format string, jpegQuality int, spread string, viewport image.Point, cover bool, scratch *buildScratch) error {
+	// Preparing the raster does not notice a cancellation.
+	if err := scratch.ctx.Err(); err != nil {
+		return err
+	}
 	offset := scratch.size
 	var writer io.Writer = scratch
 	if assetLimit := config.MaxAssetBytes(); assetLimit > 0 {

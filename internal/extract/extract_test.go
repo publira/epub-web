@@ -2,6 +2,7 @@ package extract
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -139,6 +140,53 @@ func TestValidateExtractRefsIdentifiesContentType(t *testing.T) {
 				if _, err := validateExtractRefs(t.Context(), refs); !errors.Is(err, ErrImageFormat) {
 					t.Fatalf("%s: expected ErrImageFormat, got %v", tc.name, err)
 				}
+			}
+		})
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+func TestValidateExtractRefsStopsEarly(t *testing.T) {
+	t.Setenv("EPUB_WEB_WORKERS", "1")
+	data := testPNGWithSize(t, 1, 1)
+	for _, tc := range []struct {
+		name  string
+		first func(cancel func()) io.Reader
+		want  error
+	}{
+		{"after a failure", func(func()) io.Reader { return bytes.NewReader([]byte("broken")) }, ErrImageFormat},
+		{"after a cancellation", func(cancel func()) io.Reader {
+			reader := bytes.NewReader(data)
+			return readerFunc(func(p []byte) (int, error) {
+				cancel()
+				// Leave the header incomplete, so that the decoder reads again.
+				return reader.Read(p[:1])
+			})
+		}, context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			later := 0
+			refs := []epub.SpineImageReference{{Href: "first", Asset: &epub.Asset{Open: func() (io.ReadCloser, error) {
+				return io.NopCloser(tc.first(cancel)), nil
+			}}}}
+			for i := range 5 {
+				refs = append(refs, epub.SpineImageReference{Href: fmt.Sprintf("later-%d", i), Asset: &epub.Asset{
+					Open: func() (io.ReadCloser, error) {
+						later++
+						return io.NopCloser(bytes.NewReader(data)), nil
+					},
+				}})
+			}
+			if _, err := validateExtractRefs(ctx, refs); !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+			if later != 0 {
+				t.Errorf("opened %d later images", later)
 			}
 		})
 	}
