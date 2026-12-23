@@ -60,6 +60,39 @@ const swipe = async (
   await session.detach();
 };
 
+/** Drags a pen from the center of one target to the center of another. */
+const dragPen = async (page: Page, from: Locator, to: Locator) => {
+  const [start, end] = await Promise.all(
+    [from, to].map(async (target) => {
+      const { height, width, x, y } = await position(target);
+      return { x: x + width / 2, y: y + height / 2 };
+    })
+  );
+  const session = await page.context().newCDPSession(page);
+  const pen = { button: "left", clickCount: 1, pointerType: "pen" } as const;
+  await session.send("Input.dispatchMouseEvent", {
+    ...pen,
+    ...start,
+    type: "mousePressed",
+  });
+  const steps = 10;
+  for (let step = 1; step <= steps; step += 1) {
+    await session.send("Input.dispatchMouseEvent", {
+      ...pen,
+      buttons: 1,
+      type: "mouseMoved",
+      x: start.x + ((end.x - start.x) * step) / steps,
+      y: start.y + ((end.y - start.y) * step) / steps,
+    });
+  }
+  await session.send("Input.dispatchMouseEvent", {
+    ...pen,
+    ...end,
+    type: "mouseReleased",
+  });
+  await session.detach();
+};
+
 const names = (count: number) =>
   Array.from({ length: count }, (_, index) => `page-${index + 1}.png`);
 
@@ -102,6 +135,28 @@ test("reorders a page by its handle", async ({ page }) => {
     reorderHandle(page, "page-2.png"),
     [{ x: first.x - second.x, y: first.y - second.y }],
     10
+  );
+
+  await expect
+    .poll(() => pageOrder(page))
+    .toEqual(["page-2.png", "page-1.png", "page-3.png", "page-4.png"]);
+});
+
+test("reorders a page with a pen by its handle only", async ({ page }) => {
+  await openEditor(page, "build");
+  await addImages(page, 4);
+  const thumbnail = (index: number) =>
+    pageCards(page).nth(index).getByRole("img");
+  await thumbnail(0).scrollIntoViewIfNeeded();
+
+  // A pen scrolls like a finger, although the DevTools protocol only sends its
+  // pointer events. Moving this page would change the order expected below.
+  await dragPen(page, thumbnail(1), thumbnail(0));
+
+  await dragPen(
+    page,
+    reorderHandle(page, "page-1.png"),
+    reorderHandle(page, "page-2.png")
   );
 
   await expect
