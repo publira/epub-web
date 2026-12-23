@@ -31,6 +31,29 @@ const rotateDevice = async (page: Page) => {
   await page.setViewportSize({ height: size.width, width: size.height });
 };
 
+/** Every input shows its image and page number, and the viewer can open. */
+const expectPagePreviews = async (page: Page, count: number) => {
+  await expect(
+    page.getByRole("button", { name: "Open in the comic viewer" })
+  ).toBeEnabled();
+
+  const cards = pageCards(page);
+
+  await expect(cards.getByText(/^EPUB pages? /u)).toHaveCount(count);
+  await expect
+    .poll(() =>
+      cards.evaluateAll((elements) =>
+        elements.every((card) => {
+          const images = [...card.querySelectorAll("img")];
+          return (
+            images.length > 0 && images.every((image) => image.naturalWidth > 0)
+          );
+        })
+      )
+    )
+    .toBe(true);
+};
+
 test("edits mixed-aspect images and downloads the EPUB", async ({ page }) => {
   await openEditor(page, "build");
   await addImages(page, 5);
@@ -203,6 +226,9 @@ test("extracts a generated EPUB into an existing draft", async ({ page }) => {
     await page.getByRole("link", { name: "Open Build" }).tap();
 
     await expect(pageCards(page)).toHaveCount(3);
+
+    await expectPagePreviews(page, 3);
+
     await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
       "Existing draft"
     );
@@ -237,12 +263,7 @@ test("restores the page previews after a mode switch", async ({ page }) => {
   // The page shows the released thumbnails until it has read the images again.
   await expect.poll(thumbnails).not.toEqual(released);
 
-  // Only what follows is expected to fail.
-  test.fail(true, "https://github.com/publira/epub-web/issues/792");
-
-  await expect(
-    page.getByRole("button", { name: "Open in the comic viewer" })
-  ).toBeEnabled();
+  await expectPagePreviews(page, 2);
 });
 
 test("keeps the draft when the device rotates", async ({ page }) => {

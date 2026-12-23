@@ -1142,10 +1142,10 @@ describe("build form EPUB language", () => {
       (file) => `blob:${(file as File).name}` as `blob:${string}`
     );
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
-    vi.mocked(getBuildThumbnail).mockImplementation((_file, url) => {
+    vi.mocked(getBuildThumbnail).mockImplementation((file) => {
       const size = {
         height: 80,
-        width: url.endsWith("01-cover.png") ? 100 : 60,
+        width: file.name === "01-cover.png" ? 100 : 60,
       };
       const oriented = { height: size.width, width: size.height };
       return Promise.resolve({

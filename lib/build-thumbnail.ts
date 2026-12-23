@@ -74,15 +74,16 @@ const undoImageOrientation = (
 
 export const getBuildThumbnail = async (
   source: UploadSource,
-  url: string,
   maxDimension: number,
   signal: AbortSignal
 ): Promise<BuildThumbnail> => {
-  const stored = "project" in source;
-  const blob = stored ? await readStoredImage(source, signal) : source;
+  const blob =
+    "project" in source ? await readStoredImage(source, signal) : source;
   signal.throwIfAborted();
   const image = new Image();
-  const sourceURL = stored ? URL.createObjectURL(blob) : url;
+  // The URL of a preview is released while its page is hidden, so the decode
+  // uses one of its own.
+  const sourceURL = URL.createObjectURL(blob);
   const releaseImage = () => image.removeAttribute("src");
   signal.addEventListener("abort", releaseImage, { once: true });
   image.src = sourceURL;
@@ -122,9 +123,7 @@ export const getBuildThumbnail = async (
       return { dimensions, oriented: null, original: null };
     }
   } finally {
-    if (stored) {
-      URL.revokeObjectURL(sourceURL);
-    }
+    URL.revokeObjectURL(sourceURL);
     signal.removeEventListener("abort", releaseImage);
     releaseImage();
   }

@@ -17,11 +17,9 @@ const dimensions = {
 };
 const first = {
   file: new File(["first"], "001.png", { type: "image/png" }),
-  url: "blob:original-first",
 };
 const second = {
   file: new File(["second"], "002.png", { type: "image/png" }),
-  url: "blob:original-second",
 };
 
 describe(useBuildThumbnails, () => {
@@ -56,7 +54,7 @@ describe(useBuildThumbnails, () => {
     const firstThumbnail = result.current.get(first.file);
 
     expect({
-      sizes: vi.mocked(getBuildThumbnail).mock.calls.map((call) => call[2]),
+      sizes: vi.mocked(getBuildThumbnail).mock.calls.map((call) => call[1]),
       urls: firstThumbnail?.urls,
     }).toStrictEqual({
       sizes: [256, 256],
@@ -99,7 +97,7 @@ describe(useBuildThumbnails, () => {
     await waitFor(() => {
       expect(getBuildThumbnail).toHaveBeenCalledOnce();
     });
-    const signal = vi.mocked(getBuildThumbnail).mock.lastCall?.[3];
+    const signal = vi.mocked(getBuildThumbnail).mock.lastCall?.[2];
     rerender({ previews: [] });
 
     expect(signal?.aborted).toBeTruthy();
