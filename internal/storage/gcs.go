@@ -157,11 +157,14 @@ func (s *gcsStore) OpenMatching(ctx context.Context, key Key, revision string) (
 	if err := key.check(); err != nil {
 		return nil, err
 	}
-	generation, err := gcsGeneration(revision)
-	if err != nil {
-		return nil, err
+	object := s.bucket.Object(key.path).ReadCompressed(true)
+	if revision != "" {
+		generation, err := gcsGeneration(revision)
+		if err != nil {
+			return nil, err
+		}
+		object = object.If(gcs.Conditions{GenerationMatch: generation})
 	}
-	object := s.bucket.Object(key.path).ReadCompressed(true).If(gcs.Conditions{GenerationMatch: generation})
 	body, err := object.NewReader(ctx)
 	if gcsStatus(err) == http.StatusPreconditionFailed {
 		return nil, ErrNotFound

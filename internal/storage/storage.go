@@ -51,6 +51,7 @@ type Backend interface {
 	PresignPut(context.Context, Key, int64, string) (SignedRequest, error)
 	Stat(context.Context, Key) (Object, error)
 	// OpenMatching returns ErrNotFound when the live object has another revision.
+	// Without a revision, it reads the live object unconditionally.
 	OpenMatching(context.Context, Key, string) (io.ReadCloser, error)
 	Write(context.Context, Key, WriteOptions, func(io.Writer) error) error
 	PresignGet(context.Context, Key) (SignedRequest, error)
@@ -366,7 +367,7 @@ func (s *Store) Stat(ctx context.Context, key Key) (Object, error) {
 	return Object{Size: aws.ToInt64(obj.ContentLength), ContentType: aws.ToString(obj.ContentType), Revision: aws.ToString(obj.ETag)}, nil
 }
 
-// OpenMatching conditionally reads the same revision previously confirmed.
+// OpenMatching reads the same revision previously confirmed, if one is given.
 func (s *Store) OpenMatching(ctx context.Context, key Key, etag string) (io.ReadCloser, error) {
 	if err := key.check(); err != nil {
 		return nil, err
