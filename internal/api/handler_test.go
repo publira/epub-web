@@ -3,15 +3,18 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
+	"math/rand/v2"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 
@@ -409,6 +412,62 @@ func TestHandleExtract_ReturnsZipArchive(t *testing.T) {
 	if zr.File[0].UncompressedSize64 == 0 || zr.File[1].UncompressedSize64 == 0 {
 		t.Fatalf("expected extracted files to be non-empty")
 	}
+}
+
+// cancelingWriter cancels the request once the response body starts.
+type cancelingWriter struct {
+	*httptest.ResponseRecorder
+	cancel func()
+}
+
+func (w cancelingWriter) Write(p []byte) (int, error) {
+	w.cancel()
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestExtractStopsStreamingOnCancellation(t *testing.T) {
+	// Without a timeout, the ZIP goes straight to the response.
+	t.Setenv("EPUB_WEB_REQUEST_TIMEOUT", "0")
+	t.Setenv("EPUB_WEB_MAX_CONVERSIONS", "1")
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+
+	// Random pixels keep the EPUB above the 10 MiB that a multipart form may
+	// hold in memory, so it is spooled to a temporary file.
+	noise := image.NewNRGBA(image.Rect(0, 0, 1000, 1500))
+	random := rand.NewChaCha8([32]byte{})
+	_, _ = random.Read(noise.Pix)
+	var page bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&page, noise); err != nil {
+		t.Fatal(err)
+	}
+	content := buildTestEPUBWithImages(t, [][]byte{page.Bytes(), page.Bytes()})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	spooled := 0
+	rec := cancelingWriter{httptest.NewRecorder(), func() {
+		if ctx.Err() == nil {
+			entries, _ := os.ReadDir(temp)
+			spooled = len(entries)
+			cancel()
+		}
+	}}
+	req := newMultipartRequest(t, content).WithContext(ctx)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	Extract.ServeHTTP(rec, req)
+
+	if size := rec.Body.Len(); size == 0 || size > page.Len()/2 {
+		t.Errorf("streamed %d bytes of %d-byte images", size, page.Len())
+	}
+	if entries, err := os.ReadDir(temp); err != nil || spooled == 0 || len(entries) != 0 {
+		t.Errorf("%d of %d temporary files remain: %v", len(entries), spooled, err)
+	}
+	release, ok := tryAcquireConversionSlot()
+	if !ok {
+		t.Fatal("the canceled extraction kept its slot")
+	}
+	release()
 }
 
 func buildTestEPUB(t *testing.T, pageCount int) []byte {

@@ -199,21 +199,25 @@ func buildDocument(ctx context.Context, req Options, images []Image, scratch *bu
 func validateBuildImages(ctx context.Context, images []Image, limits buildDimensionLimits) ([]buildImageInfo, error) {
 	maxAssetSize := config.MaxAssetBytes()
 	sources := make([]buildImageInfo, len(images))
-	var group errgroup.Group
+	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(config.Workers())
 	for i, input := range images {
+		// The first failure cancels the group as well as the request does.
+		if groupCtx.Err() != nil {
+			break
+		}
 		group.Go(func() error {
-			if err := ctx.Err(); err != nil {
+			if err := groupCtx.Err(); err != nil {
 				return err
 			}
 			if maxAssetSize > 0 && input.Size > maxAssetSize {
 				slog.Warn("build: asset size limit exceeded", "assetSize", input.Size, "maxAssetSize", maxAssetSize)
 				return fmt.Errorf("%w: %s", ErrAssetSize, input.Name)
 			}
-			reader := io.NewSectionReader(buildReader{ctx, input.Reader}, 0, input.Size)
+			reader := io.NewSectionReader(buildReader{groupCtx, input.Reader}, 0, input.Size)
 			cfg, format, err := image.DecodeConfig(reader)
-			if ctx.Err() != nil {
-				return ctx.Err()
+			if groupCtx.Err() != nil {
+				return groupCtx.Err()
 			}
 			errorClass := "image_config_failure"
 			if err == nil && (cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > math.MaxInt32 || cfg.Height > math.MaxInt32) {
@@ -234,6 +238,10 @@ func validateBuildImages(ctx context.Context, images []Image, limits buildDimens
 		})
 	}
 	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+	// Images skipped by a cancellation leave no error in the group.
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return sources, nil
@@ -275,6 +283,10 @@ func addBuildImage(doc *epub.Document, input Image, source buildImageInfo, plan 
 	}
 	img, _, err := image.Decode(io.NewSectionReader(input.Reader, 0, input.Size))
 	if err != nil {
+		return err
+	}
+	// The decoder can finish from buffered input after a cancellation.
+	if err := scratch.ctx.Err(); err != nil {
 		return err
 	}
 	if source.format == "gif" {
