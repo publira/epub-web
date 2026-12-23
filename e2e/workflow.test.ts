@@ -36,7 +36,9 @@ const expectPagePreviews = async (page: Page, count: number) => {
   await expect(
     page.getByRole("button", { name: "Open in the comic viewer" })
   ).toBeEnabled();
+
   const cards = pageCards(page);
+
   await expect(cards.getByText(/^EPUB pages? /u)).toHaveCount(count);
   await expect
     .poll(() =>
@@ -224,7 +226,9 @@ test("extracts a generated EPUB into an existing draft", async ({ page }) => {
     await page.getByRole("link", { name: "Open Build" }).tap();
 
     await expect(pageCards(page)).toHaveCount(3);
+
     await expectPagePreviews(page, 3);
+
     await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
       "Existing draft"
     );

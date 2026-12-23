@@ -54,6 +54,7 @@ describe(useBuildPagePlan, () => {
       const { pageCount, urls } = JSON.parse(
         screen.getByTestId("plan").textContent
       ) as ShownPlan;
+
       expect({
         live: urls.filter((url) => url && liveURLs.has(url)).length,
         pageCount,
@@ -121,6 +122,7 @@ describe(useBuildPagePlan, () => {
       await expectPreviews(2);
 
       rerender(planTree("hidden", assets));
+
       expect(liveURLs.size).toBe(0);
 
       const shown = [...assets, ...added];
