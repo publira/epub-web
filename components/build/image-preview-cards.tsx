@@ -197,7 +197,7 @@ export const SortableImagePreviewCard = ({
         <button
           ref={setActivatorNodeRef}
           type="button"
-          // Only the handle takes touches from the scrolling page.
+          // Only the handle takes touches and pens from the scrolling page.
           className="inline-flex size-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-control text-muted-foreground transition-colors duration-state ease-state hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
           {...attributes}
@@ -229,11 +229,12 @@ export const SortableImagePreviewCard = ({
         </Button>
       </div>
       <div className="relative">
-        {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- A larger target for a mouse or a pen. The handle has the semantics. */}
+        {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- A larger target for a mouse. The handle has the semantics. */}
         <div
           className="flex h-32 cursor-grab items-center justify-center overflow-hidden rounded-control bg-muted active:cursor-grabbing"
           onPointerDown={(event) => {
-            if (event.pointerType !== "touch") {
+            // Touches and pens scroll the page from here.
+            if (event.pointerType === "mouse") {
               listeners?.onPointerDown(event);
             }
           }}
