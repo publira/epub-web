@@ -119,7 +119,7 @@
       "ltr": "左綴じ (LTR)",
       "rtl": "右綴じ (RTL)"
     },
-    "dragHint": "ページをドラッグして順序を変更できます。",
+    "dragHint": "ハンドルをドラッグしてページの順序を変更できます。マウスではサムネイルもドラッグできます。",
     "dropImages": "画像ファイルをドロップしてください。",
     "dropOverlay": "ここに画像ファイルをドロップ",
     "error": {
@@ -161,7 +161,11 @@
       "previousPage": "前のページ",
       "nextPage": "次のページ",
       "showInList": "ページ一覧で表示",
-      "showCover": "ページ一覧で表示: 表紙画像"
+      "showCover": "ページ一覧で表示: 表紙画像",
+      "customized": "個別設定あり",
+      "lastModified": "更新日時: {$date}",
+      "navigate": "ページへ移動",
+      "navigatorPage": "移動先のページ"
     },
     "imageOptions": {
       "auto": "本全体の設定に従う",
@@ -281,6 +285,8 @@
     "summary": {
       "empty": "画像が選択されていません",
       "images": "画像 {$count :number} 枚",
+      "blanks": "空白ページ {$count :number} 枚",
+      "splits": "2ページに分割した画像 {$count :number} 枚",
       "pages": "EPUB {$count :number} ページ",
       "staleEpub": "直近に生成した EPUB には最新の変更が含まれていない可能性があります。反映するにはもう一度生成してください。",
       "staleError": "このエラーは、最新の変更を行う前の生成時のものです。"

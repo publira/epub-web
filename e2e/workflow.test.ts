@@ -8,6 +8,7 @@ import {
   expectNoHorizontalOverflow,
   expectReachable,
   expectUsableTouchTargets,
+  insertBlankAfter,
   openEditor,
   pageCards,
   pageOrder,
@@ -39,9 +40,7 @@ test("edits mixed-aspect images and downloads the EPUB", async ({ page }) => {
   await expectNoHorizontalOverflow(page);
 
   await test.step("insert a blank page", async () => {
-    await page
-      .getByRole("button", { name: "Insert blank page after page-2.png" })
-      .tap();
+    await insertBlankAfter(page, "page-2.png");
 
     await expect
       .poll(() => pageOrder(page))

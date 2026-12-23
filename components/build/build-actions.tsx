@@ -33,6 +33,27 @@ export const useBuildAttempts = () => {
   return { failure, generated, setFailure, setGenerated };
 };
 
+/** What goes into the EPUB, and the pages that come out once they are known. */
+const formatPlanCounts = (
+  t: ReturnType<typeof useClientMessages<"build">>,
+  { blankCount, imageCount, pageCount, splitCount }: BuildPagePlan
+) =>
+  [
+    imageCount === 0
+      ? t("summary.empty")
+      : t("summary.images", { count: imageCount }),
+    blankCount > 0 && t("summary.blanks", { count: blankCount }),
+    // Without every image read, neither number would be the final one.
+    imageCount > 0 &&
+      pageCount && [
+        splitCount > 0 && t("summary.splits", { count: splitCount }),
+        t("summary.pages", { count: pageCount }),
+      ],
+  ]
+    .flat()
+    .filter(Boolean)
+    .join(" · ");
+
 interface BuildActionsProps {
   disabled: boolean;
   error: LocalizedText | null;
@@ -78,16 +99,7 @@ export const BuildActions = ({
         <p className="m-0 truncate font-medium" dir="auto">
           {values.title.trim() || t("untitled")}
         </p>
-        <p className="m-0 text-muted-foreground">
-          {plan.imageCount === 0
-            ? t("summary.empty")
-            : [
-                t("summary.images", { count: plan.imageCount }),
-                plan.pageCount && t("summary.pages", { count: plan.pageCount }),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-        </p>
+        <p className="m-0 text-muted-foreground">{formatPlanCounts(t, plan)}</p>
       </div>
       <div className="grid sm:max-lg:col-span-1!">
         <ConversionSubmit disabled={disabled} pending={pending}>

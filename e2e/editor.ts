@@ -35,6 +35,24 @@ export const addImages = async (page: Page, count: number) => {
   ).toBeEnabled();
 };
 
+/** The top edge of each page, which the pages of one row share. */
+export const pageRows = (page: Page) =>
+  pageCards(page).evaluateAll((cards) => [
+    ...new Set(
+      cards.map((card) => Math.round(card.getBoundingClientRect().top))
+    ),
+  ]);
+
+export const insertBlankAfter = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: `Page settings for ${name}` }).click();
+  await page
+    .getByRole("button", { name: `Insert blank page after ${name}` })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Page settings" })
+  ).toBeHidden();
+};
+
 export const reorderHandle = (page: Page, name: string) =>
   page.getByRole("button", { name: `Change the order of ${name}` });
 

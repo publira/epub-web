@@ -12,7 +12,9 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
+import type { BuildImageOptions } from "#lib/build";
 import { getEmptyBuildValues } from "#lib/build-draft";
+import type { BuildValues } from "#lib/build-draft";
 import { getBuildThumbnail } from "#lib/build-thumbnail";
 import type { AppConfig } from "#lib/config";
 import { createDrafts } from "#lib/editor-drafts";
@@ -42,25 +44,15 @@ const limits = Promise.resolve<AppConfig>({
   supportedLanguages: ["en"],
 });
 
-const asset = (id: string) => ({
+const asset = (id: string, options: BuildImageOptions = {}) => ({
   file: new File([id], `${id}.png`, { type: "image/png" }),
   id,
-  options: {},
+  options,
 });
 
-const renderForm = async () => {
+const renderForm = async (values: Partial<BuildValues>) => {
   const drafts = createDrafts();
-  drafts.set("build.values", {
-    ...getEmptyBuildValues(),
-    buildAssets: [
-      asset("cover"),
-      asset("wide"),
-      { id: "blank", options: {} },
-      asset("last"),
-      asset("first"),
-    ],
-    chapters: [{ assetId: "last", id: "chapter", title: "終章" }],
-  });
+  drafts.set("build.values", { ...getEmptyBuildValues(), ...values });
   await act(async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -75,18 +67,32 @@ const renderForm = async () => {
     );
     await limits;
   });
-  await screen.findByText("EPUB page 6");
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Open in the comic viewer",
+      }).disabled
+    ).toBeFalsy()
+  );
 };
 
 const getCard = (name: string) => screen.getByRole("article", { name });
 
 const getReferences = () =>
-  ["cover.png", "wide.png", "Blank page", "last.png", "first.png"].map(
-    (name) =>
-      document.querySelector(
-        `#${CSS.escape(getCard(name).getAttribute("aria-describedby") ?? "")}`
-      )?.textContent
+  ["cover.png", "wide.png", "Blank page", "last.png", "first.png"].map((name) =>
+    getCard(name)
+      .getAttribute("aria-describedby")
+      ?.split(" ")
+      .map((id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent)
+      .join("")
   );
+
+const getCounts = () => screen.getByText(/^\d+ images? ·/u).textContent;
+
+const getImagePositions = () =>
+  screen
+    .getAllByRole("article")
+    .map((card) => within(card).queryByText(/^Image \d+$/u)?.textContent);
 
 const openSettings = (name: string) => {
   fireEvent.click(
@@ -103,42 +109,57 @@ const openSettings = (name: string) => {
   };
 };
 
+const mockBrowser = () => {
+  // jsdom implements the open attribute without the native dialog methods.
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+        this.dispatchEvent(new Event("close"));
+      },
+    },
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+  });
+  vi.mocked(getBuildThumbnail).mockImplementation((file) => {
+    const size = file.name.startsWith("wide")
+      ? { height: 60, width: 120 }
+      : { height: 80, width: 60 };
+    return Promise.resolve({
+      dimensions: { oriented: size, original: size },
+      oriented: null,
+      original: null,
+    });
+  });
+};
+
+const cleanUp = () => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+};
+
 describe("build page editing", () => {
   beforeEach(async () => {
-    // jsdom implements the open attribute without the native dialog methods.
-    Object.defineProperties(HTMLDialogElement.prototype, {
-      close: {
-        configurable: true,
-        value(this: HTMLDialogElement) {
-          this.open = false;
-          this.dispatchEvent(new Event("close"));
-        },
-      },
-      showModal: {
-        configurable: true,
-        value(this: HTMLDialogElement) {
-          this.open = true;
-        },
-      },
+    mockBrowser();
+    await renderForm({
+      buildAssets: [
+        asset("cover"),
+        asset("wide"),
+        { id: "blank", options: {} },
+        asset("last"),
+        asset("first"),
+      ],
+      chapters: [{ assetId: "last", id: "chapter", title: "終章" }],
     });
-    vi.mocked(getBuildThumbnail).mockImplementation((file) => {
-      const size = file.name.startsWith("wide")
-        ? { height: 60, width: 120 }
-        : { height: 80, width: 60 };
-      return Promise.resolve({
-        dimensions: { oriented: size, original: size },
-        oriented: null,
-        original: null,
-      });
-    });
-    await renderForm();
   });
 
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
+  afterEach(cleanUp);
 
   it("names source images and EPUB pages, and keeps a chapter on its image", async () => {
     const summary = screen.getByText("Chapters and table of contents");
@@ -255,7 +276,9 @@ describe("build page editing", () => {
 
     expect(read()).toStrictEqual(inherited);
 
-    fireEvent.change(select(/^Split setting/u), { target: { value: "keep" } });
+    fireEvent.change(select(/^Split setting/u), {
+      target: { value: "keep" },
+    });
 
     expect(read()).toStrictEqual({
       page: "wide.pngImage 2 of 4 · EPUB page 2",
@@ -277,7 +300,9 @@ describe("build page editing", () => {
 
   it("submits the overrides made on consecutive pages with their chapter", async () => {
     const { dialog, next, select } = openSettings("wide.png");
-    fireEvent.change(select(/^Split setting/u), { target: { value: "keep" } });
+    fireEvent.change(select(/^Split setting/u), {
+      target: { value: "keep" },
+    });
     fireEvent.click(next);
     fireEvent.click(next);
     fireEvent.change(select(/^Page placement/u), {
@@ -318,6 +343,105 @@ describe("build page editing", () => {
         { rotation: 90 },
       ],
     });
-    expect(getReferences().at(-1)).toBe("Image 4EPUB pages 5–6");
+    expect(getReferences().at(-1)).toBe("Image 4EPUB pages 5–6Custom settings");
+  });
+});
+
+describe("build page list", () => {
+  beforeEach(mockBrowser);
+
+  afterEach(cleanUp);
+
+  it("counts images, blank pages, split images and EPUB pages of a mixed book", async () => {
+    await renderForm({
+      buildAssets: [
+        asset("1"),
+        asset("2"),
+        asset("wide-3"),
+        asset("4"),
+        asset("5"),
+        asset("wide-6", { split: "keep" }),
+        asset("7"),
+        asset("8"),
+      ],
+    });
+
+    expect(getCounts()).toBe("8 images · 1 image split in two · 9 EPUB pages");
+
+    const { dialog } = openSettings("2.png");
+    await act(() =>
+      fireEvent.click(
+        dialog.getByRole("button", { name: "Insert blank page after 2.png" })
+      )
+    );
+
+    expect(getCounts()).toBe(
+      "8 images · 1 blank page · 1 image split in two · 10 EPUB pages"
+    );
+    // A blank page leaves the numbers of the images as they are.
+    expect(getImagePositions()).toStrictEqual([
+      "Image 1",
+      "Image 2",
+      undefined,
+      "Image 3",
+      "Image 4",
+      "Image 5",
+      "Image 6",
+      "Image 7",
+      "Image 8",
+    ]);
+    expect(document.activeElement).toBe(getCard("Blank page"));
+
+    // Without the override the image follows the book setting again.
+    const wide = openSettings("wide-6.png");
+    fireEvent.click(wide.dialog.getByRole("button", { name: "Reset Split" }));
+
+    expect(getCounts()).toBe(
+      "8 images · 1 blank page · 2 images split in two · 11 EPUB pages"
+    );
+  });
+
+  it("keeps the modification date in the page settings", async () => {
+    await renderForm({ buildAssets: [asset("1")] });
+
+    expect(screen.queryByText(/^Modified:/u)).toBeNull();
+
+    const { dialog } = openSettings("1.png");
+
+    expect(dialog.getByText(/^Modified:/u)).toBeTruthy();
+  });
+
+  it("goes to a page of a long list", async () => {
+    await renderForm({
+      buildAssets: [
+        ...Array.from({ length: 60 }, (_, index) => asset(`${index + 1}`)),
+        { id: "blank", options: {} },
+      ],
+    });
+    const select = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Page to go to",
+    });
+    const go = (label: string) => {
+      const { value } = within(select).getByRole<HTMLOptionElement>("option", {
+        name: label,
+      });
+      fireEvent.change(select, { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Go to page" }));
+    };
+
+    go("Image 57 · 57.png · EPUB page 57");
+
+    expect(document.activeElement).toBe(getCard("57.png"));
+
+    go("Blank page · EPUB page 61");
+
+    expect(document.activeElement).toBe(getCard("Blank page"));
+
+    // Once the page is gone, the control falls back to the first one.
+    fireEvent.click(screen.getByRole("button", { name: "Remove blank page" }));
+
+    expect(select.selectedOptions[0]?.text).toBe(
+      "Image 1 · 1.png · EPUB page 1"
+    );
   });
 });
