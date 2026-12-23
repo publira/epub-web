@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
@@ -16,6 +16,7 @@ import type {
   BuildSplitPolicy,
 } from "#lib/build";
 import type { BuildPageRange } from "#lib/build-viewport";
+import { formatLastModified } from "#lib/format";
 
 import { BuildPageImage } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
@@ -38,6 +39,7 @@ interface BuildPageSettingsDialogProps {
   nextId?: string;
   onClose: () => void;
   onNavigate: (id: string) => void;
+  onInsertBlank: (id: string) => void;
   onReplace: (id: string, file: File) => void;
   onOptions: (id: string, options: BuildImageOptions) => void;
 }
@@ -355,6 +357,7 @@ export const BuildPageSettingsDialog = ({
   nextId,
   onClose,
   onNavigate,
+  onInsertBlank,
   onReplace,
   onOptions,
 }: BuildPageSettingsDialogProps) => {
@@ -508,12 +511,28 @@ export const BuildPageSettingsDialog = ({
               </label>
             )}
             <Button
+              aria-label={t("build.pageEdits.insertAfter", { name })}
+              disabled={disabled}
+              onClick={() => onInsertBlank(id)}
+              variant="outline"
+            >
+              <Plus aria-hidden="true" size={16} />
+              {t("build.pageEdits.insertBlank")}
+            </Button>
+            <Button
               className="ml-auto"
               onClick={() => dialogRef.current?.close()}
             >
               {t("build.pageEdits.closeSettings")}
             </Button>
           </div>
+          {file && (
+            <p className="m-0 text-xs text-muted-foreground">
+              {t("build.pageEdits.lastModified", {
+                date: formatLastModified(t.locale, preview.lastModified),
+              })}
+            </p>
+          )}
         </div>
       </DialogContent>
     </Dialog>

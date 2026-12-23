@@ -61,6 +61,7 @@ export const useBuildPagePlan = (
   const rangesById = new Map(entries.map(({ id }, i) => [id, ranges[i]]));
   const imageNumbers = getImageNumbers(entries);
   return {
+    blankCount: previews.filter(({ file }) => !file).length,
     imageCount: imageNumbers.at(-1) ?? 0,
     imageNumbers,
     images,
@@ -69,6 +70,8 @@ export const useBuildPagePlan = (
     pages,
     previews,
     rangesById,
+    /** The number of images that become two pages, among those already read. */
+    splitCount: pages.filter((inputPages) => inputPages?.length === 2).length,
     thumbnails,
   };
 };

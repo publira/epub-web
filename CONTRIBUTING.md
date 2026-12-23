@@ -65,7 +65,7 @@ pnpm build
 pnpm test:integration
 ```
 
-The mobile browser tests run the editor workflows against the production build in Chromium and WebKit, with the viewport and touch support of a phone in both orientations. Install the browsers once, then run them:
+The browser tests run the editor workflows against the production build in Chromium and WebKit, with the viewport and touch support of a phone in both orientations. `e2e/desktop.test.ts` covers the page list in a desktop window of Chromium, with a mouse and a keyboard. Install the browsers once, then run them:
 
 ```bash
 pnpm exec playwright install --with-deps chromium webkit
@@ -73,7 +73,7 @@ pnpm build
 pnpm test:e2e
 ```
 
-They emulate a device, so confirm the following on a physical one, iOS Safari above all: touch scrolling and reordering in WebKit, the file picker, the on-screen keyboard and the zoom on a focused field, native selects, and where a download is saved. A test marked with `test.fail` reproduces a known defect and names its issue. Remove the mark together with the defect.
+The phone tests emulate a device, so confirm the following on a physical one, iOS Safari above all: touch scrolling and reordering in WebKit, the file picker, the on-screen keyboard and the zoom on a focused field, native selects, and where a download is saved. A test marked with `test.fail` reproduces a known defect and names its issue. Remove the mark together with the defect.
 
 ## Commit messages
 

@@ -11,6 +11,7 @@ import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-store";
+import { Trash2 } from "lucide-react";
 import {
   Suspense,
   useEffect,
@@ -19,6 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { useConversionFeedback } from "#components/editor/conversion-feedback";
 import { UploadPicker } from "#components/editor/upload-picker";
@@ -97,6 +99,7 @@ import {
   BuildViewportControls,
   getBuildViewport,
 } from "./build-viewport-controls";
+import { PageNavigator } from "./page-navigator";
 import { ShowPageButton } from "./show-page-button";
 import { SortableImagePreviewList } from "./sortable-image-preview-list";
 import { useBuildPagePlan } from "./use-build-page-plan";
@@ -536,19 +539,19 @@ export const BuildForm = () => {
     if (isSubmitting || index === -1) {
       return;
     }
-    const nextAssets = values.buildAssets.toSpliced(
-      index + 1,
-      0,
-      createBuildBlank()
-    );
+    const blank = createBuildBlank();
+    const nextAssets = values.buildAssets.toSpliced(index + 1, 0, blank);
     const limitError = validateBuildEntries(nextAssets, limits);
     if (limitError) {
       setError(limitError);
       setSuccess(null);
       return;
     }
-    clearMessages();
-    draft.write({ ...values, buildAssets: nextAssets });
+    flushSync(() => {
+      clearMessages();
+      draft.write({ ...values, buildAssets: nextAssets });
+    });
+    showPage(blank.id);
   };
 
   const sortImages = (
@@ -727,15 +730,6 @@ export const BuildForm = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
-                  variant="destructive"
-                  disabled={isSubmitting}
-                  onClick={handleRemoveAllImages}
-                >
-                  {t("build.removeAll")}
-                </Button>
-                <div className="h-4 w-px bg-border" />
-                <Button
-                  size="sm"
                   variant="outline"
                   disabled={isSubmitting}
                   onClick={() => sortImages(compareFilesByName)}
@@ -749,6 +743,18 @@ export const BuildForm = () => {
                   onClick={() => sortImages(compareFilesByLastModified)}
                 >
                   {t("build.sortByDate")}
+                </Button>
+                <PageNavigator plan={plan} onShowPage={showPage} />
+                {/* Apart from the commands that keep every page. */}
+                <Button
+                  className="ml-auto"
+                  size="sm"
+                  variant="destructive"
+                  disabled={isSubmitting}
+                  onClick={handleRemoveAllImages}
+                >
+                  <Trash2 aria-hidden="true" size={14} />
+                  {t("build.removeAll")}
                 </Button>
               </div>
               <Suspense

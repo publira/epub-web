@@ -5,11 +5,9 @@ import type {
   SensorDescriptor,
   SensorOptions,
 } from "@dnd-kit/core";
-import {
-  SortableContext,
-  horizontalListSortingStrategy,
-} from "@dnd-kit/sortable";
+import { SortableContext, rectSortingStrategy } from "@dnd-kit/sortable";
 import { useId, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useClientMessages } from "#components/i18n/client-messages";
 import { useSortableAccessibility } from "#components/ui/use-sortable-accessibility";
@@ -39,7 +37,6 @@ import {
   useUploadProgress,
 } from "../editor/upload-status";
 import { Button } from "../ui/button";
-import { ScrollRow } from "../ui/scroll-row";
 import { BuildViewerPageImage, getPageRasterSize } from "./build-page-preview";
 import type { BuildImagePreviewLayout } from "./build-page-preview";
 import { BuildPageSettingsDialog } from "./build-page-settings-dialog";
@@ -206,6 +203,17 @@ export const SortableImagePreviewList = ({
   const settingsPreview = previews[settingsIndex];
   const settingsDimensions = images[settingsIndex]?.original;
   const coverIndex = settings.cover ? (settings.coverIndex ?? 0) : -1;
+  const closeSettings = (id: string) => {
+    // Nothing behind the modal dialog can take the focus before it is gone.
+    flushSync(() => setSettingsId(null));
+    // The dialog returns the focus to the page it was opened from, which may
+    // not be the last one edited.
+    document
+      .querySelector<HTMLElement>(
+        `#${CSS.escape(`${pageElementId(id)}-settings`)}`
+      )
+      ?.focus();
+  };
   const viewerSlots = getBuildViewerSlots(viewerPages, direction);
 
   return (
@@ -241,9 +249,12 @@ export const SortableImagePreviewList = ({
       >
         <SortableContext
           items={previews.map(({ id }) => id)}
-          strategy={horizontalListSortingStrategy}
+          strategy={rectSortingStrategy}
         >
-          <ScrollRow className="-mx-1 px-1 pt-1">
+          {/* Beside the settings the list scrolls on its own, which keeps the
+              cover and the chapters below a long one within reach. The padding
+              leaves room for the outline of a focused page. */}
+          <div className="-m-1 grid grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))] gap-3 p-1 lg:tall:max-h-[calc(100dvh-12rem)] lg:tall:overflow-y-auto">
             {previews.map((preview, index) => {
               const { file } = preview;
               const progress = file
@@ -262,7 +273,6 @@ export const SortableImagePreviewList = ({
                   thumbnail={file ? thumbnails.get(file)?.urls : undefined}
                   disabled={isSubmitting}
                   isCover={index === coverIndex}
-                  onInsertBlank={onInsertBlank}
                   onOpenSettings={setSettingsId}
                   onRemove={onRemoveImage}
                   uploadBar={upload && <FileUploadBar progress={upload} />}
@@ -278,7 +288,7 @@ export const SortableImagePreviewList = ({
                 />
               );
             })}
-          </ScrollRow>
+          </div>
         </SortableContext>
         <DragOverlay>
           {activePreview && (
@@ -314,15 +324,11 @@ export const SortableImagePreviewList = ({
               settingsPreview.options.rotation
             ).width >= 2
           }
-          onClose={() => {
-            setSettingsId(null);
-            // The dialog returns the focus to the page it was opened from,
-            // which may not be the last one edited.
-            document
-              .querySelector<HTMLElement>(
-                `#${CSS.escape(`${pageElementId(settingsPreview.id)}-settings`)}`
-              )
-              ?.focus();
+          onClose={() => closeSettings(settingsPreview.id)}
+          onInsertBlank={(id) => {
+            // The page list shows the blank page, or why there is none.
+            closeSettings(id);
+            onInsertBlank(id);
           }}
           onNavigate={setSettingsId}
           onReplace={onReplaceImage}

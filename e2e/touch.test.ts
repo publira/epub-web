@@ -6,6 +6,7 @@ import {
   openEditor,
   pageCards,
   pageOrder,
+  pageRows,
   reorderHandle,
 } from "./editor";
 
@@ -59,63 +60,47 @@ const swipe = async (
   await session.detach();
 };
 
-const initialOrder = ["page-1.png", "page-2.png", "page-3.png", "page-4.png"];
-
-test("scrolls the page list with a flick and keeps the order", async ({
-  page,
-}) => {
-  await openEditor(page, "build");
-  await addImages(page, 8);
-  const first = pageCards(page).first();
-  const left = async () => {
-    const { x } = await position(first);
-    return x;
-  };
-  const before = await left();
-
-  await swipe(page, reorderHandle(page, "page-2.png"), [{ x: -150, y: 0 }], 3);
-
-  await expect.poll(left).toBeLessThan(before - 50);
-  expect(await pageOrder(page)).toEqual(
-    Array.from({ length: 8 }, (_, index) => `page-${index + 1}.png`)
-  );
-});
+const names = (count: number) =>
+  Array.from({ length: count }, (_, index) => `page-${index + 1}.png`);
 
 test("scrolls the document from the page list and keeps the order", async ({
   page,
 }) => {
   await openEditor(page, "build");
-  await addImages(page, 4);
-  const handle = reorderHandle(page, "page-2.png");
-  await handle.scrollIntoViewIfNeeded();
+  await addImages(page, 8);
+  const rows = await pageRows(page);
+
+  expect(rows.length).toBeGreaterThan(1);
+
+  const card = pageCards(page).nth(1);
+  // The thumbnail covers most of a page, and is where a finger lands.
+  const thumbnail = card.getByRole("img");
+  await thumbnail.scrollIntoViewIfNeeded();
   const top = async () => {
-    const { y } = await position(handle);
+    const { y } = await position(card);
     return y;
   };
   const before = await top();
 
-  await swipe(page, handle, [{ x: 0, y: -100 }], 10);
-
-  // Only what follows is expected to fail.
-  test.fail(true, "https://github.com/publira/epub-web/issues/791");
+  await swipe(page, thumbnail, [{ x: -30, y: -100 }], 10);
 
   await expect.poll(top).toBeLessThan(before - 50);
-  expect(await pageOrder(page)).toEqual(initialOrder);
+  expect(await pageOrder(page)).toEqual(names(8));
 });
 
-test("reorders a page dragged out of the list", async ({ page }) => {
+test("reorders a page by its handle", async ({ page }) => {
   await openEditor(page, "build");
   await addImages(page, 4);
+  const [first, second] = await Promise.all(
+    ["page-1.png", "page-2.png"].map((name) =>
+      position(reorderHandle(page, name))
+    )
+  );
 
-  // A sideways drag is canceled, so the finger has to leave the row first.
-  // Update the gesture along with https://github.com/publira/epub-web/issues/791
   await swipe(
     page,
     reorderHandle(page, "page-2.png"),
-    [
-      { x: 0, y: 20 },
-      { x: -140, y: 0 },
-    ],
+    [{ x: first.x - second.x, y: first.y - second.y }],
     10
   );
 

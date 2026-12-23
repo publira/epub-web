@@ -85,7 +85,7 @@ A message kept in state is a `LocalizedText` formatter so it re-renders in the n
 
 ### Imports and tests
 
-Import shared modules through `#lib/*`, `#components/*`, and `#locales`; relative imports stay for siblings and for a test importing its own subject. Vitest runs with `globals: false`, and a test opts into a DOM with a `// @vitest-environment jsdom` comment. Playwright runs `e2e/`, which emulates phones. Lint suppressions carry a reason (`// oxlint-disable-next-line rule -- why`).
+Import shared modules through `#lib/*`, `#components/*`, and `#locales`; relative imports stay for siblings and for a test importing its own subject. Vitest runs with `globals: false`, and a test opts into a DOM with a `// @vitest-environment jsdom` comment. Playwright runs `e2e/`, which emulates phones, apart from `desktop.test.ts`. Lint suppressions carry a reason (`// oxlint-disable-next-line rule -- why`).
 
 ## CI and release
 

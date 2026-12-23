@@ -119,7 +119,7 @@
       "ltr": "Left binding (LTR)",
       "rtl": "Right binding (RTL)"
     },
-    "dragHint": "Drag pages to reorder them.",
+    "dragHint": "Drag a page by its handle to reorder it. With a mouse, you can also drag its thumbnail.",
     "dropImages": "Drop image files here.",
     "dropOverlay": "Drop image files here",
     "error": {
@@ -161,7 +161,11 @@
       "previousPage": "Previous page",
       "nextPage": "Next page",
       "showInList": "Show in page list",
-      "showCover": "Show in page list: cover image"
+      "showCover": "Show in page list: cover image",
+      "customized": "Custom settings",
+      "lastModified": "Modified: {$date}",
+      "navigate": "Go to page",
+      "navigatorPage": "Page to go to"
     },
     "imageOptions": {
       "auto": "Use book setting",
@@ -281,6 +285,8 @@
     "summary": {
       "empty": "No images selected",
       "images": ".input {$count :number}\n.match $count\none {{{$count} image}}\n* {{{$count} images}}",
+      "blanks": ".input {$count :number}\n.match $count\none {{{$count} blank page}}\n* {{{$count} blank pages}}",
+      "splits": ".input {$count :number}\n.match $count\none {{{$count} image split in two}}\n* {{{$count} images split in two}}",
       "pages": ".input {$count :number}\n.match $count\none {{{$count} EPUB page}}\n* {{{$count} EPUB pages}}",
       "staleEpub": "The last EPUB may not include your latest changes. Generate again to update it.",
       "staleError": "This error is from the last attempt, before your latest changes."

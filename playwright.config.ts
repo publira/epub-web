@@ -1,8 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = 3100;
+const desktopTests = "desktop.test.ts";
 // WebKit has no way to emulate the gestures these tests make.
-const testIgnore = "touch.test.ts";
+const testIgnore = [desktopTests, "touch.test.ts"];
 const isCI = !!process.env.CI;
 
 export default defineConfig({
@@ -10,11 +11,21 @@ export default defineConfig({
   fullyParallel: true,
   projects: [
     {
+      name: "chromium-desktop",
+      testMatch: desktopTests,
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { height: 936, width: 1363 },
+      },
+    },
+    {
       name: "chromium-portrait",
+      testIgnore: desktopTests,
       use: devices["Galaxy S24"],
     },
     {
       name: "chromium-landscape",
+      testIgnore: desktopTests,
       use: devices["Galaxy S24 landscape"],
     },
     {

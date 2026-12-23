@@ -132,6 +132,15 @@ const closePageSettings = (label = "Close") =>
     })
   );
 
+const insertBlankAfter = (name: string) => {
+  const settings = openPageSettings(`Page settings for ${name}`);
+  return act(() =>
+    fireEvent.click(
+      settings.getByRole("button", { name: `Insert blank page after ${name}` })
+    )
+  );
+};
+
 const addImages = (...names: string[]) =>
   act(() =>
     fireEvent.change(getImagePicker(), {
@@ -270,13 +279,13 @@ describe("build form EPUB language", () => {
 
     expect(getState()).toStrictEqual({ ...full, errors: [] });
 
-    await act(() =>
-      fireEvent.click(
-        screen.getByRole("button", { name: "Insert blank page after 1.png" })
-      )
-    );
+    await insertBlankAfter("1.png");
 
     expect(getState()).toStrictEqual(full);
+    // The dialog is out of the way of the message.
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Page settings for 1.png" })
+    );
   });
 
   it("announces a keyboard drag and cancellation for a blank page", async () => {
@@ -285,11 +294,7 @@ describe("build form EPUB language", () => {
     await act(() =>
       fireEvent.change(getImagePicker(), { target: { files: [image] } })
     );
-    await act(() =>
-      fireEvent.click(
-        screen.getByRole("button", { name: "Insert blank page after page.png" })
-      )
-    );
+    await insertBlankAfter("page.png");
 
     const handle = screen.getByRole("button", {
       name: "Change the order of Blank page",
@@ -298,11 +303,11 @@ describe("build form EPUB language", () => {
       name: "Change the order of page.png",
     });
     vi.spyOn(
-      imageHandle.parentElement?.parentElement as HTMLElement,
+      imageHandle.closest("article") as HTMLElement,
       "getBoundingClientRect"
     ).mockReturnValue(new DOMRect(140, 0, 128, 128));
     vi.spyOn(
-      handle.parentElement?.parentElement as HTMLElement,
+      handle.closest("article") as HTMLElement,
       "getBoundingClientRect"
     ).mockReturnValue(new DOMRect(0, 0, 128, 128));
 
@@ -844,13 +849,7 @@ describe("build form EPUB language", () => {
       }
     );
     closePageSettings();
-    await act(() =>
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: "Insert blank page after first.png",
-        })
-      )
-    );
+    await insertBlankAfter("first.png");
     const blankPage = openPageSettings("Page settings for Blank page");
     fireEvent.change(
       blankPage.getByRole("combobox", {
@@ -870,7 +869,7 @@ describe("build form EPUB language", () => {
 
     await switchLocale("ja");
 
-    expect(screen.getByText("空白ページ")).toBeTruthy();
+    expect(screen.getByRole("article", { name: "空白ページ" })).toBeTruthy();
 
     await switchLocale("en");
     const restoredPage = openPageSettings("Page settings for first.png");
@@ -912,7 +911,7 @@ describe("build form EPUB language", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove blank page" }));
 
-    expect(screen.queryByText("Blank page")).toBeNull();
+    expect(screen.queryByRole("article", { name: "Blank page" })).toBeNull();
   });
 
   it("keeps the same input focused when an earlier metadata row is removed", async () => {
