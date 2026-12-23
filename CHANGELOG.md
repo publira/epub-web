@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.3.0](https://github.com/publira/epub-web/compare/v2.2.0...v2.3.0) (2026-12-23)
+
+
+### Features
+
+* **build:** arrange the editor around the page workspace and settings ([#790](https://github.com/publira/epub-web/issues/790)) ([8863250](https://github.com/publira/epub-web/commit/88632500926738b1d671c00b767d4e9994cb642d))
+* **build:** show the pages in a numbered, navigable grid ([#800](https://github.com/publira/epub-web/issues/800)) ([d4f2df6](https://github.com/publira/epub-web/commit/d4f2df6c00751ab39fccf5f950bed14f960dd888))
+* **upload:** encrypt Build images before direct uploads ([#783](https://github.com/publira/epub-web/issues/783)) ([5e5a53f](https://github.com/publira/epub-web/commit/5e5a53f721deb1e7a4fbde037cff7a254fbea260))
+
+
+### Bug Fixes
+
+* **build:** filter downscaled pages and rotate into concrete rasters ([#786](https://github.com/publira/epub-web/issues/786)) ([40703c3](https://github.com/publira/epub-web/commit/40703c39d5938b09545ca52435f4b20c6dbb92d0))
+* **build:** leave the page thumbnails to scrolling with a pen ([#806](https://github.com/publira/epub-web/issues/806)) ([1b25e67](https://github.com/publira/epub-web/commit/1b25e6757c1c4cefade104020dc5b6f6bb2163b3))
+* **build:** omit the cover landmark when a build has no cover ([#801](https://github.com/publira/epub-web/issues/801)) ([2c323e1](https://github.com/publira/epub-web/commit/2c323e1f42bce6ee68852edefa5185162a6bc9d4))
+* **build:** restore the page previews after a mode switch ([#796](https://github.com/publira/epub-web/issues/796)) ([44cca99](https://github.com/publira/epub-web/commit/44cca999304d56fb0f8c77f708b5efd8a79384e3))
+* **build:** validate the title, authors and language ([#789](https://github.com/publira/epub-web/issues/789)) ([da2c6fc](https://github.com/publira/epub-web/commit/da2c6fc3cd46ef9172cda1984061d033e96cd8ed))
+* **build:** write 8-bit pages as 8-bit PNGs ([#803](https://github.com/publira/epub-web/issues/803)) ([ff3da21](https://github.com/publira/epub-web/commit/ff3da21bec30e93fd5dca7655a312fc1f1e14a75))
+* stop build and extract work promptly on cancellation ([#797](https://github.com/publira/epub-web/issues/797)) ([d0c82dd](https://github.com/publira/epub-web/commit/d0c82dd782119b8207f91cc961d0fc4a396fa452))
+* **storage:** align S3 and GCS revision errors and output cleanup ([#798](https://github.com/publira/epub-web/issues/798)) ([d103e77](https://github.com/publira/epub-web/commit/d103e774fe80640c8ad6d09122de3b1525d224b3))
+* **storage:** read objects without a revision from GCS ([#804](https://github.com/publira/epub-web/issues/804)) ([f91eb17](https://github.com/publira/epub-web/commit/f91eb17f79b73a9fc0fe25e6cf8344e4acaccc5a))
+
 ## [2.2.0](https://github.com/publira/epub-web/compare/v2.1.1...v2.2.0) (2026-12-22)
 
 
