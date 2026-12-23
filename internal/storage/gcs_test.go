@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -28,6 +29,17 @@ func gcsTestKey(t *testing.T, kind Kind, lifetime time.Duration) Key {
 		t.Fatal(err)
 	}
 	return key
+}
+
+func newGCSTestStore(t *testing.T, endpoint string) *gcsStore {
+	t.Helper()
+	client, err := gcs.NewClient(t.Context(), option.WithEndpoint(endpoint+"/storage/v1/"), option.WithoutAuthentication(),
+		gcs.WithXMLReads(), gcs.WithDisabledClientMetrics())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return &gcsStore{bucket: client.Bucket(testBucket)}
 }
 
 func TestGCSV4SignedURLs(t *testing.T) {
@@ -128,13 +140,7 @@ func TestGCSManifestAndInputGenerationConditions(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client, err := gcs.NewClient(t.Context(), option.WithEndpoint(server.URL+"/storage/v1/"), option.WithoutAuthentication(),
-		gcs.WithXMLReads(), gcs.WithDisabledClientMetrics())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = client.Close() }()
-	store := &gcsStore{bucket: client.Bucket(testBucket)}
+	store := newGCSTestStore(t, server.URL)
 	ctx := t.Context()
 	data, revision, err := store.ReadManifest(ctx, manifest)
 	if err != nil || string(data) != "{}" || revision != "52" {
@@ -154,6 +160,126 @@ func TestGCSManifestAndInputGenerationConditions(t *testing.T) {
 	}
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("OpenMatching with a stale generation: %v", err)
+	}
+}
+
+// gcsOutputs serves two listing pages and passes each delete to remove, which
+// returns the response status.
+func gcsOutputs(t *testing.T, names []string, remove func(name string) int) *httptest.Server {
+	t.Helper()
+	half := len(names) / 2
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const objects = "/storage/v1/b/" + testBucket + "/o"
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(remove(strings.TrimPrefix(r.URL.Path, objects+"/")))
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.Path != objects {
+			t.Errorf("unexpected Cloud Storage operation %s %s", r.Method, r.URL.Path)
+		}
+		type item struct {
+			Name string `json:"name"`
+		}
+		var page struct {
+			Items []item `json:"items"`
+			Next  string `json:"nextPageToken,omitempty"`
+		}
+		listed := names[half:]
+		if r.URL.Query().Get("pageToken") == "" {
+			listed, page.Next = names[:half], "second"
+		}
+		for _, name := range listed {
+			page.Items = append(page.Items, item{name})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(page)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestGCSDeleteOutputsRunsWithBoundedConcurrency(t *testing.T) {
+	// The ledger lets a session reserve 1,024 extracted images.
+	const outputs = 1024
+	project, kept := uuid.NewV4(), uuid.NewV4()
+	prefix := temporaryPrefix + string(Output) + "/" + project.String() + "/"
+	names := []string{prefix + kept.String(), prefix + "unrelated"}
+	for range outputs {
+		names = append(names, prefix+uuid.NewV4().String())
+	}
+
+	var mu sync.Mutex
+	active, peak := 0, 0
+	deleted := make(map[string]int)
+	full := make(chan struct{})
+	server := gcsOutputs(t, names, func(name string) int {
+		mu.Lock()
+		deleted[name]++
+		first := len(deleted) == 1
+		active++
+		if active > peak {
+			peak = active
+			if peak == gcsDeleteConcurrency {
+				close(full)
+			}
+		}
+		mu.Unlock()
+		// Hold the deletes until the limit is reached, which sequential ones never do.
+		select {
+		case <-full:
+		case <-time.After(5 * time.Second):
+		}
+		mu.Lock()
+		active--
+		mu.Unlock()
+		if first {
+			return http.StatusNotFound // A previous attempt already removed it.
+		}
+		return http.StatusNoContent
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if err := newGCSTestStore(t, server.URL).DeleteOutputs(ctx, project, map[uuid.UUID]bool{kept: false}); err != nil {
+		t.Fatal(err)
+	}
+	if peak != gcsDeleteConcurrency {
+		t.Errorf("%d deletes ran at the same time, want %d", peak, gcsDeleteConcurrency)
+	}
+	if len(deleted) != outputs {
+		t.Errorf("deleted %d outputs, want %d", len(deleted), outputs)
+	}
+	for _, name := range names[2:] {
+		if deleted[name] != 1 {
+			t.Fatalf("output was deleted %d times", deleted[name])
+		}
+	}
+}
+
+func TestGCSDeleteOutputsReportsFailedDelete(t *testing.T) {
+	project := uuid.NewV4()
+	prefix := temporaryPrefix + string(Output) + "/" + project.String() + "/"
+	var names []string
+	for range 200 {
+		names = append(names, prefix+uuid.NewV4().String())
+	}
+	server := gcsOutputs(t, names, func(name string) int {
+		if name == names[0] {
+			return http.StatusForbidden
+		}
+		return http.StatusNoContent
+	})
+	store := newGCSTestStore(t, server.URL)
+	// The deletes canceled by the failure must not hide its cause.
+	failure, ok := errors.AsType[*OperationError](store.DeleteOutputs(t.Context(), project, nil))
+	if !ok || failure.status != http.StatusForbidden {
+		t.Fatalf("DeleteOutputs with a forbidden delete: %v", failure)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := store.DeleteOutputs(ctx, project, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("DeleteOutputs with a canceled request: %v", err)
 	}
 }
 

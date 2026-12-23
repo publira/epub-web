@@ -233,6 +233,49 @@ func TestStorageConfigurationAndCredentialChain(t *testing.T) {
 	}
 }
 
+func TestBackendsReportFailedRevisionMatchAsNotFound(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		header   string
+		revision string
+		store    func(t *testing.T, endpoint string) Backend
+	}{
+		{"s3", "If-Match", `"confirmed"`, func(t *testing.T, endpoint string) Backend {
+			setStorageEnvironment(t, endpoint)
+			return newStore(t)
+		}},
+		{"gcs", "X-Goog-If-Generation-Match", "17", func(t *testing.T, endpoint string) Backend {
+			return newGCSTestStore(t, endpoint)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.Method != http.MethodGet || r.Header.Get(tt.header) != tt.revision {
+					t.Errorf("%s request did not require the confirmed revision", r.Method)
+				}
+				w.WriteHeader(http.StatusPreconditionFailed)
+			}))
+			defer server.Close()
+			key, err := deriveKey(Input, uuid.NewV4(), uuid.NewV4(), time.Now().Add(time.Minute), time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := tt.store(t, server.URL).OpenMatching(t.Context(), key, tt.revision)
+			if body != nil {
+				_ = body.Close()
+			}
+			if !errors.Is(err, ErrNotFound) || errors.Is(err, ErrAlreadyExists) {
+				t.Fatalf("OpenMatching with a stale revision: %v", err)
+			}
+			if requests.Load() != 1 {
+				t.Fatalf("sent %d requests, want 1", requests.Load())
+			}
+		})
+	}
+}
+
 func TestExpiredObjectsAreRejectedBeforeContactingStorage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("unexpected storage request for expired object")
