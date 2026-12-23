@@ -65,6 +65,16 @@ pnpm build
 pnpm test:integration
 ```
 
+The mobile browser tests run the editor workflows against the production build in Chromium and WebKit, with the viewport and touch support of a phone in both orientations. Install the browsers once, then run them:
+
+```bash
+pnpm exec playwright install --with-deps chromium webkit
+pnpm build
+pnpm test:e2e
+```
+
+They emulate a device, so confirm the following on a physical one, iOS Safari above all: touch scrolling and reordering in WebKit, the file picker, the on-screen keyboard and the zoom on a focused field, native selects, and where a download is saved. A test marked with `test.fail` reproduces a known defect and names its issue. Remove the mark together with the defect.
+
 ## Commit messages
 
 `pnpm install` installs a [lefthook](https://lefthook.dev/) `commit-msg` hook that checks each commit message with commitlint. The rules, including how to disclose a coding agent, are in [`@publira/commitlint-config`](https://github.com/publira/commitlint-config/tree/main/packages/commitlint-config#readme). When the hook rejects a message, correct it and commit again.

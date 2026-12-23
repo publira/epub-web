@@ -14,7 +14,7 @@ Run `pnpm install`, `pnpm check`, and `pnpm fix` from the root, never `npm`. `no
 
 Every `go` command needs `pnpm install` first, since `go.mod` resolves `nextjs.org/go` from `node_modules`, and `next build` and `next dev` need `go mod download`, since they compile Go offline.
 
-After a TypeScript change, run `pnpm check`, `pnpm typecheck`, and `pnpm test`; after a Go change, `go build ./...`, `golangci-lint run`, and `go test ./...`. A change that crosses the Node.js and Go processes, such as headers, status codes, cancellation, or shutdown, also needs `pnpm build` and `pnpm test:integration`. A build must leave `go.mod` unchanged.
+After a TypeScript change, run `pnpm check`, `pnpm typecheck`, and `pnpm test`; after a Go change, `go build ./...`, `golangci-lint run`, and `go test ./...`. A change that crosses the Node.js and Go processes, such as headers, status codes, cancellation, or shutdown, also needs `pnpm build` and `pnpm test:integration`. A change to an editor workflow, its layout, or its touch input also needs `pnpm build` and `pnpm test:e2e`. A build must leave `go.mod` unchanged.
 
 `pnpm install` installs a [lefthook](https://lefthook.dev/) `commit-msg` hook. It checks the message with commitlint and [`@publira/commitlint-config`](https://github.com/publira/commitlint-config/tree/main/packages/commitlint-config#readme), whose README lists the rules. When it rejects a message, correct it and commit again.
 
@@ -85,7 +85,7 @@ A message kept in state is a `LocalizedText` formatter so it re-renders in the n
 
 ### Imports and tests
 
-Import shared modules through `#lib/*`, `#components/*`, and `#locales`; relative imports stay for siblings and for a test importing its own subject. Vitest runs with `globals: false`, and a test opts into a DOM with a `// @vitest-environment jsdom` comment. Lint suppressions carry a reason (`// oxlint-disable-next-line rule -- why`).
+Import shared modules through `#lib/*`, `#components/*`, and `#locales`; relative imports stay for siblings and for a test importing its own subject. Vitest runs with `globals: false`, and a test opts into a DOM with a `// @vitest-environment jsdom` comment. Playwright runs `e2e/`, which emulates phones. Lint suppressions carry a reason (`// oxlint-disable-next-line rule -- why`).
 
 ## CI and release
 
