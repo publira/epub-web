@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.4.0](https://github.com/publira/epub-web/compare/v2.3.0...v2.4.0) (2026-12-23)
+
+
+### Features
+
+* **build:** import ZIP, CBZ, and image folders ([#807](https://github.com/publira/epub-web/issues/807)) ([dfb30c5](https://github.com/publira/epub-web/commit/dfb30c57cf55bee02a20f34180714d01531379a5))
+* **cbz:** export comic archives from Build and Extract ([#813](https://github.com/publira/epub-web/issues/813)) ([9d7bf4a](https://github.com/publira/epub-web/commit/9d7bf4a1e69481dafd6d5967b80b454fbbaf5e8e))
+
+
+### Bug Fixes
+
+* **editor:** keep keys pressed right after picking up an item ([#812](https://github.com/publira/epub-web/issues/812)) ([916914a](https://github.com/publira/epub-web/commit/916914a01309633df023247a2805baf61dfa47a4))
+* **i18n:** avoid middle dots for lists in the Japanese copy ([#811](https://github.com/publira/epub-web/issues/811)) ([8407c41](https://github.com/publira/epub-web/commit/8407c412fc7448257b2659207f0e56d4374b993a))
+
 ## [2.3.0](https://github.com/publira/epub-web/compare/v2.2.0...v2.3.0) (2026-12-23)
 
 
