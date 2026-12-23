@@ -57,8 +57,8 @@ func renderBuildRaster(src image.Image, canvas image.Point, fit bool, background
 }
 
 // filterBuildRaster works on vertical strips of the target. These limit the
-// target columns of a strip and the source columns it covers, which bounds the
-// working memory for any aspect ratio.
+// target columns of a strip and the source columns whose weights are held at
+// once, which bounds the working memory for any aspect ratio.
 const (
 	buildFilterColumns       = 1024
 	buildFilterSourceColumns = 16384
@@ -72,7 +72,11 @@ func filterBuildRaster(dst draw.Image, target image.Rectangle, src image.RGBA64I
 	bounds := src.Bounds()
 	columns := newBuildFilterAxis(bounds.Dx(), target.Dx())
 	rows := newBuildFilterAxis(bounds.Dy(), target.Dy())
-	width := min(target.Dx(), buildFilterColumns, max(1, int(buildFilterSourceColumns/columns.ratio)))
+	// A strip also reads the source columns that its kernel reaches on both
+	// sides. Subtracting them keeps all weights of a strip in memory, except
+	// when a single target column covers more than the limit.
+	margin := int(2*draw.CatmullRom.Support) + 1
+	width := min(target.Dx(), buildFilterColumns, max(1, int(buildFilterSourceColumns/columns.ratio)-margin))
 	scaled := make([]buildFilterSum, width)
 	// Unfinished target rows and their total weights, each at its index modulo
 	// the length.
@@ -82,11 +86,11 @@ func filterBuildRaster(dst draw.Image, target image.Rectangle, src image.RGBA64I
 		pending[i] = make([]buildFilterSum, width)
 	}
 	line := image.NewRGBA64(image.Rect(0, 0, width, 1))
-	var strip buildFilterStrip
+	strip := newBuildFilterStrip(columns, width)
 
 	for left := 0; left < target.Dx(); left += width {
 		scaled = scaled[:min(width, target.Dx()-left)]
-		strip.reset(columns, left, left+len(scaled))
+		strip.move(left, len(scaled))
 		finished := 0
 		for y := range bounds.Dy() {
 			clear(scaled)
@@ -117,57 +121,84 @@ func filterBuildRaster(dst draw.Image, target image.Rectangle, src image.RGBA64I
 	}
 }
 
-// buildFilterStrip holds the horizontal weights of one strip by source column,
-// so that each source pixel is read once.
+// buildFilterStrip scales rows to one strip of target columns. It holds the
+// horizontal weights by source column, so that each source pixel is read once.
 type buildFilterStrip struct {
-	source  int       // first source column
-	reach   int       // weights per source column
-	first   []int32   // first target column each source column reaches, from the left of the strip
-	weights []float32 // normalized, reach per source column
+	axis        buildFilterAxis
+	left        int       // first target column
+	totals      []float64 // total weight of each target column
+	source, end int       // source columns that reach the strip
+	loaded      int       // first source column that weights holds
+	reach       int       // weights per source column
+	first       []int     // first target column each source column reaches, relative to left
+	weights     []float64 // reach normalized weights per source column
 }
 
-func (s *buildFilterStrip) reset(axis buildFilterAxis, left, right int) {
-	first, _ := axis.sources(left)
-	_, end := axis.sources(right - 1)
-	s.source, s.reach = first, min(axis.overlap(), right-left)
-	if n := end - first; n > cap(s.first) {
-		s.first = make([]int32, n)
-		s.weights = make([]float32, n*s.reach)
+func newBuildFilterStrip(axis buildFilterAxis, width int) *buildFilterStrip {
+	held, reach := min(axis.source, buildFilterSourceColumns), min(axis.overlap(), width)
+	return &buildFilterStrip{
+		axis:    axis,
+		totals:  make([]float64, width),
+		reach:   reach,
+		first:   make([]int, held),
+		weights: make([]float64, held*reach),
 	}
-	s.first = s.first[:end-first]
-	s.weights = s.weights[:len(s.first)*s.reach]
-	clear(s.weights)
-	for i := range s.first {
-		s.first[i] = -1
-	}
-	for column := left; column < right; column++ {
-		first, end := axis.sources(column)
-		var total float64
+}
+
+// move selects the target columns of the strip. Only the last strip may be
+// narrower than the ones before.
+func (s *buildFilterStrip) move(left, width int) {
+	s.left, s.totals, s.reach = left, s.totals[:width], min(s.reach, width)
+	s.source, _ = s.axis.sources(left)
+	_, s.end = s.axis.sources(left + width - 1)
+	for i := range s.totals {
+		s.totals[i] = 0
+		first, end := s.axis.sources(left + i)
 		for source := first; source < end; source++ {
-			total += axis.weight(source, column)
+			s.totals[i] += s.axis.weight(source, left+i)
 		}
-		for source := first; source < end; source++ {
-			i := source - s.source
-			if s.first[i] < 0 {
+	}
+	s.load(s.source)
+}
+
+// load replaces the weights with those of the source columns from source on.
+func (s *buildFilterStrip) load(source int) {
+	s.loaded = source
+	clear(s.weights)
+	for i := range min(len(s.first), s.end-source) {
+		first, end := s.axis.targets(source + i)
+		base := -1
+		for column := max(first-s.left, 0); column < min(end-s.left, len(s.totals)); column++ {
+			weight := s.axis.weight(source+i, s.left+column)
+			if weight == 0 {
+				continue
+			}
+			if base < 0 {
 				// Keep every index in the strip valid for scaleRow.
-				s.first[i] = int32(min(column-left, right-left-s.reach))
+				base = min(column, len(s.totals)-s.reach)
 			}
 			// Rounding can leave a negligible weight past the reach.
-			if slot := column - left - int(s.first[i]); slot < s.reach {
-				s.weights[i*s.reach+slot] = float32(axis.weight(source, column) / total)
+			if slot := column - base; slot < s.reach {
+				s.weights[i*s.reach+slot] = weight / s.totals[column]
 			}
 		}
+		s.first[i] = max(base, 0)
 	}
 }
 
 // scaleRow adds the source row that starts at origin to dst.
 func (s *buildFilterStrip) scaleRow(dst []buildFilterSum, src image.RGBA64Image, origin image.Point) {
-	for i, first := range s.first {
-		pixel := src.RGBA64At(origin.X+s.source+i, origin.Y)
-		sample := buildFilterSum{float64(pixel.R), float64(pixel.G), float64(pixel.B), float64(pixel.A)}
-		sums := dst[first:][:s.reach]
-		for slot, weight := range s.weights[i*s.reach:][:s.reach] {
-			sums[slot].add(&sample, float64(weight))
+	for source := s.source; source < s.end; source += len(s.first) {
+		if s.loaded != source {
+			s.load(source)
+		}
+		for i, first := range s.first[:min(len(s.first), s.end-source)] {
+			pixel := src.RGBA64At(origin.X+source+i, origin.Y)
+			sample := buildFilterSum{float64(pixel.R), float64(pixel.G), float64(pixel.B), float64(pixel.A)}
+			sums := dst[first:][:s.reach]
+			for slot, weight := range s.weights[i*s.reach:][:s.reach] {
+				sums[slot].add(&sample, weight)
+			}
 		}
 	}
 }

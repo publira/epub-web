@@ -542,19 +542,27 @@ func TestFilterBuildRasterMatchesKernel(t *testing.T) {
 	wide := testNoise(image.Pt(4000, 5))[3]
 	compare(t, wide, image.Pt(2100, 3), false, nil)
 	compare(t, wide, image.Pt(1, 1), false, nil)
+	// Target columns that each cover more source columns than are held.
+	wide = testNoise(image.Pt(100000, 3))[3]
+	compare(t, wide, image.Pt(1, 1), false, nil)
+	compare(t, wide, image.Pt(5, 1), false, nil)
 }
 
 func TestFilterBuildRasterMemory(t *testing.T) {
-	for _, size := range []image.Point{{2000, 2000}, {40000, 100}, {100, 40000}} {
-		src := image.NewGray(image.Rectangle{Max: size})
-		canvas := size.Div(2)
+	for _, tc := range []struct{ size, canvas image.Point }{
+		{image.Pt(2000, 2000), image.Pt(1000, 1000)},
+		{image.Pt(40000, 100), image.Pt(20000, 50)},
+		{image.Pt(100, 40000), image.Pt(50, 20000)},
+		{image.Pt(4000000, 1), image.Pt(1, 1)},
+	} {
+		src, canvas := image.NewGray(image.Rectangle{Max: tc.size}), tc.canvas
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		renderBuildRaster(src, canvas, false, nil)
 		runtime.ReadMemStats(&after)
 		raster := uint64(4 * canvas.X * canvas.Y)
 		if got := after.TotalAlloc - before.TotalAlloc; got > raster+1<<20 {
-			t.Errorf("%v: allocated %d bytes for a raster of %d", size, got, raster)
+			t.Errorf("%v: allocated %d bytes for a raster of %d", tc.size, got, raster)
 		}
 	}
 }
