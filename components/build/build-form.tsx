@@ -23,7 +23,6 @@ import {
 import { flushSync } from "react-dom";
 
 import { useConversionFeedback } from "#components/editor/conversion-feedback";
-import { UploadPicker } from "#components/editor/upload-picker";
 import {
   DiscardUploads,
   UploadFeedback,
@@ -31,6 +30,7 @@ import {
 import { useConversionInput } from "#components/editor/use-conversion-input";
 import { useClientLocale } from "#components/i18n/client-messages";
 import {
+  compareBuildAssetsByName,
   compareFilesByLastModified,
   compareFilesByName,
   createBuildAsset,
@@ -40,6 +40,7 @@ import {
   validateBuildEntries,
 } from "#lib/build";
 import type {
+  BuildAsset,
   BuildEntry,
   BuildImageOptions,
   BuildSplitPolicy,
@@ -53,6 +54,11 @@ import {
 } from "#lib/build-chapters";
 import { applyBuildImport, getEmptyBuildValues } from "#lib/build-draft";
 import type { BuildImport, BuildValues } from "#lib/build-draft";
+import {
+  needsBuildFileImport,
+  readDroppedSelection,
+} from "#lib/build-file-import";
+import type { BuildSelection } from "#lib/build-file-import";
 import { getBuildPayload } from "#lib/build-payload";
 import { applyBuildPresetLimits } from "#lib/build-presets";
 import { getBuildImageQuality } from "#lib/build-quality";
@@ -67,7 +73,6 @@ import {
 import { localized, resolveEpubLanguage } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import { buildMutationFn } from "#lib/mutations";
-import type { UploadSource } from "#lib/uploads";
 import { triggerDownload, triggerURLDownload } from "#lib/utils";
 
 import {
@@ -86,6 +91,7 @@ import { SelectInput } from "../ui/select-input";
 import { TextInput } from "../ui/text-input";
 import { BuildActions, useBuildAttempts } from "./build-actions";
 import { BuildChapterControls } from "./build-chapter-controls";
+import { BuildFilePicker } from "./build-file-picker";
 import {
   BuildImportNotice,
   BuildMetadataControls,
@@ -102,6 +108,7 @@ import {
 import { PageNavigator } from "./page-navigator";
 import { ShowPageButton } from "./show-page-button";
 import { SortableImagePreviewList } from "./sortable-image-preview-list";
+import { useBuildFileImport } from "./use-build-file-import";
 import { useBuildPagePlan } from "./use-build-page-plan";
 
 const openDetails = (details: HTMLDetailsElement | null) => {
@@ -205,6 +212,7 @@ export const BuildForm = () => {
   const config = useAppConfigPromise();
   const { queue, readQueue, syncUploads, prepareUploads } =
     useConversionInput("build");
+  const { cancelImport, importFiles, isImporting } = useBuildFileImport();
 
   const getBuildClientValidationError = async (
     entries: BuildEntry[]
@@ -277,7 +285,7 @@ export const BuildForm = () => {
         value.layout === "reflowable"
           ? { mode: "original" as const }
           : getBuildViewport(value.viewport);
-      if (isSending || !viewport) {
+      if (isSending || isImporting || !viewport) {
         return;
       }
 
@@ -435,33 +443,12 @@ export const BuildForm = () => {
     form.setFieldValue("authors", nextAuthors);
   };
 
-  const handleAddBuildFiles = async (
-    files: readonly File[],
-    source: "picker" | "drop"
-  ) => {
-    if (isSubmitting) {
-      return;
-    }
-
-    const imageFiles = files.filter(isBuildImageFile);
-    if (imageFiles.length === 0) {
-      if (source === "drop") {
-        setClientValidationError(localized("build.dropImages"));
-      } else {
-        setError(localized("build.error.selectImages"));
-        setSuccess(null);
-      }
-      return;
-    }
-
+  const addImages = async (images: readonly BuildAsset[]) => {
     // Another batch, or a language switch, may come while the limits are on
     // the way, so the batch joins the draft as it is then.
     const limits = await config;
     const values = draft.read();
-    const nextAssets = [
-      ...values.buildAssets,
-      ...imageFiles.toSorted(compareFilesByName).map(createBuildAsset),
-    ];
+    const nextAssets = [...values.buildAssets, ...images];
     const limitError = validateBuildEntries(nextAssets, limits);
     if (limitError) {
       // The page list stays as it was, so this does not block its submission.
@@ -475,11 +462,60 @@ export const BuildForm = () => {
     draft.write({ ...values, buildAssets: nextAssets });
   };
 
-  const { isDragOver: isFormDragOver, dragProps } = useDrop((files) => {
-    if (fileInput.current?.disabled === false) {
-      return handleAddBuildFiles(files, "drop");
+  const handleImportFiles = async (selection: BuildSelection) => {
+    clearClientValidationBlock();
+    clearMessages();
+    const result = await importFiles(selection, () => draft.read().buildAssets);
+    if (fileInput.current) {
+      // Lets the same archive be selected again.
+      fileInput.current.value = "";
     }
-  }, isSubmitting);
+    if (result && "error" in result) {
+      setError(result.error);
+    } else if (result) {
+      await addImages(result.assets);
+    }
+  };
+
+  const handleAddBuildFiles = async (
+    selection: BuildSelection,
+    source: "picker" | "drop"
+  ) => {
+    if (isSubmitting || isImporting) {
+      return;
+    }
+    if (needsBuildFileImport(selection)) {
+      await handleImportFiles(selection);
+      return;
+    }
+
+    const imageFiles = selection.files.filter(isBuildImageFile);
+    if (imageFiles.length === 0) {
+      if (source === "drop") {
+        setClientValidationError(localized("build.dropImages"));
+      } else {
+        setError(localized("build.error.selectFiles"));
+        setSuccess(null);
+      }
+      return;
+    }
+
+    await addImages(
+      imageFiles.toSorted(compareFilesByName).map(createBuildAsset)
+    );
+  };
+
+  const { isDragOver: isFormDragOver, dragProps } = useDrop(
+    (files, transfer) => {
+      if (fileInput.current?.disabled === false) {
+        return handleAddBuildFiles(
+          readDroppedSelection(files, transfer),
+          "drop"
+        );
+      }
+    },
+    isSubmitting || isImporting
+  );
 
   const handleRemoveImage = (id: string) => {
     clearMessages();
@@ -506,7 +542,9 @@ export const BuildForm = () => {
     clearMessages();
     form.setFieldValue("buildAssets", (assets) =>
       assets.map((asset) =>
-        asset.id === id && isBuildAsset(asset) ? { ...asset, file } : asset
+        asset.id === id && isBuildAsset(asset)
+          ? { ...asset, file, path: undefined }
+          : asset
       )
     );
   };
@@ -554,14 +592,9 @@ export const BuildForm = () => {
     showPage(blank.id);
   };
 
-  const sortImages = (
-    compare: (a: UploadSource, b: UploadSource) => number
-  ) => {
+  const sortImages = (compare: (a: BuildAsset, b: BuildAsset) => number) => {
     form.setFieldValue("buildAssets", (entries) => {
-      const sorted = entries
-        .filter(isBuildAsset)
-        .toSorted((a, b) => compare(a.file, b.file))
-        .values();
+      const sorted = entries.filter(isBuildAsset).toSorted(compare).values();
       return entries.map((entry) =>
         isBuildAsset(entry) ? (sorted.next().value ?? entry) : entry
       );
@@ -691,37 +724,16 @@ export const BuildForm = () => {
             }}
           >
             {(field) => (
-              <UploadPicker
+              <BuildFilePicker
                 ref={fileInput}
                 error={field.state.meta.errors[0]?.(intl)}
+                hasPages={buildAssets.length > 0}
                 id={`${fieldId}-images`}
-                accept="image/*"
-                multiple
-                ctaText={t("build.imagePicker.cta")}
-                label={t("build.images")}
-                hasSelection={buildAssets.length > 0}
-                help={
-                  <>
-                    <p className="m-0">{t("build.imagePicker.helper")}</p>
-                    {buildAssets.length > 0 && (
-                      <p className="m-0">{t("build.dragHint")}</p>
-                    )}
-                  </>
-                }
-                limitKinds={[
-                  "requestSize",
-                  "pages",
-                  "assetSize",
-                  "imagePixels",
-                  "imageLongEdge",
-                  "timeout",
-                ]}
-                limitTitle={t("build.limits.title")}
-                selected={t("build.selectedCount", {
-                  count: imageAssets.length,
-                })}
+                imageCount={imageAssets.length}
                 disabled={isSubmitting}
-                onFilesChange={(files) => handleAddBuildFiles(files, "picker")}
+                onSelect={(selection) =>
+                  handleAddBuildFiles(selection, "picker")
+                }
               />
             )}
           </form.Field>
@@ -732,7 +744,7 @@ export const BuildForm = () => {
                   size="sm"
                   variant="outline"
                   disabled={isSubmitting}
-                  onClick={() => sortImages(compareFilesByName)}
+                  onClick={() => sortImages(compareBuildAssetsByName)}
                 >
                   {t("build.sortByName")}
                 </Button>
@@ -740,7 +752,11 @@ export const BuildForm = () => {
                   size="sm"
                   variant="outline"
                   disabled={isSubmitting}
-                  onClick={() => sortImages(compareFilesByLastModified)}
+                  onClick={() =>
+                    sortImages((a, b) =>
+                      compareFilesByLastModified(a.file, b.file)
+                    )
+                  }
                 >
                   {t("build.sortByDate")}
                 </Button>
@@ -847,6 +863,7 @@ export const BuildForm = () => {
             queue={queue}
             disabled={isSubmitting}
             onDiscard={() => {
+              cancelImport();
               readQueue()?.discardAll();
               draft.write(getEmptyBuildValues());
               setBuildImport(null);

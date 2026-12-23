@@ -120,10 +120,27 @@
       "rtl": "Right binding (RTL)"
     },
     "dragHint": "Drag a page by its handle to reorder it. With a mouse, you can also drag its thumbnail.",
-    "dropImages": "Drop image files here.",
-    "dropOverlay": "Drop image files here",
+    "dropImages": "Drop image, ZIP, or CBZ files here, or a folder.",
+    "dropOverlay": "Drop images, ZIP or CBZ files, or folders here",
     "error": {
+      "selectFiles": "Please select image, ZIP, or CBZ files.",
       "selectImages": "Please select image files."
+    },
+    "fileImport": {
+      "cancel": "Cancel import",
+      "listing": "Looking for images…",
+      "progress": "Importing images: {$completed :number} of {$total :number}",
+      "error": {
+        "encrypted": "“{$name}” is encrypted. Remove its password and try again.",
+        "imagesTooLarge": "The images to import can be up to {$size} in total.",
+        "malformed": "“{$name}” is damaged or is not a ZIP file.",
+        "noImages": "No PNG, JPEG, GIF, or WebP images were found.",
+        "tooLarge": "“{$name}” is too large to import. An archive can be up to {$size}.",
+        "tooManyFiles": "Archives and folders can hold up to {$max :number} files and folders per import.",
+        "unreadable": "Could not read “{$name}”. Select it again.",
+        "unsafePath": "“{$name}” contains unsafe file paths, so it was not imported.",
+        "unsupported": "“{$name}” uses a compression method that is not supported. Save it again as a standard ZIP file."
+      }
     },
     "pageEdits": {
       "blank": "Blank page",
@@ -185,7 +202,9 @@
       "tooNarrow": "Images must be at least two pixels wide to split."
     },
     "imagePicker": {
-      "cta": "Select or drop images",
+      "archives": "PNG, JPEG, GIF, and WebP images in ZIP files, CBZ files, and folders are added in the order of their paths. Your browser unpacks the archives, and only the images are uploaded.",
+      "cta": "Select or drop images, ZIP, or CBZ files",
+      "folder": "Select a folder",
       "helper": "Click or drag and drop to add images (multiple files allowed)"
     },
     "images": "Image files",

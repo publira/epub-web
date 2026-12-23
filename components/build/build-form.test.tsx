@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { File as NodeFile } from "node:buffer";
 import { setTimeout } from "node:timers/promises";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -11,6 +12,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
@@ -216,7 +218,9 @@ describe("build form EPUB language", () => {
 
     fireEvent.change(picker, { target: { files } });
 
-    expect(screen.getByText("Please select image files.")).toBeTruthy();
+    expect(
+      screen.getByText("Please select image, ZIP, or CBZ files.")
+    ).toBeTruthy();
     expect(submit.disabled).toBeFalsy();
 
     if (!picker.form) {
@@ -224,7 +228,9 @@ describe("build form EPUB language", () => {
     }
     fireEvent.drop(picker.form, { dataTransfer: { files } });
 
-    expect(screen.getByText("Drop image files here.")).toBeTruthy();
+    expect(
+      screen.getByText("Drop image, ZIP, or CBZ files here, or a folder.")
+    ).toBeTruthy();
     expect(submit.disabled).toBeTruthy();
   });
 
@@ -1450,7 +1456,9 @@ describe("build actions", () => {
       target: { files: [new File(["text"], "a.txt", { type: "text/plain" })] },
     });
 
-    expect(screen.getByText("Please select image files.")).toBeTruthy();
+    expect(
+      screen.getByText("Please select image, ZIP, or CBZ files.")
+    ).toBeTruthy();
     expect(screen.queryByText(staleError)).toBeNull();
   });
 
@@ -1505,6 +1513,186 @@ describe("build actions", () => {
 });
 
 const openPresets = (label = "Build presets") => openDisclosure(label);
+
+// jsdom's File has no stream() to read an archive with.
+const createArchive = (names: string[], name = "book.cbz") =>
+  new NodeFile(
+    [
+      zipSync(
+        Object.fromEntries(
+          names.map((path) => [path, new TextEncoder().encode(path)])
+        )
+      ),
+    ],
+    name
+  ) as unknown as File;
+
+const getPages = () =>
+  screen
+    .queryAllByRole("article")
+    .map((card) => card.getAttribute("aria-label"));
+
+const isSubmitDisabled = () =>
+  screen.getByRole<HTMLButtonElement>("button", {
+    name: "Generate and download EPUB",
+  }).disabled;
+
+const selectFiles = (input: HTMLInputElement, files: File[]) =>
+  act(() => fireEvent.change(input, { target: { files } }));
+
+const waitForImport = () =>
+  waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Cancel import" })).toBeNull();
+  });
+
+describe("build file import", () => {
+  beforeEach(() => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(HTMLInputElement.prototype, "webkitdirectory");
+  });
+
+  it("adds the images of an archive after the current pages and sorts by path", async () => {
+    await renderBuildForm("en");
+    await addImages("z.png");
+    await selectFiles(getImagePicker(), [
+      createArchive(["b/1.png", "a/10.png", "a/2.png", "notes.txt"]),
+    ]);
+    await waitForImport();
+
+    expect(getPages()).toStrictEqual(["z.png", "2.png", "10.png", "1.png"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sort by name" }));
+
+    expect(getPages()).toStrictEqual(["2.png", "10.png", "1.png", "z.png"]);
+  });
+
+  it("submits the images of an archive and not the archive", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json({ code: "build_failed", message: "" }, { status: 400 })
+      );
+    vi.stubGlobal("fetch", fetcher);
+    await renderBuildForm("en");
+    await selectFiles(getImagePicker(), [createArchive(["b.png", "a.png"])]);
+    await waitForImport();
+    await act(() =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Generate and download EPUB" })
+      )
+    );
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    const body = fetcher.mock.calls[0]?.[1]?.body as FormData;
+
+    expect(
+      [...body.values()].flatMap((value) =>
+        typeof value === "string" ? [] : [value.name]
+      )
+    ).toStrictEqual(["a.png", "b.png"]);
+  });
+
+  it("imports a dropped archive", async () => {
+    await renderBuildForm("en");
+    const { form } = getImagePicker();
+    if (!form) {
+      throw new Error("Expected the image picker to have a form");
+    }
+    await act(() =>
+      fireEvent.drop(form, {
+        dataTransfer: { files: [createArchive(["1.png"])] },
+      })
+    );
+    await waitForImport();
+
+    expect(getPages()).toStrictEqual(["1.png"]);
+  });
+
+  it("offers a folder where the browser can select one", async () => {
+    Object.defineProperty(HTMLInputElement.prototype, "webkitdirectory", {
+      configurable: true,
+      value: false,
+    });
+    await renderBuildForm("en");
+    const file = new File(["1"], "1.png", { type: "image/png" });
+    Object.defineProperty(file, "webkitRelativePath", {
+      value: "book/1.png",
+    });
+    const input = document.querySelector<HTMLInputElement>(
+      "input[webkitdirectory]"
+    );
+    if (!input) {
+      throw new Error("Expected a folder input");
+    }
+
+    expect(
+      screen.getByRole("button", { name: "Select a folder" })
+    ).toBeTruthy();
+
+    await selectFiles(input, [file]);
+    await waitForImport();
+
+    expect(getPages()).toStrictEqual(["1.png"]);
+  });
+
+  it("keeps the pages and their submission when an import fails", async () => {
+    await renderBuildForm("en", undefined, { maxPages: 2 });
+    await addImages("1.png");
+    await selectFiles(getImagePicker(), [createArchive(["2.png", "3.png"])]);
+    await waitForImport();
+
+    expect(screen.getByText("An EPUB can have up to 2 pages.")).toBeTruthy();
+
+    await selectFiles(getImagePicker(), [
+      new NodeFile(["damaged"], "bad.zip") as unknown as File,
+    ]);
+    await waitForImport();
+
+    expect(
+      screen.getByText("“bad.zip” is damaged or is not a ZIP file.")
+    ).toBeTruthy();
+    expect(getPages()).toStrictEqual(["1.png"]);
+    expect(isSubmitDisabled()).toBeFalsy();
+  });
+
+  it("cancels an import across a language switch and leaves the pages alone", async () => {
+    const switchLocale = await renderBuildForm("en");
+    await addImages("1.png");
+    const archive = createArchive(["2.png"]);
+    const slice = archive.slice.bind(archive);
+    const reading = Promise.withResolvers<undefined>();
+    vi.spyOn(archive, "slice").mockImplementation((...range) => {
+      const blob = slice(...range);
+      vi.spyOn(blob, "arrayBuffer").mockImplementation(async () => {
+        await reading.promise;
+        return await slice(...range).arrayBuffer();
+      });
+      return blob;
+    });
+    await selectFiles(getImagePicker(), [archive]);
+
+    expect(screen.getAllByText("Looking for images…")).toHaveLength(2);
+    expect(getImagePicker().disabled).toBeTruthy();
+    expect(isSubmitDisabled()).toBeTruthy();
+
+    await switchLocale("ja");
+    fireEvent.click(
+      screen.getByRole("button", { name: "取り込みをキャンセル" })
+    );
+    await act(() => reading.resolve(undefined));
+    await switchLocale("en");
+    await waitForImport();
+
+    expect(getPages()).toStrictEqual(["1.png"]);
+    expect(isSubmitDisabled()).toBeFalsy();
+  });
+});
 
 describe("build presets", () => {
   afterEach(() => {

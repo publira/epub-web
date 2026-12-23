@@ -5,7 +5,8 @@ interface FilePickerProps extends Omit<React.ComponentProps<"input">, "type"> {
   ctaText: string;
   helperText?: string;
   onFileChange?: (file: File | null) => void;
-  onFilesChange?: (files: File[]) => void;
+  /** A drop also passes its transfer, readable until the handler awaits. */
+  onFilesChange?: (files: File[], transfer?: DataTransfer) => void;
 }
 
 export const FilePicker = ({
@@ -22,12 +23,12 @@ export const FilePicker = ({
   const [isDragOver, setIsDragOver] = useState(false);
 
   const applyFiles = useCallback(
-    (files: File[]) => {
+    (files: File[], transfer?: DataTransfer) => {
       if (disabled) {
         return;
       }
       if (multiple) {
-        onFilesChange?.(files);
+        onFilesChange?.(files, transfer);
         return;
       }
 
@@ -80,7 +81,7 @@ export const FilePicker = ({
     (event) => {
       event.preventDefault();
       setIsDragOver(false);
-      applyFiles([...(event.dataTransfer.files ?? [])]);
+      applyFiles([...(event.dataTransfer.files ?? [])], event.dataTransfer);
     },
     [applyFiles]
   );

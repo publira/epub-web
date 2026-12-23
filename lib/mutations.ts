@@ -14,6 +14,7 @@ import type { BuildViewport } from "./build-viewport";
 import type { AppConfig } from "./config";
 import { formatMiBFromBytes, formatSecondsFromMs } from "./format";
 import type { AppIntl, LocalizedText, MessageKey } from "./i18n";
+import { imageMimeTypes } from "./image";
 import { inspectionSchema } from "./inspection";
 import type { Inspection } from "./inspection";
 import { extractMetadataSchema, extractedPageSchema } from "./publication";
@@ -34,14 +35,6 @@ export type ExtractedImage = {
   /** Original extraction index when draft recovery removes an image. */
   sourceIndex?: number;
 } & ({ blob: Blob } | { source: StoredImage });
-
-const imageMimeTypes: Record<string, string> = {
-  gif: "image/gif",
-  jpeg: "image/jpeg",
-  jpg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-};
 
 const parseExtractImageMimeTypes = (
   encodedMimeTypes: string | null

@@ -13,6 +13,7 @@ import {
   BuildResultDownload,
   useDownloadableResult,
 } from "./build-result-download";
+import { useBuildFileImport } from "./use-build-file-import";
 import type { BuildPagePlan } from "./use-build-page-plan";
 
 interface BuildFailure {
@@ -80,6 +81,7 @@ export const BuildActions = ({
 }: BuildActionsProps) => {
   const t = useClientMessages("build");
   const { failure, generated } = useBuildAttempts();
+  const { isImporting } = useBuildFileImport();
   const output = useDownloadableResult(queue);
   const stale = {
     error:
@@ -102,7 +104,7 @@ export const BuildActions = ({
         <p className="m-0 text-muted-foreground">{formatPlanCounts(t, plan)}</p>
       </div>
       <div className="grid sm:max-lg:col-span-1!">
-        <ConversionSubmit disabled={disabled} pending={pending}>
+        <ConversionSubmit disabled={disabled || isImporting} pending={pending}>
           {t(pending ? "submitting" : "submit")}
         </ConversionSubmit>
       </div>

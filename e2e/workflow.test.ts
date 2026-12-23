@@ -2,7 +2,9 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { zipSync } from "fflate";
 
+import { png } from "../integration/fixtures";
 import {
   addImages,
   expectNoHorizontalOverflow,
@@ -154,6 +156,27 @@ test("edits mixed-aspect images and downloads the EPUB", async ({ page }) => {
 
   expect(epub.name).toBe("Mobile.epub");
   await expect(page.getByText(/^Downloaded the EPUB/u)).toBeVisible();
+});
+
+test("imports a ZIP archive", async ({ page }) => {
+  await openEditor(page, "build");
+  await page.getByRole("button", { name: /^Image files/u }).setInputFiles({
+    buffer: Buffer.from(
+      zipSync({
+        "__MACOSX/._1.png": new Uint8Array(4),
+        "book/10.png": png(400, 600),
+        "book/2.png": png(600, 400),
+      })
+    ),
+    mimeType: "application/zip",
+    name: "book.zip",
+  });
+
+  await expect.poll(() => pageOrder(page)).toEqual(["2.png", "10.png"]);
+
+  await expectPagePreviews(page, 2);
+  await expectNoHorizontalOverflow(page);
+  await expectUsableTouchTargets(page);
 });
 
 test("extracts a generated EPUB into an existing draft", async ({ page }) => {

@@ -1,5 +1,14 @@
 import type { Dimensions } from "./build-viewport";
 
+/** The image formats the server decodes, by filename extension. */
+export const imageMimeTypes: Record<string, string> = {
+  gif: "image/gif",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+
 export const getResizedImageDimensions = (
   { width, height }: Dimensions,
   maxDimension: number

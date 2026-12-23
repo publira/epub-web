@@ -208,7 +208,12 @@ describe(DraftRecovery, () => {
     previous.set("build.values", {
       ...getEmptyBuildValues(),
       buildAssets: [
-        { file: page, id: "first", options: { split: "keep", rotation: 90 } },
+        {
+          file: page,
+          id: "first",
+          options: { split: "keep", rotation: 90 },
+          path: "book.cbz/ch1/page.png",
+        },
         { id: "blank", options: { background: "#aabbcc", placement: "left" } },
         { file: new File(["image"], "pending.png"), id: "second", options: {} },
         { file: new File(["image"], "another.png"), id: "third", options: {} },
@@ -264,7 +269,11 @@ describe(DraftRecovery, () => {
     });
     expect(drafts.get("build.values")).toMatchObject({
       buildAssets: [
-        { id: "first", options: { split: "keep", rotation: 90 } },
+        {
+          id: "first",
+          options: { split: "keep", rotation: 90 },
+          path: "book.cbz/ch1/page.png",
+        },
         { id: "blank", options: { background: "#aabbcc", placement: "left" } },
       ],
     });

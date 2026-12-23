@@ -15,6 +15,8 @@ interface UploadPickerProps extends Omit<
   ComponentProps<typeof FilePicker>,
   "helperText"
 > {
+  /** Another way to choose files, next to the drop target. */
+  action?: ReactNode;
   error?: string;
   hasSelection: boolean;
   help: ReactNode;
@@ -27,6 +29,7 @@ interface UploadPickerProps extends Omit<
 }
 
 const UploadPickerContent = ({
+  action,
   className,
   error,
   hasSelection,
@@ -80,21 +83,24 @@ const UploadPickerContent = ({
           {selected}
         </p>
       </div>
-      <div className="relative">
-        <FilePicker
-          {...props}
-          aria-describedby={descriptionIds || undefined}
-          aria-invalid={error ? true : undefined}
-          aria-labelledby={labelId}
-          aria-required="true"
-          className={cn(
-            "py-3 focus-within:ring-2 focus-within:ring-ring",
-            !hasSelection && "md:grid md:min-h-36 md:place-items-center",
-            className
-          )}
-          id={id}
-        />
-        {uploadBar}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="relative min-w-0 flex-1">
+          <FilePicker
+            {...props}
+            aria-describedby={descriptionIds || undefined}
+            aria-invalid={error ? true : undefined}
+            aria-labelledby={labelId}
+            aria-required="true"
+            className={cn(
+              "py-3 focus-within:ring-2 focus-within:ring-ring",
+              !hasSelection && "md:grid md:min-h-36 md:place-items-center",
+              className
+            )}
+            id={id}
+          />
+          {uploadBar}
+        </div>
+        {action}
       </div>
       {error && (
         <p className="m-0 text-sm font-medium text-destructive" id={errorId}>
