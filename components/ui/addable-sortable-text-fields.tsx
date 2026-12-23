@@ -1,6 +1,5 @@
 import {
   DndContext,
-  KeyboardSensor,
   PointerSensor,
   closestCenter,
   useSensor,
@@ -21,6 +20,7 @@ import { useCallback, useId } from "react";
 import { useClientMessages } from "#components/i18n/client-messages";
 
 import { Button } from "./button";
+import { SortableKeyboardSensor } from "./sortable-keyboard-sensor";
 import { TextInput } from "./text-input";
 import { useSortableAccessibility } from "./use-sortable-accessibility";
 
@@ -155,7 +155,7 @@ export const AddableSortableTextFields = ({
         distance: 8,
       },
     }),
-    useSensor(KeyboardSensor, {
+    useSensor(SortableKeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     })
   );

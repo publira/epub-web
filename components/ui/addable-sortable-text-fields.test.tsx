@@ -140,6 +140,47 @@ describe("sortable text fields", () => {
     expect(onReorder).toHaveBeenCalledWith([items[1], items[0]]);
   });
 
+  it("follows the keys pressed before the pick-up has settled", () => {
+    const onReorder = vi.fn<(items: SortableTextFieldItem[]) => void>();
+    const items = [
+      { id: "author-a", value: "Alice" },
+      { id: "author-b", value: "Bob" },
+    ];
+    render(
+      <AddableSortableTextFields
+        addButtonLabel="Add"
+        items={items}
+        label="Authors"
+        onAdd={vi.fn<() => void>()}
+        onChange={vi.fn<(id: string, value: string) => void>()}
+        onRemove={vi.fn<(id: string) => void>()}
+        onReorder={onReorder}
+      />,
+      { wrapper: TestIntlProvider }
+    );
+    const [alice, bob] = ["Alice", "Bob"].map((name) =>
+      screen.getByRole("button", { name: `Change the order of ${name}` })
+    );
+    for (const [index, handle] of [alice, bob].entries()) {
+      vi.spyOn(
+        handle.parentElement as HTMLElement,
+        "getBoundingClientRect"
+      ).mockReturnValue(new DOMRect(0, index * 40, 100, 30));
+    }
+
+    // No timer runs in between, as when the browser has the keys queued.
+    fireEvent.keyDown(alice, { code: "Space" });
+    fireEvent.keyDown(alice, { code: "ArrowDown" });
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "Dragging Alice. Position 2 of 2."
+    );
+
+    fireEvent.keyDown(alice, { code: "Space" });
+
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith([items[1], items[0]]);
+  });
+
   it("disables structural actions while a field group is disabled", () => {
     render(
       <AddableSortableTextFields
