@@ -4,11 +4,32 @@ import { localized } from "./i18n";
 import type { LocalizedText } from "./i18n";
 import type { UploadSource } from "./uploads";
 
+/**
+ * Orders relative paths naturally, one folder level at a time. Names that only
+ * differ in case or leading zeros have a fixed order as well.
+ */
+export const compareBuildPaths = (a: string, b: string): number => {
+  const left = a.split("/");
+  const right = b.split("/");
+  for (const [index, name] of left.entries()) {
+    const other = right[index];
+    if (other === undefined) {
+      return 1;
+    }
+    if (name !== other) {
+      return (
+        name.localeCompare(other, undefined, {
+          numeric: true,
+          sensitivity: "base",
+        }) || (name < other ? -1 : 1)
+      );
+    }
+  }
+  return left.length - right.length;
+};
+
 export const compareFilesByName = (a: UploadSource, b: UploadSource): number =>
-  a.name.localeCompare(b.name, undefined, {
-    numeric: true,
-    sensitivity: "base",
-  });
+  compareBuildPaths(a.name, b.name);
 
 export const compareFilesByLastModified = (
   a: UploadSource,
@@ -38,6 +59,8 @@ export interface BuildAsset {
   importKey?: string;
   file: UploadSource;
   options: BuildImageOptions;
+  /** Where an archive or a folder held the file, which orders it by name. */
+  path?: string;
 }
 
 export interface BuildBlank {
@@ -60,6 +83,9 @@ export const createBuildAsset = (file: UploadSource): BuildAsset => ({
   ...createBuildBlank(),
 });
 
+export const compareBuildAssetsByName = (a: BuildAsset, b: BuildAsset) =>
+  compareBuildPaths(a.path ?? a.file.name, b.path ?? b.file.name);
+
 export const isBuildImageFile = (file: File): boolean =>
   file.type.startsWith("image/") ||
   /\.(?<ext>png|jpe?g|gif|webp|avif|bmp|svg)$/iu.test(file.name);
@@ -75,16 +101,21 @@ export const getBuildBlankPages = (entries: BuildEntry[]) => {
   });
 };
 
+/** A page list entry, or what is known of one before its file is read. */
+export type BuildEntrySize = BuildBlank | { file: { size: number } };
+
 /** Checks a whole page list, blank pages included, against the limits. */
 export const validateBuildEntries = (
-  entries: BuildEntry[],
+  entries: readonly BuildEntrySize[],
   options: Pick<AppConfig, "maxAssetBytes" | "maxPages" | "maxUploadMB">
 ): LocalizedText | null => {
   if (options.maxPages > 0 && entries.length > options.maxPages) {
     return localized("error.pageLimit.known", { max: options.maxPages });
   }
 
-  const files = entries.filter(isBuildAsset).map(({ file }) => file);
+  const files = entries.flatMap((entry) =>
+    "file" in entry ? [entry.file] : []
+  );
 
   if (options.maxUploadMB > 0) {
     const maxUploadBytes = options.maxUploadMB * 1024 * 1024;

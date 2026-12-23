@@ -21,15 +21,23 @@ interface RecoveryNoticeProps {
   expires: string;
 }
 
-const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
-  const t = useClientMessages();
-  const resumeWarning = useId();
-  const { busy, error, status } = view;
+/** True while an operation runs whose result would join the editor. */
+const useEditorBusy = () => {
   const [building] = useDraftState("build.isSending", false);
   const [extracting] = useDraftState("extract.isSending", false);
   const [inspecting] = useDraftState("extract.inspecting", false);
   const [downloading] = useDraftState("extract.downloading", false);
-  const editorBusy = building || extracting || inspecting || downloading;
+  const [fileImport] = useDraftState<object | null>("build.fileImport", null);
+  return (
+    building || extracting || inspecting || downloading || fileImport !== null
+  );
+};
+
+const DraftOffer = ({ recovery, view, expires }: RecoveryNoticeProps) => {
+  const t = useClientMessages();
+  const resumeWarning = useId();
+  const { busy, error, status } = view;
+  const editorBusy = useEditorBusy();
   const resumable = !status?.deleting && !view.incompatible;
   const handleResume = recovery.resume;
   const handleDiscard = recovery.discard;

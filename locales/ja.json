@@ -120,10 +120,27 @@
       "rtl": "右綴じ (RTL)"
     },
     "dragHint": "ハンドルをドラッグしてページの順序を変更できます。マウスではサムネイルもドラッグできます。",
-    "dropImages": "画像ファイルをドロップしてください。",
-    "dropOverlay": "ここに画像ファイルをドロップ",
+    "dropImages": "画像、ZIP、CBZファイル、またはフォルダーをドロップしてください。",
+    "dropOverlay": "ここに画像、ZIP、CBZ、フォルダーをドロップ",
     "error": {
+      "selectFiles": "画像、ZIP、CBZファイルを選択してください。",
       "selectImages": "画像ファイルを選択してください。"
+    },
+    "fileImport": {
+      "cancel": "取り込みをキャンセル",
+      "listing": "画像を探しています…",
+      "progress": "画像を取り込み中: {$total :number}件中{$completed :number}件",
+      "error": {
+        "encrypted": "「{$name}」は暗号化されています。パスワードを解除してからもう一度お試しください。",
+        "imagesTooLarge": "取り込める画像は合計 {$size} までです。",
+        "malformed": "「{$name}」は破損しているか、ZIPファイルではありません。",
+        "noImages": "PNG、JPEG、GIF、WebPの画像が見つかりませんでした。",
+        "tooLarge": "「{$name}」は大きすぎるため取り込めません。圧縮ファイルは1つあたり最大 {$size} です。",
+        "tooManyFiles": "圧縮ファイルやフォルダーの中身は、一度に合計 {$max :number} 件まで取り込めます。",
+        "unreadable": "「{$name}」を読み取れませんでした。もう一度選択してください。",
+        "unsafePath": "「{$name}」に安全でないファイルパスが含まれているため、取り込みませんでした。",
+        "unsupported": "「{$name}」は対応していない圧縮方式を使用しています。標準的なZIP形式で保存し直してください。"
+      }
     },
     "pageEdits": {
       "blank": "空白ページ",
@@ -185,7 +202,9 @@
       "tooNarrow": "分割するには画像の幅が2ピクセル以上必要です。"
     },
     "imagePicker": {
-      "cta": "画像を選択またはドロップ",
+      "archives": "圧縮ファイル（ZIP、CBZ）やフォルダーに含まれる画像（PNG、JPEG、GIF、WebP）をパスの順に追加します。圧縮ファイルはブラウザー内で展開し、画像だけをアップロードします。",
+      "cta": "画像、ZIP、CBZを選択またはドロップ",
+      "folder": "フォルダーを選択",
       "helper": "クリックまたはドラッグ＆ドロップで画像を追加（複数選択可）"
     },
     "images": "画像ファイル",

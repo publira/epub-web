@@ -1,9 +1,12 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, unzipSync, zipSync } from "fflate";
 
+import { png } from "../integration/fixtures";
 import {
   addImages,
   expectNoHorizontalOverflow,
@@ -61,6 +64,75 @@ test("lays eight mixed images out in rows and counts the pages of the EPUB", asy
   const download = await downloading;
 
   expect(countSpineItems(await readFile(await download.path()))).toBe(10);
+});
+
+const nestedBook = {
+  "ch1/1.png": png(400, 600),
+  "ch1/10.png": png(400, 600),
+  "ch1/2.png": png(400, 600),
+  "ch2/3.png": png(400, 600),
+  "notes.txt": new TextEncoder().encode("notes"),
+};
+const nestedOrder = ["1.png", "2.png", "10.png", "3.png"];
+
+test("builds an EPUB from a CBZ archive", async ({ page }) => {
+  await openEditor(page, "build");
+  await page.getByRole("button", { name: /^Image files/u }).setInputFiles({
+    buffer: Buffer.from(zipSync(nestedBook)),
+    mimeType: "",
+    name: "book.cbz",
+  });
+
+  await expect.poll(() => pageOrder(page)).toEqual(nestedOrder);
+
+  const downloading = page.waitForEvent("download");
+  await generateButton(page).click();
+  const download = await downloading;
+
+  expect(countSpineItems(await readFile(await download.path()))).toBe(4);
+});
+
+test("imports a folder with its subfolders", async ({ page }) => {
+  const parent = await mkdtemp(path.join(tmpdir(), "epub-web-"));
+  try {
+    for (const [name, content] of Object.entries(nestedBook)) {
+      const file = path.join(parent, "book", name);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, content);
+    }
+    await openEditor(page, "build");
+
+    await test.step("select the folder", async () => {
+      const choosing = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Select a folder" }).click();
+      const chooser = await choosing;
+      await chooser.setFiles(path.join(parent, "book"));
+
+      await expect.poll(() => pageOrder(page)).toEqual(nestedOrder);
+    });
+
+    await test.step("drop the folder", async () => {
+      const client = await page.context().newCDPSession(page);
+      for (const type of ["dragEnter", "dragOver", "drop"] as const) {
+        await client.send("Input.dispatchDragEvent", {
+          data: {
+            dragOperationsMask: 1,
+            files: [path.join(parent, "book")],
+            items: [],
+          },
+          type,
+          x: 300,
+          y: 300,
+        });
+      }
+
+      await expect
+        .poll(() => pageOrder(page))
+        .toEqual([...nestedOrder, ...nestedOrder]);
+    });
+  } finally {
+    await rm(parent, { force: true, recursive: true });
+  }
 });
 
 test("reorders pages across rows with the mouse and the keyboard", async ({

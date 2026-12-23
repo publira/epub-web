@@ -58,7 +58,8 @@ const unlockScroll = () => {
 };
 
 export const useDrop = (
-  onDropFiles: (files: readonly File[]) => void,
+  /** The transfer is only readable until the handler first awaits. */
+  onDropFiles: (files: readonly File[], transfer: DataTransfer) => void,
   disabled = false
 ): {
   isDragOver: boolean;
@@ -126,7 +127,7 @@ export const useDrop = (
         return;
       }
 
-      onDropFiles([...(event.dataTransfer.files ?? [])]);
+      onDropFiles([...(event.dataTransfer.files ?? [])], event.dataTransfer);
     },
     [disabled, onDropFiles]
   );

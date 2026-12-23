@@ -4,7 +4,7 @@ A web application that builds EPUB files from images and extracts the images fro
 
 ## Features
 
-- **Build**: Generates a fixed-layout EPUB from multiple image files. Preview a uniform page size chosen automatically or set it yourself. You can also keep each page's original size.
+- **Build**: Generates a fixed-layout EPUB from multiple image files. Select images, ZIP or CBZ archives, or a folder. The browser unpacks archives and uploads only their PNG, JPEG, GIF, and WebP images, in the order of their paths. Preview a uniform page size chosen automatically or set it yourself. You can also keep each page's original size.
 - **Extract**: Inspects an existing EPUB for reader compatibility and extracts its images as a ZIP file.
 
 The interface is available in English and Japanese. On the first visit it follows the browser's language setting (`Accept-Language`). A language chosen from the on-screen language menu or with `/?lang=ja` or `/?lang=en` is reflected in the URL's `lang` parameter and saved in the `epub-web-locale` cookie for a year, so the server renders later visits in it.

@@ -33,7 +33,8 @@ describe("file picker", () => {
   });
 
   it("passes every selected or dropped file in multiple mode", () => {
-    const onFilesChange = vi.fn<(files: File[]) => void>();
+    const onFilesChange =
+      vi.fn<(files: File[], transfer?: DataTransfer) => void>();
     const first = new File(["first"], "001.png", { type: "image/png" });
     const second = new File(["second"], "002.png", { type: "image/png" });
 
@@ -61,8 +62,16 @@ describe("file picker", () => {
       dataTransfer: { files: [second] },
     });
 
-    expect(onFilesChange).toHaveBeenNthCalledWith(1, [first, second]);
-    expect(onFilesChange).toHaveBeenNthCalledWith(2, [second]);
+    expect(onFilesChange).toHaveBeenNthCalledWith(
+      1,
+      [first, second],
+      undefined
+    );
+    expect(onFilesChange).toHaveBeenNthCalledWith(
+      2,
+      [second],
+      expect.objectContaining({ files: [second] })
+    );
     expect(dropTarget?.className).not.toContain("ring-2");
   });
 

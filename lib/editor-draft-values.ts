@@ -68,6 +68,7 @@ const savedBuildAsset = z.object({
     rotation: z.literal(buildRotations).optional(),
     split: z.enum(["auto", "keep", "split"]).optional(),
   }),
+  path: z.string().optional().catch(undefined),
 });
 
 const savedBuildBlank = z.strictObject({
