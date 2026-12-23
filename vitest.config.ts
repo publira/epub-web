@@ -7,7 +7,7 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          exclude: ["integration/**", "node_modules/**"],
+          exclude: ["e2e/**", "integration/**", "node_modules/**"],
           include: ["**/*.test.{ts,tsx}"],
           name: "unit",
         },

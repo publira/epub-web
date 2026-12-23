@@ -17,6 +17,7 @@
     "fix": "ultracite fix",
     "start": "next start",
     "test": "vitest run --project unit",
+    "test:e2e": "playwright test",
     "test:integration": "vitest run --project integration",
     "test:watch": "vitest --project unit",
     "typecheck": "next typegen && tsc --noEmit"
@@ -41,6 +42,7 @@
   },
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
+    "@playwright/test": "1.66.1",
     "@publira/commitlint-config": "0.1.1",
     "@publira/design-tokens": "1.1.0",
     "@tailwindcss/turbopack": "4.3.5",
