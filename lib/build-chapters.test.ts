@@ -61,6 +61,7 @@ describe("build chapters", () => {
       parentId: "chapter",
       title: "Section",
     };
+
     expect(
       removeChapterMarker([part, chapter, section], chapter)
     ).toStrictEqual([part, { ...section, parentId: "part" }]);
@@ -94,6 +95,7 @@ describe("build chapters", () => {
   it("counts UTF-8 bytes against both the title and aggregate limits", () => {
     const title = "é".repeat(maxChapterTitleBytes / 2);
     const entries = Array.from({ length: 16 }, () => ({ depth: 0, title }));
+
     expect(chapterTitlesFit(entries)).toBeTruthy();
     expect(
       chapterTitlesFit([...entries, { depth: 0, title: "a" }])

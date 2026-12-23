@@ -123,13 +123,19 @@ describe("sortable text fields", () => {
     expect(alice.getAttribute("aria-describedby")).toBe(
       screen.getByText(/矢印キーで移動できます。/u).id
     );
+
     const live = screen.getByRole("status");
     fireEvent.keyDown(alice, { code: "Space" });
+
     expect(live.textContent).toBe("Alice を移動中です。2件中1番目です。");
+
     await act(() => setTimeout(0));
     fireEvent.keyDown(alice, { code: "ArrowDown" });
+
     expect(live.textContent).toBe("Alice を移動中です。2件中2番目です。");
+
     fireEvent.keyDown(alice, { code: "Enter" });
+
     expect(live.textContent).toBe("Alice を2件中2番目に移動しました。");
     expect(onReorder).toHaveBeenCalledWith([items[1], items[0]]);
   });

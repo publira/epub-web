@@ -65,6 +65,7 @@ describe("language switcher", () => {
     const languageLinks = links.props.filter(
       (props) => props.hrefLang !== undefined
     );
+
     expect(languageLinks.length).toBeGreaterThan(0);
     expect(
       languageLinks.every((props) => props.prefetch === false)

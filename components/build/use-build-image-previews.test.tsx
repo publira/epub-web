@@ -46,6 +46,7 @@ describe("build image preview lifecycle", () => {
         "blob:second"
       );
     });
+
     expect(createObjectURL).toHaveBeenCalledTimes(2);
 
     rerender(<PreviewsProbe assets={[assets[1]]} />);
@@ -55,6 +56,7 @@ describe("build image preview lifecycle", () => {
         "001.png"
       );
     });
+
     expect(createObjectURL).toHaveBeenCalledTimes(2);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:first");
   });

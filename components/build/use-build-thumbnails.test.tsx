@@ -54,6 +54,7 @@ describe(useBuildThumbnails, () => {
       expect(result.current.size).toBe(2);
     });
     const firstThumbnail = result.current.get(first.file);
+
     expect({
       sizes: vi.mocked(getBuildThumbnail).mock.calls.map((call) => call[2]),
       urls: firstThumbnail?.urls,
@@ -66,6 +67,7 @@ describe(useBuildThumbnails, () => {
     });
 
     rerender({ previews: [second, first] });
+
     expect({
       cached: result.current.get(first.file) === firstThumbnail,
       decodes: vi.mocked(getBuildThumbnail).mock.calls.length,
@@ -73,8 +75,11 @@ describe(useBuildThumbnails, () => {
     }).toStrictEqual({ cached: true, decodes: 2, urls: 2 });
 
     rerender({ previews: [second] });
+
     expect(result.current.has(first.file)).toBeFalsy();
+
     unmount();
+
     expect(revokeObjectURL.mock.calls).toStrictEqual([
       ["blob:first-thumbnail"],
       ["blob:second-thumbnail"],
@@ -96,6 +101,7 @@ describe(useBuildThumbnails, () => {
     });
     const signal = vi.mocked(getBuildThumbnail).mock.lastCall?.[3];
     rerender({ previews: [] });
+
     expect(signal?.aborted).toBeTruthy();
 
     await act(async () => {
@@ -103,6 +109,7 @@ describe(useBuildThumbnails, () => {
       resolve({ dimensions, oriented: thumbnail, original: thumbnail });
       await promise;
     });
+
     expect(result.current.size).toBe(0);
     expect(createObjectURL).not.toHaveBeenCalled();
   });

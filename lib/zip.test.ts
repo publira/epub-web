@@ -10,6 +10,7 @@ describe("zipAsync()", () => {
     });
 
     const extracted = await unzipAsync(archive);
+
     expect(new TextDecoder().decode(extracted["notes/readme.txt"])).toBe(
       "hello async zip"
     );
@@ -23,6 +24,7 @@ describe("unzipAsync()", () => {
     });
 
     const result = await unzipAsync(zipped);
+
     expect(new TextDecoder().decode(result["a.txt"])).toBe("hello");
   }, 1000);
 

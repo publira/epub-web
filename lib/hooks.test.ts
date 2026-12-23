@@ -131,6 +131,7 @@ describe("hooks", () => {
 
     await waitFor(() => {
       const text = screen.getByTestId("dimensions").textContent;
+
       expect(text).toBe('{"a":"10x20","b":"30x40"}');
     });
 
@@ -158,6 +159,7 @@ describe("hooks", () => {
 
     await waitFor(() => {
       const text = screen.getByTestId("dimensions").textContent;
+
       expect(text).toBe('{"bad":"-"}');
     });
   }, 1000);
@@ -169,15 +171,20 @@ describe("hooks", () => {
     render(createElement(DropProbe, { onDropFiles }));
 
     const dropzone = screen.getByTestId("dropzone");
+
     expect(dropzone.textContent).toBe("idle");
 
     fireEvent.dragEnter(dropzone, { dataTransfer: { files: [file] } });
+
     expect(dropzone.textContent).toBe("over");
 
     fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
+
     expect(dropzone.textContent).toBe("idle");
     expect(onDropFiles).toHaveBeenCalledOnce();
+
     const dropped = onDropFiles.mock.calls[0]?.[0];
+
     expect(dropped).toStrictEqual([file]);
   }, 1000);
 
@@ -215,6 +222,7 @@ describe("hooks", () => {
     });
 
     unmount();
+
     expect(document.body.style.overflow).toBe("");
   }, 1000);
 
@@ -253,6 +261,7 @@ describe("hooks", () => {
     });
 
     unmount();
+
     expect(document.body.style.overflow).toBe("");
   }, 1000);
 });

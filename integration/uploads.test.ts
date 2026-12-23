@@ -111,8 +111,11 @@ const mebibyte = 1024 * 1024;
 const getDownload = async (response: Response) => {
   expect(response.headers.get("content-type")).toBe("application/json");
   expect(response.headers.get("cache-control")).toBe("private, no-store");
+
   const body = await response.text();
+
   expect(body.length).toBeLessThan(4096);
+
   return JSON.parse(body) as {
     asset?: string;
     filename: string;
@@ -138,8 +141,11 @@ interface Extraction {
 const readExtraction = async (res: Response) => {
   expect(res.headers.get("content-type")).toBe("application/json");
   expect(res.headers.get("X-EPUB-Image-MIME-Types")).toBeNull();
+
   const body = await res.text();
+
   expect(body.length).toBeLessThan(4096);
+
   return JSON.parse(body) as Extraction;
 };
 
@@ -175,6 +181,7 @@ describe.runIf(configured).each([
   };
 
   const visit = () => requireSuccess(fetch(`${server.url}/?lang=en`));
+
   beforeAll(async () => {
     server = await startServer({
       EPUB_WEB_GCS_PRESIGN_TTL: "60s",
@@ -243,6 +250,7 @@ describe.runIf(configured).each([
     session = cookie
   ) => {
     expect(grant.encryption).toBe(encrypted ? 1 : undefined);
+
     return encrypted
       ? encrypt(await getKey(project, session), project, grant.id, image)
       : image;
@@ -259,7 +267,9 @@ describe.runIf(configured).each([
       )
     );
     const confirmed = await requireSuccess(post("/v1/uploads/confirm", refs));
+
     await expect(confirmed.json()).resolves.toStrictEqual(refs.assets);
+
     return refs;
   };
 
@@ -284,6 +294,7 @@ describe.runIf(configured).each([
 
   it("sets a private, authenticated cookie on the first visit", async () => {
     const response = await visit();
+
     expect(cookieHeader(response)).toMatch(/HttpOnly; Secure; SameSite=Lax/u);
     expect(response.headers.get("cache-control")).toContain("private");
     expect(cookie).not.toBe(foreignCookie);
@@ -329,6 +340,7 @@ describe.runIf(configured).each([
     const resumed = await requireSuccess(
       request("POST", { resume: savedVersion })
     );
+
     expect({
       reopened: await reopened.json(),
       restored: await resumed.json(),
@@ -343,6 +355,7 @@ describe.runIf(configured).each([
       },
       cacheControl: "private, no-store",
     });
+
     const foreign = status(post(path, { resume: savedVersion }, foreignCookie));
 
     const built = await getDownload(
@@ -384,6 +397,7 @@ describe.runIf(configured).each([
     );
     const current = version((await updated.json()) as typeof scope);
     const restored = await requireSuccess(request("POST", { resume: current }));
+
     expect({
       built,
       foreign: await foreign,
@@ -404,12 +418,15 @@ describe.runIf(configured).each([
     const redirected = await download();
     const location = redirected.headers.get("location");
     const epub = await readEPUB(await requireSuccess(fetch(location ?? "")));
+
     expect({ code: redirected.status, page: firstPNG(epub) }).toStrictEqual({
       code: 307,
       page: image,
     });
+
     await requireSuccess(request("DELETE", current));
     const discarded = await requireSuccess(request("POST", {}));
+
     expect({
       discarded: await discarded.json(),
       download: await status(download()),
@@ -427,17 +444,24 @@ describe.runIf(configured).each([
       grants: [grant],
       refs,
     } = await sign("build", [fileFor("page.png", image)]);
+
     await expect(status(post("/build", refs))).resolves.toBe(409);
+
     const unsigned = new URL(grant.url);
     unsigned.search = "";
+
     await expect(
       status(put({ ...grant, url: unsigned.href }, image))
     ).resolves.toBeGreaterThanOrEqual(400);
+
     const body = await seal(refs.project, grant, image);
+
     await expect(
       status(put(grant, new Uint8Array(body.length + 1)))
     ).resolves.toBeGreaterThanOrEqual(400);
+
     const unconfirmed = await requireSuccess(post("/v1/uploads/confirm", refs));
+
     await expect(unconfirmed.json()).resolves.toStrictEqual([]);
 
     const renewed = await requireSuccess(post("/v1/uploads/renew", refs));
@@ -445,6 +469,7 @@ describe.runIf(configured).each([
     await requireSuccess(
       put(renewal, await seal(refs.project, renewal, image))
     );
+
     await expect(status(put(grant, body))).resolves.toBe(412);
   });
 
@@ -454,6 +479,7 @@ describe.runIf(configured).each([
       grants: [grant],
       refs,
     } = await sign("build", [fileFor("page.png", image)]);
+
     await expect(
       status(post("/v1/uploads/renew", refs, foreignCookie))
     ).resolves.toBe(404);
@@ -462,15 +488,19 @@ describe.runIf(configured).each([
         post("/v1/uploads/confirm", refs, cookie, "https://another.example")
       )
     ).resolves.toBe(403);
+
     const body = await seal(refs.project, grant, image);
     await requireSuccess(put(grant, body));
     await requireSuccess(post("/v1/uploads/confirm", refs));
+
     await expect(status(post("/build", refs, foreignCookie))).resolves.toBe(
       404
     );
+
     await requireSuccess(
       post("/v1/uploads/discard", { assets: [], project: refs.project })
     );
+
     await expect(status(put(grant, body))).resolves.toBe(412);
     await expect(status(post("/build", refs))).resolves.toBe(404);
   });
@@ -508,15 +538,21 @@ describe.runIf(configured).each([
       `${server.url}/api/v1/uploads/download?${query}`,
       { headers: { ...sameOrigin, Cookie: cookie }, redirect: "manual" }
     );
+
     expect(redirect.status).toBe(307);
+
     const url = redirect.headers.get("location") ?? "";
     const download = await requireSuccess(fetch(url));
+
     expect(new Uint8Array(await download.arrayBuffer())).toStrictEqual(body);
 
     await requireSuccess(post("/v1/uploads/discard", refs));
+
     await expect(status(put(grant, body))).resolves.toBe(412);
+
     const sealed = await requireSuccess(fetch(url));
     const bytes = await sealed.arrayBuffer();
+
     expect(bytes.byteLength).toBe(0);
   });
 
@@ -538,6 +574,7 @@ describe.runIf(configured).each([
     }
 
     const next = randomUUID();
+
     await expect(signProject(next).then(readJSONError)).resolves.toMatchObject({
       body: { code: "upload_project_limit" },
       status: 413,
@@ -567,10 +604,13 @@ describe.runIf(configured).each([
     );
     const book = new Uint8Array(await built.arrayBuffer());
     const extractRefs = await uploadBook("本.epub", book);
+
     await expect(
       status(post("/v1/inspect", extractRefs, foreignCookie))
     ).resolves.toBe(404);
+
     const inspected = await requireSuccess(post("/v1/inspect", extractRefs));
+
     expect(inspected.headers.get("cache-control")).toBe("private, no-store");
     await expect(inspected.json()).resolves.toMatchObject({
       summary: {
@@ -617,6 +657,7 @@ describe.runIf(configured).each([
       name.startsWith("item/xhtml/")
     );
     const [[, page]] = pages;
+
     expect([confirmedAssets, pages.length, text(page)]).toStrictEqual([
       refs.assets,
       1,
@@ -628,6 +669,7 @@ describe.runIf(configured).each([
       await requireSuccess(post("/extract", extractRefs))
     );
     const zip = await requireSuccess(fetch(extracted.url));
+
     expect({
       decoded: Object.values(
         unzipSync(new Uint8Array(await zip.arrayBuffer()))
@@ -651,6 +693,7 @@ describe.runIf(configured).each([
       },
       mime: "application/zip",
     });
+
     const [pageImage] = extracted.images;
     const redirect = await extractDownload(extracted.project, pageImage.id);
     const location = redirect.headers.get("Location");
@@ -658,6 +701,7 @@ describe.runIf(configured).each([
       throw new Error(`Image preview did not redirect: ${redirect.status}`);
     }
     const preview = await requireSuccess(fetch(location));
+
     expect({
       disposition: preview.headers.get("content-disposition"),
       digest: digest(new Uint8Array(await preview.arrayBuffer())),
@@ -700,6 +744,7 @@ describe.runIf(configured).each([
       status(extractDownload(extracted.project, pageImage.id, "")),
       status(post("/build", reuse, foreignCookie)),
     ]);
+
     expect({
       access,
       digest: digest(rebuiltFiles["item/image/p-001.png"]),
@@ -721,6 +766,7 @@ describe.runIf(configured).each([
         project: refs.project,
       })
     );
+
     expect({
       buildDiscard,
       statuses: await Promise.all([
@@ -765,6 +811,7 @@ describe.runIf(configured).each([
     unsigned.search = "";
     const download = await requireSuccess(fetch(url));
     const book = new Uint8Array(await download.arrayBuffer());
+
     expect({
       disposition: download.headers.get("content-disposition"),
       filename,
@@ -780,6 +827,7 @@ describe.runIf(configured).each([
       shortLived: true,
       type: "application/epub+zip",
     });
+
     const files = unzipSync(book);
     const opf = text(files["item/standard.opf"]);
     const metadata = [
@@ -792,6 +840,7 @@ describe.runIf(configured).each([
       "cover-image",
       "page-spread-left",
     ];
+
     // The body dimensions tie, so automatic sizing picks the first body image.
     expect({
       mime: text(files.mimetype),
@@ -811,6 +860,7 @@ describe.runIf(configured).each([
     const extracted = await readExtraction(
       await requireSuccess(post("/extract", extractRefs))
     );
+
     expect(extracted).toMatchObject({
       filename: `${title}.zip`,
       images: images.toReversed().map((image, index) => ({
@@ -822,8 +872,10 @@ describe.runIf(configured).each([
       spreadStartIndex: 1,
       title,
     });
+
     const zip = await requireSuccess(fetch(extracted.url));
     const zipBytes = new Uint8Array(await zip.arrayBuffer());
+
     expect({
       disposition: zip.headers.get("content-disposition"),
       files: Object.values(unzipSync(zipBytes)).map(digest),
@@ -845,6 +897,7 @@ describe.runIf(configured).each([
     );
     const { url: selectedURL } = await getDownload(selection);
     const selected = await requireSuccess(fetch(selectedURL));
+
     expect(
       Object.values(
         unzipSync(new Uint8Array(await selected.arrayBuffer()))
@@ -854,13 +907,16 @@ describe.runIf(configured).each([
 
   it("rejects malformed EPUBs and expired sessions without returning download metadata", async () => {
     const refs = await uploadBook("invalid.epub", new Uint8Array([1, 2, 3]));
+
     await expect(status(post("/extract", refs, foreignCookie))).resolves.toBe(
       404
     );
+
     const data = `${randomUUID()}~1`;
     const mac = createHmac("sha256", Buffer.alloc(32, 13))
       .update(data)
       .digest("base64url");
+
     await expect(
       status(post("/extract", refs, `__Host-epub-web-upload=${data}.${mac}`))
     ).resolves.toBe(401);
@@ -927,6 +983,7 @@ describe.runIf(configured).each([
               name.startsWith("item/image/") || name.startsWith("item/xhtml/")
           )
         );
+
       expect(Object.keys(pageFiles(directFiles))).toHaveLength(6);
       expect(pageFiles(directFiles)).toStrictEqual(pageFiles(multipartFiles));
       /* oxlint-enable eslint/no-await-in-loop */
@@ -970,21 +1027,26 @@ describe.runIf(configured).each([
         response.arrayBuffer()
       ),
     ]);
+
     expect([original.size, compressed.size]).toStrictEqual([
       before.byteLength,
       after.byteLength,
     ]);
     expect(after.byteLength).toBeLessThan(before.byteLength);
+
     const directPNG = firstPNG(unzipSync(new Uint8Array(after)));
     const multipartPNG = firstPNG(await readEPUB(multipart));
+
     expect({
       originalPNG: firstPNG(unzipSync(new Uint8Array(before))),
       directPNG,
     }).toStrictEqual({ originalPNG: source, directPNG: multipartPNG });
+
     if (!directPNG) {
       throw new Error("No PNG in the compressed EPUB");
     }
     const dimensions = new DataView(directPNG.buffer, directPNG.byteOffset);
+
     expect([dimensions.getUint32(16), dimensions.getUint32(20)]).toStrictEqual([
       12, 24,
     ]);
@@ -1020,12 +1082,15 @@ describe.runIf(configured).each([
       ),
     ]);
     const header = "X-EPUB-Build-Profile";
+
     expect(direct.headers.get(header)).toBe(multipart.headers.get(header));
     expect(direct.headers.get(header)).toContain('"code":"imageName"');
+
     const original = await getDownload(direct);
     const originalArchive = await readEPUB(
       await requireSuccess(fetch(original.url))
     );
+
     expect(originalArchive["item/image/p-001.gif"]).toStrictEqual(image);
 
     const checked = await requireSuccess(
@@ -1036,14 +1101,17 @@ describe.runIf(configured).each([
         profile: "ebpaj",
       })
     );
+
     expect(JSON.parse(checked.headers.get(header) ?? "null")).toStrictEqual({
       findings: [],
       profile: "ebpaj",
     });
+
     const corrected = await getDownload(checked);
     const correctedArchive = await readEPUB(
       await requireSuccess(fetch(corrected.url))
     );
+
     expect(correctedArchive["item/image/p-001.jpg"]).toBeDefined();
   });
 
@@ -1097,9 +1165,12 @@ describe.runIf(configured).each([
       );
     const spine = (files: typeof directFiles) =>
       text(files["item/standard.opf"]).match(/<spine[\s\S]*?<\/spine>/u)?.[0];
+
     expect(Object.keys(pages(directFiles))).toHaveLength(6);
     expect(pages(directFiles)).toStrictEqual(pages(multipartFiles));
+
     const directSpine = spine(directFiles);
+
     expect({
       directSpine,
       multipartSpine: spine(multipartFiles),
@@ -1112,12 +1183,14 @@ describe.runIf(configured).each([
       ...refs,
       blank_pages: [...blankPages, ...blankPages],
     });
+
     await expect(readJSONError(overLimit)).resolves.toMatchObject({
       status: 400,
       body: { code: "page_limit_exceeded" },
     });
 
     const rejected = await post("/build", { ...refs, image_options: [{}] });
+
     await expect(readJSONError(rejected)).resolves.toMatchObject({
       status: 400,
       body: { code: "invalid_image_options" },
@@ -1127,6 +1200,7 @@ describe.runIf(configured).each([
   it("reports validation errors without publishing an output and permits a corrected retry", async () => {
     const refs = await uploadImages([png(40, 60), new Uint8Array([1, 2, 3])]);
     const error = await readJSONError(await post("/build", refs));
+
     expect(error).toStrictEqual({
       body: {
         code: "invalid_image",
@@ -1135,13 +1209,18 @@ describe.runIf(configured).each([
       contentType: "application/json",
       status: 400,
     });
+
     const expired = await post("/build", refs, "");
+
     expect(expired.status).toBe(401);
+
     const invalid = await post("/build", {
       ...refs,
       assets: [refs.assets[0], refs.assets[0]],
     });
+
     expect(invalid.status).toBe(400);
+
     const retry = await requireSuccess(
       post("/build", { ...refs, assets: [refs.assets[0]] })
     );
@@ -1159,6 +1238,7 @@ describe.runIf(configured).each([
       mode: "build",
       project: randomUUID(),
     });
+
     await expect(readJSONError(response)).resolves.toStrictEqual({
       body: { code: "request_too_large", message: "Request too large." },
       contentType: "application/json",
@@ -1177,6 +1257,7 @@ describe.runIf(configured).each([
         project,
       });
     const results = await Promise.all([status(submit()), status(submit())]);
+
     expect(results.toSorted()).toStrictEqual([200, 400]);
   });
 
@@ -1198,6 +1279,7 @@ describe.runIf(configured).each([
       );
       const { key } = (await response.clone().json()) as { key: string };
       const secret = Buffer.from(key, "base64");
+
       expect({
         cacheControl: response.headers.get("cache-control"),
         crossOrigin: await status(
@@ -1232,6 +1314,7 @@ describe.runIf(configured).each([
       await requireSuccess(
         post("/v1/uploads/discard", { assets: [], project: refs.project })
       );
+
       await expect(
         status(post("/v1/uploads/key", { project: refs.project }))
       ).resolves.toBe(404);
@@ -1257,6 +1340,7 @@ describe.runIf(configured).each([
       await requireSuccess(post("/v1/uploads/confirm", refs));
       for (const id of refs.assets) {
         const failed = await post("/build", { ...refs, assets: [id] }); // oxlint-disable-line eslint/no-await-in-loop -- one conversion at a time holds the project
+
         // oxlint-disable-next-line eslint/no-await-in-loop -- reads the response above
         await expect(readJSONError(failed)).resolves.toMatchObject({
           body: { code: "upload_decryption_failed" },

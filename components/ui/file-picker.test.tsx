@@ -47,12 +47,14 @@ describe("file picker", () => {
 
     const input = screen.getByLabelText("Select images");
     const dropTarget = input.closest("label");
+
     expect(dropTarget).not.toBeNull();
 
     fireEvent.change(input, { target: { files: [first, second] } });
     fireEvent.dragEnter(dropTarget as HTMLLabelElement, {
       dataTransfer: { files: [first, second] },
     });
+
     expect(dropTarget?.className).toContain("ring-2");
 
     fireEvent.drop(dropTarget as HTMLLabelElement, {

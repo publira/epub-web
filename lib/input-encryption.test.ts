@@ -80,6 +80,7 @@ describe("Build image encryption", () => {
       1
     );
     const opened = await open();
+
     expect({
       envelope: await read(envelope),
       opened: await read(opened),
@@ -98,9 +99,12 @@ describe("Build image encryption", () => {
       encryptInput(file, identity, 1),
     ]);
     const [a, b] = await Promise.all([read(first), read(second)]);
+
     expect(a.slice(5, 17)).not.toStrictEqual(b.slice(5, 17));
     expect(fetcher).toHaveBeenCalledOnce();
+
     const key = await getProjectKey(known.project);
+
     expect(key.extractable).toBeFalsy();
   });
 
@@ -115,11 +119,13 @@ describe("Build image encryption", () => {
     const index = change < 0 ? envelope.length + change : change;
     envelope[index] = (envelope[index] + 1) % 256;
     serveObject(envelope);
+
     await expect(open()).rejects.toThrow(/./u);
   });
 
   it.each([0, 10, 17, 32])("rejects an envelope cut to %i bytes", async (n) => {
     serveObject(bytes(known.envelope).slice(0, n));
+
     await expect(open()).rejects.toThrow(/./u);
   });
 
@@ -143,6 +149,7 @@ describe("Build image encryption", () => {
         { status: 503 }
       )
     );
+
     await expect(getProjectKey(known.project)).rejects.toMatchObject({
       code: "upload_key_unavailable",
     });
@@ -152,6 +159,7 @@ describe("Build image encryption", () => {
   it("returns an image that was stored without encryption as it is", async () => {
     const { encrypted: _encrypted, ...plain } = image;
     serveObject(bytes(known.plaintext));
+
     await expect(open(plain).then(read)).resolves.toStrictEqual(
       bytes(known.plaintext)
     );

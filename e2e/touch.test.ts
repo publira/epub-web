@@ -143,6 +143,7 @@ test("turns the preview pages with a swipe", async ({ page }) => {
   await page.getByRole("button", { name: "Open in the comic viewer" }).tap();
   const viewer = page.getByRole("dialog", { name: "Untitled" });
   const firstPage = viewer.getByText("1 / 4", { exact: true });
+
   await expect(firstPage).toBeVisible();
 
   // The book binds on the right, so its next page comes in from the left.

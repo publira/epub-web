@@ -50,6 +50,7 @@ describe(useConversionInput, () => {
       .spyOn(UploadQueue.prototype, "ready")
       .mockImplementation(() => {
         expect(sync).toHaveBeenCalledTimes(2);
+
         return Promise.resolve(refs);
       });
     const file = new File(["data"], "book.epub", {
@@ -68,6 +69,7 @@ describe(useConversionInput, () => {
         result.current.prepareUploads([file])
       ).resolves.toStrictEqual(refs);
     });
+
     expect(result.current.queue).toBe(queue);
     expect(ready.mock.contexts).toStrictEqual([queue]);
     expect(sync).toHaveBeenLastCalledWith([file], expect.any(Function));

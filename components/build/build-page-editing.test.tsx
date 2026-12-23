@@ -146,6 +146,7 @@ describe("build page editing", () => {
       within(summary.closest("details") as HTMLDetailsElement)
         .getByRole("listitem")
         .querySelector("span")?.textContent;
+
     expect(getReferences()).toStrictEqual([
       "Image 1EPUB page 1Cover",
       "Image 2EPUB pages 2–3",
@@ -159,6 +160,7 @@ describe("build page editing", () => {
     await act(() =>
       fireEvent.click(screen.getByRole("button", { name: "Sort by name" }))
     );
+
     expect(getReferences()).toStrictEqual([
       "Image 1EPUB page 1Cover",
       "Image 4EPUB pages 5–6",
@@ -177,6 +179,7 @@ describe("build page editing", () => {
     fireEvent.click(
       screen.getByRole("button", { name: `Show in page list: ${control}` })
     );
+
     expect(document.activeElement).toBe(getCard(name));
   });
 
@@ -190,6 +193,7 @@ describe("build page editing", () => {
     }
     fireEvent.click(previous);
     visited.push(status());
+
     expect(visited).toStrictEqual([
       "cover.pngImage 1 of 4 · EPUB page 1",
       "wide.pngImage 2 of 4 · EPUB pages 2–3",
@@ -202,6 +206,7 @@ describe("build page editing", () => {
     expect(dialog.getByText("Chapter: 終章")).toBeTruthy();
 
     fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Page settings for last.png" })
     );
@@ -209,6 +214,7 @@ describe("build page editing", () => {
 
   it("explains the settings the cover does not use", () => {
     const { dialog, previous } = openSettings("cover.png");
+
     expect(
       dialog.getByText(/^The cover is always one centered page/u)
     ).toBeTruthy();
@@ -246,9 +252,11 @@ describe("build page editing", () => {
         text: "Book setting: Split landscape images automaticallyResult: two EPUB pages",
       },
     };
+
     expect(read()).toStrictEqual(inherited);
 
     fireEvent.change(select(/^Split setting/u), { target: { value: "keep" } });
+
     expect(read()).toStrictEqual({
       page: "wide.pngImage 2 of 4 · EPUB page 2",
       placement: {
@@ -262,6 +270,7 @@ describe("build page editing", () => {
     });
 
     fireEvent.click(dialog.getByRole("button", { name: "Reset Split" }));
+
     expect(read()).toStrictEqual(inherited);
     expect(document.activeElement).toBe(select(/^Split setting/u));
   });
@@ -294,6 +303,7 @@ describe("build page editing", () => {
     );
     await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
     const body = fetcher.mock.calls[0]?.[1]?.body as FormData;
+
     expect({
       blanks: JSON.parse(String(body.get("blank_pages"))),
       chapters: JSON.parse(String(body.get("chapters"))),

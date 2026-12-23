@@ -94,10 +94,15 @@ describe("mode tabs", () => {
 
     build.focus();
     fireEvent.keyDown(build, { key: "ArrowRight" });
+
     expect(document.activeElement).toBe(extract);
+
     fireEvent.keyDown(extract, { key: "ArrowRight" });
+
     expect(document.activeElement).toBe(build);
+
     fireEvent.keyDown(build, { key: "ArrowLeft" });
+
     expect(document.activeElement).toBe(extract);
   });
 

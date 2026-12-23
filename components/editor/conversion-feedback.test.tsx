@@ -74,6 +74,7 @@ describe(useConversionFeedback, () => {
     const { navigate } = setup();
 
     act(() => screen.getByRole("button", { name: "Validate" }).click());
+
     expect(
       screen
         .getByText("Please select at least one image.")
@@ -85,6 +86,7 @@ describe(useConversionFeedback, () => {
     ).toBeTruthy();
 
     navigate("en", "extract");
+
     expect(screen.queryByText("Please select at least one image.")).toBeNull();
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Validate" })
@@ -92,6 +94,7 @@ describe(useConversionFeedback, () => {
     ).toBeFalsy();
 
     navigate("ja", "build");
+
     expect(
       screen
         .getByText("画像を1枚以上選択してください。")
@@ -106,16 +109,19 @@ describe(useConversionFeedback, () => {
     ];
     const mounted = regions();
     const [errorRegion, successRegion] = mounted;
+
     expect(regions().map((region) => region.textContent)).toStrictEqual([
       "",
       "",
     ]);
 
     act(() => screen.getByRole("button", { name: "Report" }).click());
+
     await expect(screen.findByText(/7 pages/u)).resolves.toBe(errorRegion);
     expect(screen.getByText(/1 MiB/u)).toBe(successRegion);
 
     act(() => screen.getByRole("button", { name: "Clear" }).click());
+
     expect(
       regions().every((region, index) => region === mounted[index])
     ).toBeTruthy();

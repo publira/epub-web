@@ -29,6 +29,7 @@ describe("Build page numbers", () => {
       ],
       settings
     );
+
     expect(getBuildPageRanges(pages)).toStrictEqual([
       { first: 1, last: 2 },
       { first: 3, last: 3 },
@@ -44,6 +45,7 @@ describe("Build page numbers", () => {
       [portrait, { dimensions: null, options: {} }, portrait],
       settings
     );
+
     expect(getBuildPageRanges(pages)).toStrictEqual([
       { first: 1, last: 1 },
       null,
@@ -69,6 +71,7 @@ describe("Build viewer spreads", () => {
         { placement: "center" },
       ] as const;
       const slots = getBuildViewerSlots([...pages], direction);
+
       expect(
         slots.map(({ page, number }) => [page?.placement ?? "blank", number])
       ).toStrictEqual([

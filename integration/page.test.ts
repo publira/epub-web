@@ -120,6 +120,7 @@ describe("the page", () => {
       expect(html).toMatch(
         /<a [^>]*href="https:\/\/pkg\.go\.dev\/github\.com\/publira\/epub"[^>]*>github\.com\/publira\/epub<\/a>/u
       );
+
       for (const payload of [html, flight]) {
         expect(payload).toContain(ownMessage);
         expect(payload).not.toContain(otherMessage);
@@ -143,6 +144,7 @@ describe("the page", () => {
     );
 
     expect(scripts.length).toBeGreaterThan(0);
+
     for (const script of scripts) {
       expect(script).not.toContain("Discard draft and delete files");
       expect(script).not.toContain("下書きを破棄してファイルを削除");
