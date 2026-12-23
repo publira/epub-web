@@ -68,7 +68,7 @@ describe("the page", () => {
     });
 
     expect(html).toContain('<html lang="ja">');
-    expect(html).toContain("<title>EPUB Web | 画像・EPUB変換</title>");
+    expect(html).toContain("<title>EPUB Web | 画像とEPUBの変換</title>");
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 
