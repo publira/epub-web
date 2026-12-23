@@ -258,6 +258,49 @@ func TestObjectBuildOutputScratchLimit(t *testing.T) {
 	}
 }
 
+func TestObjectBuildRejectsUnauthenticatedInputWithoutPublishing(t *testing.T) {
+	bucket, cookie := conversionFixture(t, false)
+	t.Setenv("EPUB_WEB_STORAGE_ENCRYPTION_KEY", strings.Repeat("B", 42)+"A")
+	send := func(handler http.Handler, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.AddCookie(cookie)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	project, asset := uuid.NewV4().String(), uuid.NewV4().String()
+	signed := send(SignUploads, "/api/v1/uploads",
+		`{"project":"`+project+`","mode":"build","files":[{"id":"`+asset+`","name":"page.png","size":4}]}`)
+	var grants []upload.Grant
+	if err := json.Unmarshal(signed.Body.Bytes(), &grants); err != nil || len(grants) != 1 || grants[0].Encryption != 1 {
+		t.Fatalf("unexpected grants %s, %v", signed.Body, err)
+	}
+	u, err := url.Parse(grants[0].URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket.mu.Lock()
+	bucket.objects[u.Path] = append([]byte("EPWE\x01"), make([]byte, 4+28)...)
+	bucket.mu.Unlock()
+	refs := `{"project":"` + project + `","assets":["` + asset + `"]}`
+	if rec := send(ConfirmUploads, "/api/v1/uploads/confirm", refs); !strings.Contains(rec.Body.String(), asset) {
+		t.Fatalf("object was not confirmed: %s", rec.Body)
+	}
+	if rec := send(Build, "/api/build", refs); rec.Code != http.StatusConflict ||
+		!strings.Contains(rec.Body.String(), "upload_decryption_failed") {
+		t.Fatalf("build returned %d: %s", rec.Code, rec.Body)
+	}
+	bucket.mu.Lock()
+	defer bucket.mu.Unlock()
+	for path := range bucket.objects {
+		if strings.Contains(path, "/outputs/") {
+			t.Fatalf("a failed build published %s", path)
+		}
+	}
+}
+
 func TestObjectExtractionPublishesImagesAndZIP(t *testing.T) {
 	originals := [][]byte{testPNGWithSize(t, 2, 3), testPNGWithSize(t, 4, 5)}
 	epub := buildTestEPUBWithImages(t, originals)

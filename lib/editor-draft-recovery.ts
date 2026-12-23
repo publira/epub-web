@@ -27,6 +27,7 @@ type DraftError =
   | "draft.quota"
   | "draft.resumeError"
   | "draft.discardError"
+  | "upload.keyUnavailable"
   | "upload.rate"
   | "upload.requestLimit";
 
@@ -52,6 +53,9 @@ const draftErrorMessage = (
   switch (errorCode(error)) {
     case "upload_quota_exceeded": {
       return "draft.quota";
+    }
+    case "upload_key_unavailable": {
+      return "upload.keyUnavailable";
     }
     case "upload_rate_limit": {
       return "upload.rate";
@@ -276,21 +280,18 @@ export class EditorDraftRecovery {
     }
     this.publish({ ...this.view, busy: true, error: undefined });
     try {
-      const { available, discarded, document } =
+      const { available, discarded, document, encrypted } =
         await resumeEditorDraft(status);
-      const preserved = new Set([
+      const savedProjects = new Set([
         ...(document.projects ?? []),
         ...(document.refs ?? []).map(({ project }) => project),
       ]);
       this.activate(
         status,
-        restoreDraft(
-          this.drafts,
-          document.editor,
-          available,
-          discarded,
-          preserved
-        )
+        restoreDraft(this.drafts, document.editor, available, discarded, {
+          encrypted,
+          savedProjects,
+        })
       );
     } catch (error) {
       if (error instanceof z.ZodError) {

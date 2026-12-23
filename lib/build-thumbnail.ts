@@ -1,6 +1,7 @@
 import { getPreviewImageDimensions, getResizedImageDimensions } from "./image";
 import type { PreviewImageDimensions } from "./image";
 import { getImageOrientation } from "./image-orientation";
+import { readStoredImage } from "./input-encryption";
 import type { UploadSource } from "./uploads";
 
 // The unframed fallback fills the 128px card. Framed pages are at most 112px
@@ -71,26 +72,15 @@ const undoImageOrientation = (
   return raw;
 };
 
-const readSource = async (source: UploadSource, signal: AbortSignal) => {
-  if (!("project" in source)) {
-    return source;
-  }
-  const response = await fetch(source.url, { signal });
-  if (!response.ok) {
-    throw new Error("Could not load the stored image");
-  }
-  return response.blob();
-};
-
 export const getBuildThumbnail = async (
   source: UploadSource,
   url: string,
   maxDimension: number,
   signal: AbortSignal
 ): Promise<BuildThumbnail> => {
-  const blob = await readSource(source, signal);
-  signal.throwIfAborted();
   const stored = "project" in source;
+  const blob = stored ? await readStoredImage(source, signal) : source;
+  signal.throwIfAborted();
   const image = new Image();
   const sourceURL = stored ? URL.createObjectURL(blob) : url;
   const releaseImage = () => image.removeAttribute("src");

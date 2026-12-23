@@ -58,6 +58,8 @@ const restoredDraftSchema = z.object({
     refs: z.array(draftRefSchema).nullish(),
     version: z.literal(1),
   }),
+  // A server that predates encryption leaves this out.
+  encrypted: z.array(z.uuid()).default([]),
 });
 
 const request = async (

@@ -221,7 +221,12 @@ describe(DraftRecovery, () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json(status))
       .mockResolvedValueOnce(
-        Response.json({ available: document?.refs, discarded: [], document })
+        Response.json({
+          available: document?.refs,
+          discarded: [],
+          document,
+          encrypted: [project],
+        })
       );
     vi.stubGlobal("fetch", fetcher);
     const drafts = await showEditor();
@@ -262,12 +267,44 @@ describe(DraftRecovery, () => {
       file: restored.snapshot().files[0].file,
       values: drafts.get("build.values"),
     }).toMatchObject({
-      file: { url: expect.stringContaining("/api/v1/uploads/download?") },
+      file: {
+        encrypted: true,
+        url: expect.stringContaining("/api/v1/uploads/download?"),
+      },
       values: {
         chapters: [{ assetId: "first", id: "intro", title: "序章" }],
         profile: "kindle",
         title: "Recovered book",
       },
+    });
+  });
+
+  it("keeps the offer and explains a draft whose encryption key is unavailable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(savedStatus()))
+        .mockResolvedValueOnce(
+          Response.json(
+            { code: "upload_key_unavailable", message: "Unavailable" },
+            { status: 503 }
+          )
+        )
+    );
+    await showEditor();
+    await act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
+    });
+    expect({
+      alert: screen.getByRole("alert").textContent,
+      discard: !!screen.queryByRole("button", {
+        name: "Discard draft and delete files",
+      }),
+    }).toStrictEqual({
+      alert:
+        "The server cannot open your encrypted images right now. Try again later, or discard them and select the files again.",
+      discard: true,
     });
   });
 

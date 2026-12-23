@@ -518,7 +518,7 @@
       "title": "1. When files are sent"
     },
     "section2": {
-      "body": "We use your files to build and inspect EPUBs, extract images and make the results available for download or reuse in Build. When enabled, the operator’s private object storage provider holds source files, generated EPUBs and ZIPs, extracted images, and the project metadata needed to process them, including filenames and file sizes. The application server may use temporary files while processing a request.",
+      "body": "We use your files to build and inspect EPUBs, extract images and make the results available for download or reuse in Build. When enabled, the operator’s private object storage provider holds source files, generated EPUBs and ZIPs, extracted images, and the project metadata needed to process them, including filenames and file sizes. If the operator has turned on image encryption, your browser encrypts the images you choose in Build before uploading them, so the storage provider alone cannot view them. The application server can decrypt them to build your EPUB. This does not cover filenames, file sizes, EPUBs you choose in Extract, extracted images or generated files. The application server may use temporary files while processing a request.",
       "title": "2. What we process and where"
     },
     "section3": {
@@ -562,6 +562,7 @@
   },
   "upload": {
     "busy": "A conversion is already running. Try again in a moment.",
+    "decryptionFailed": "An uploaded image failed its integrity check. Remove the images and select them again.",
     "deleting": "Deleting temporary files…",
     "deletionFailed": "Could not confirm deletion of all temporary files. Retry now, or let the storage provider’s lifecycle rules remove them.",
     "discardProject": "Discard project and delete files",
@@ -569,6 +570,7 @@
     "incomplete": "Some files could not be uploaded. Retry the failed uploads.",
     "invalid": "One or more files could not be accepted for upload.",
     "fileLabel": "Upload progress for {$name}",
+    "keyUnavailable": "The server cannot open your encrypted images right now. Try again later, or discard them and select the files again.",
     "missing": "The temporary files are no longer available. Select them again.",
     "projectLimit": "Your upload session has reached its project limit. Discard a project you no longer need. If deletion is pending, wait for it to finish or for the upload links to expire, then retry.",
     "quota": "A temporary storage limit has been reached. Try selecting fewer or smaller files. If the limit persists, reload after your upload session expires.",

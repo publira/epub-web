@@ -23,6 +23,32 @@ export const mapConcurrent = async <T, R>(
   return results;
 };
 
+/** Runs at most `getLimit()` tasks at once, across all callers of the result. */
+export const createLimiter = (getLimit: () => number) => {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= getLimit()) {
+      const slot = Promise.withResolvers<undefined>();
+      waiting.push(() => slot.resolve(undefined));
+      await slot.promise;
+    } else {
+      active += 1;
+    }
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) {
+        next(); // oxlint-disable-line node/callback-return -- transfer the slot even when the task throws
+      } else {
+        active -= 1;
+      }
+    }
+  };
+};
+
 export const getSafeImageConcurrency = (): number => {
   if (typeof window === "undefined" || typeof navigator === "undefined") {
     return 1;

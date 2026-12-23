@@ -25,6 +25,8 @@ func TestUploadAllowanceErrorsHaveDistinctCodes(t *testing.T) {
 		{upload.ErrRate, http.StatusTooManyRequests, "upload_rate_limit"},
 		{upload.ErrBusy, http.StatusConflict, "upload_busy"},
 		{errConversionBusy, http.StatusServiceUnavailable, "conversion_busy"},
+		{upload.ErrKey, http.StatusServiceUnavailable, "upload_key_unavailable"},
+		{upload.ErrDecrypt, http.StatusConflict, "upload_decryption_failed"},
 	} {
 		w := httptest.NewRecorder()
 		writeUploadError(w, tc.err)

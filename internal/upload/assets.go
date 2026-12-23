@@ -32,6 +32,9 @@ type Grant struct {
 	ID      uuid.UUID   `json:"id"`
 	URL     string      `json:"url,omitempty"`
 	Headers http.Header `json:"headers,omitempty"`
+	// Encryption is the envelope version the PUT body must use. The signed
+	// length already includes the envelope.
+	Encryption int `json:"encryption,omitempty"`
 }
 
 func validIDs(ids []uuid.UUID, maxCount int) bool {
@@ -71,11 +74,13 @@ func allowedFile(mode Mode, size int64) error {
 	return nil
 }
 
-func allowedTotal(size int64) error {
+// allowedTotal applies the configured limit to the files themselves and the
+// storage allowance to the objects that hold them.
+func allowedTotal(size, stored int64) error {
 	if maxSize := config.MaxUploadSize(); maxSize > 0 && size > maxSize {
 		return ErrTotalSize
 	}
-	if size > maxProjectSize {
+	if stored > maxProjectSize {
 		return ErrQuota
 	}
 	return nil
@@ -94,7 +99,7 @@ func (s Service) Sign(ctx context.Context, projectID uuid.UUID, mode Mode, files
 			return nil, err
 		}
 		// Bound arithmetic on declarations even when a configured limit is zero.
-		if err := allowedTotal(file.Size); err != nil {
+		if err := allowedTotal(file.Size, file.Size); err != nil {
 			return nil, err
 		}
 		ids[i] = file.ID
@@ -118,11 +123,21 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 	}
 	assets := make([]asset, len(ids))
 	var putDeadline time.Time
+	encryption := 0
 	err := s.edit(ctx, func(state *ledger, _ bool) error {
 		p, err := s.project(state, projectID, mode, mode != "")
 		if err != nil {
 			return err
 		}
+		// Refuse an upload that this deployment could not decrypt afterwards.
+		if _, err := s.encryptionKey(p.Mode, projectID); err != nil {
+			return err
+		}
+		encryption = 0
+		if p.Mode.encrypted() {
+			encryption = inputEncryptionVersion
+		}
+		overhead := p.Mode.overhead()
 		// Leave time for the manifest write and signing. Every URL is capped
 		// at this deadline, including a grant racing with project discard.
 		putDeadline = minTime(s.session.Expires, s.now().Add(s.store.PresignTTL()+time.Minute).Truncate(time.Second))
@@ -133,11 +148,11 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 			}
 			if !exists {
 				file := files[i]
-				a = asset{Name: file.Name, Size: file.Size}
+				a = asset{Name: file.Name, Size: file.Size + overhead}
 				state.Assets++
 				state.Bytes += a.Size
 			}
-			if mode != "" && (files[i].Size != a.Size || files[i].Name != a.Name) {
+			if mode != "" && (files[i].Size+overhead != a.Size || files[i].Name != a.Name) {
 				return ErrInvalid
 			}
 			if a.Revision == "" {
@@ -155,20 +170,22 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 		if state.Assets > maxTotalAssets || state.Bytes > maxTotalSize {
 			return ErrQuota
 		}
-		count, size := 0, int64(0)
+		count, size, stored := 0, int64(0), int64(0)
 		for _, a := range p.Assets {
 			if !a.Discarded {
-				if err := allowedFile(p.Mode, a.Size); err != nil {
+				fileSize := a.Size - overhead
+				if err := allowedFile(p.Mode.purpose(), fileSize); err != nil {
 					return err
 				}
 				count++
-				size += a.Size
+				size += fileSize
+				stored += a.Size
 			}
 		}
-		if err := allowedCount(p.Mode, count); err != nil {
+		if err := allowedCount(p.Mode.purpose(), count); err != nil {
 			return err
 		}
-		return allowedTotal(size)
+		return allowedTotal(size, stored)
 	})
 	if err != nil {
 		return nil, err
@@ -188,7 +205,7 @@ func (s Service) grant(ctx context.Context, projectID uuid.UUID, mode Mode, ids 
 		if err != nil {
 			return nil, err
 		}
-		grants[i].URL, grants[i].Headers = signed.URL, signed.Headers
+		grants[i].URL, grants[i].Headers, grants[i].Encryption = signed.URL, signed.Headers, encryption
 	}
 	return grants, nil
 }

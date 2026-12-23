@@ -339,12 +339,41 @@ export const captureDraft = (drafts: Drafts) => {
   };
 };
 
+interface RestoredProjects {
+  /** The projects whose inputs have to be decrypted. */
+  encrypted: readonly string[];
+  /** The projects the saved document refers to. */
+  savedProjects: ReadonlySet<string>;
+}
+
+const noProjects: RestoredProjects = {
+  encrypted: [],
+  savedProjects: new Set(),
+};
+
+const toStoredImage = (
+  file: Omit<SavedFile, "ref">,
+  { asset, kind, project }: DraftRef,
+  encrypted: boolean
+): StoredImage => ({
+  ...file,
+  id: asset,
+  project,
+  ...(kind === "input"
+    ? {
+        input: true,
+        url: storageAssetURL(project, asset, "input"),
+        ...(encrypted && { encrypted: true }),
+      }
+    : { url: extractedAssetURL(project, asset) }),
+});
+
 export const restoreDraft = (
   drafts: Drafts,
   data: unknown,
   available: DraftRef[],
   discarded: string[],
-  savedProjects: ReadonlySet<string> = new Set()
+  { encrypted, savedProjects }: RestoredProjects = noProjects
 ) => {
   // Validate the entire document before changing any editor state.
   const editor = editorSchema.parse(data);
@@ -365,16 +394,7 @@ export const restoreDraft = (
       missing();
       return null;
     }
-    return {
-      ...file,
-      id: ref.asset,
-      ...(ref.kind === "input" && { input: true as const }),
-      project: ref.project,
-      url:
-        ref.kind === "input"
-          ? storageAssetURL(ref.project, ref.asset, "input")
-          : extractedAssetURL(ref.project, ref.asset),
-    };
+    return toStoredImage(file, ref, encrypted.includes(ref.project));
   };
 
   const buildAssets = editor.build.buildAssets.flatMap<

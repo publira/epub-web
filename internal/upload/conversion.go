@@ -1,6 +1,7 @@
 package upload
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,10 +16,12 @@ import (
 const ConversionTimeout = 2 * time.Minute
 
 type Input struct {
-	Name     string
+	Name string
+	// Size is that of the file, without the envelope of an encrypted object.
 	Size     int64
 	key      storage.Key
 	revision string
+	envelope *envelope
 }
 
 type Conversion struct {
@@ -68,6 +71,13 @@ func (s Service) begin(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID
 		if now.Before(p.LeaseEnd) {
 			return ErrBusy
 		}
+		var key []byte
+		if len(sources) < len(ids) {
+			key, err = s.encryptionKey(p.Mode, projectID)
+			if err != nil {
+				return err
+			}
+		}
 		var total int64
 		resolved := 0
 		for i, id := range ids {
@@ -108,21 +118,25 @@ func (s Service) begin(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID
 			if a.Revision == "" {
 				return ErrPending
 			}
-			if err := allowedFile(mode, a.Size); err != nil {
+			size := a.Size - p.Mode.overhead()
+			if err := allowedFile(mode, size); err != nil {
 				return err
 			}
-			key, err := s.inputKey(projectID, id)
+			objectKey, err := s.inputKey(projectID, id)
 			if err != nil {
 				return err
 			}
-			total += a.Size
-			inputs[i] = Input{Name: a.Name, Size: a.Size, key: key, revision: a.Revision}
+			total += size
+			inputs[i] = Input{Name: a.Name, Size: size, key: objectKey, revision: a.Revision}
+			if key != nil {
+				inputs[i].envelope = &envelope{key: key, project: projectID, asset: id}
+			}
 		}
 		if resolved != len(sources) {
 			return ErrInvalid
 		}
 		if !selection {
-			if err := allowedTotal(total); err != nil {
+			if err := allowedTotal(total, total); err != nil {
 				return err
 			}
 		}
@@ -151,16 +165,36 @@ func (c Conversion) End(ctx context.Context) {
 // Copy verifies the entire bounded download before handing it to EPUB or image
 // decoders. Only the revision and size recorded on confirmation are accepted.
 func (c Conversion) Copy(ctx context.Context, w io.Writer, input Input) error {
+	if input.envelope == nil {
+		return c.download(ctx, w, input, input.Size)
+	}
+	// GCM releases nothing until the whole image is authenticated. Decrypting
+	// in place keeps one buffer, bounded by the image size, per conversion.
+	size := input.Size + int64(envelopeOverhead)
+	sealed := bytes.NewBuffer(make([]byte, 0, size+bytes.MinRead))
+	if err := c.download(ctx, sealed, input, size); err != nil {
+		return err
+	}
+	plain, err := input.envelope.open(sealed.Bytes())
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(plain)
+	return err
+}
+
+// download copies an object only if it holds exactly size bytes.
+func (c Conversion) download(ctx context.Context, w io.Writer, input Input, size int64) error {
 	body, err := c.service.store.OpenMatching(ctx, input.key, input.revision)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = body.Close() }()
-	n, err := io.Copy(w, io.LimitReader(body, input.Size))
+	n, err := io.Copy(w, io.LimitReader(body, size))
 	if err != nil {
 		return err
 	}
-	if n == input.Size {
+	if n == size {
 		// Check for trailing data without writing past the confirmed size.
 		extra, err := io.Copy(io.Discard, io.LimitReader(body, 1))
 		if err != nil {
@@ -168,7 +202,7 @@ func (c Conversion) Copy(ctx context.Context, w io.Writer, input Input) error {
 		}
 		n += extra
 	}
-	if n != input.Size {
+	if n != size {
 		return fmt.Errorf("%w: confirmed object has a different size", ErrPending)
 	}
 	return nil

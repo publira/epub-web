@@ -1,5 +1,11 @@
-import { getSafeImageConcurrency, mapConcurrent } from "./async";
-import { ApiError, toApiError } from "./mutations";
+import { createLimiter, getSafeImageConcurrency, mapConcurrent } from "./async";
+import {
+  encryptInput,
+  forgetProjectKey,
+  getProjectKey,
+} from "./input-encryption";
+import { ApiError } from "./mutations";
+import { postUpload } from "./upload-api";
 
 export type UploadMode = "build" | "extract";
 
@@ -18,6 +24,8 @@ export interface StoredImage {
   lastModified: number;
   url: string;
   input?: true;
+  /** The stored object is an envelope that only the project key opens. */
+  encrypted?: true;
 }
 
 export type UploadSource = File | StoredImage;
@@ -26,6 +34,8 @@ interface Grant {
   id: string;
   url?: string;
   headers?: Record<string, string[]>;
+  /** The envelope version the signed length is for. */
+  encryption?: number;
 }
 
 type Prepare = (file: File) => Promise<File>;
@@ -88,30 +98,9 @@ const putConcurrency = 4;
 const incomplete = () =>
   new ApiError("upload_incomplete", "One or more uploads are incomplete.");
 
-const post = async <T>(path: string, body: unknown): Promise<T> => {
-  let response: Response;
-  try {
-    response = await fetch(`/api/v1/uploads${path}`, {
-      body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    });
-  } catch {
-    throw new ApiError("network_error", "Could not connect to the server.");
-  }
-  if (!response.ok) {
-    throw await toApiError(
-      response,
-      "upload_unavailable",
-      "Upload unavailable."
-    );
-  }
-  return response.status === 204 ? (undefined as T) : response.json();
-};
-
 const put = async (
   grant: Grant,
-  file: File,
+  body: Blob,
   signal: AbortSignal,
   progress: (loaded: number) => void
 ): Promise<void> => {
@@ -137,40 +126,24 @@ const put = async (
   );
   signal.addEventListener("abort", abort, { once: true });
   try {
-    xhr.send(file);
+    xhr.send(body);
     await done.promise;
   } finally {
     signal.removeEventListener("abort", abort);
   }
 };
 
-let activePuts = 0;
-const waitingPuts: (() => void)[] = [];
-const withPutSlot = async (task: () => Promise<void>) => {
-  if (activePuts >= putConcurrency) {
-    const slot = Promise.withResolvers<undefined>();
-    waitingPuts.push(() => slot.resolve(undefined));
-    await slot.promise;
-  } else {
-    activePuts += 1;
-  }
-  try {
-    await task();
-  } finally {
-    const next = waitingPuts.shift();
-    if (next) {
-      next(); // oxlint-disable-line node/callback-return -- transfer the slot even when the PUT throws
-    } else {
-      activePuts -= 1;
-    }
-  }
-};
+const withPutSlot = createLimiter(() => putConcurrency);
+// Encrypting holds a whole image and its ciphertext in memory, so it follows
+// the limit for image work, which is lower on mobile devices.
+const withEncryptionSlot = createLimiter(getSafeImageConcurrency);
 
 export class UploadQueue {
   private readonly mode: UploadMode;
   private readonly listeners = new Set<() => void>();
   private readonly discards = new Map<string, string[]>();
   private readonly retainedProjects = new Set<string>();
+  private readonly encryptedProjects = new Set<string>();
   private cleanup = {
     deletions: new Map<string, { error: unknown } | null>(),
     publish: () => this.publish(),
@@ -200,6 +173,11 @@ export class UploadQueue {
       previous.discardAll(preserved);
     }
     queue.project = project;
+    for (const file of files) {
+      if (file.encrypted) {
+        queue.encryptedProjects.add(file.project);
+      }
+    }
     queue.sync(files, (file) => Promise.resolve(file));
     queue.projectUsed = project !== undefined;
     if (project && missing.length > 0) {
@@ -371,8 +349,9 @@ export class UploadQueue {
 
   private async deleteProject(project: string) {
     this.cleanup.deletions.set(project, null);
+    forgetProjectKey(project);
     try {
-      await post("/discard", { assets: [], project });
+      await postUpload("/discard", { assets: [], project });
       this.cleanup.deletions.delete(project);
     } catch (error) {
       this.cleanup.deletions.set(project, { error });
@@ -438,7 +417,7 @@ export class UploadQueue {
 
   private static async discard(project: string, assets: string[]) {
     for (let i = 0; i < assets.length; i += batchSize) {
-      await post("/discard", {
+      await postUpload("/discard", {
         assets: assets.slice(i, i + batchSize),
         project,
       }); // oxlint-disable-line eslint/no-await-in-loop -- order discards before replacement grants
@@ -534,11 +513,11 @@ export class UploadQueue {
       }
       this.publish();
       const grants = renewing
-        ? await post<Grant[]>("/renew", {
+        ? await postUpload<Grant[]>("/renew", {
             assets: pending.map(({ id }) => id),
             project,
           })
-        : await post<Grant[]>("", {
+        : await postUpload<Grant[]>("", {
             files: pending.map(({ id, file }) => ({
               id,
               name: file.name,
@@ -548,15 +527,23 @@ export class UploadQueue {
             project,
           });
       const byID = new Map(grants.map((grant) => [grant.id, grant]));
+      if (grants.some(({ encryption }) => encryption)) {
+        this.encryptedProjects.add(project);
+        await getProjectKey(project);
+      }
       await mapConcurrent(pending, putConcurrency, (entry) =>
         withPutSlot(async () => {
           const grant = byID.get(entry.id);
           if (grant) {
             entry.granted = true;
-            await put(grant, entry.file, entry.controller.signal, (loaded) => {
-              entry.loaded = loaded;
-              this.publish();
-            });
+            const { signal } = entry.controller;
+            const body = await this.getBody(project, grant, entry);
+            if (body) {
+              await put(grant, body, signal, (loaded) => {
+                entry.loaded = loaded;
+                this.publish();
+              });
+            }
           }
         })
       );
@@ -567,12 +554,38 @@ export class UploadQueue {
     }
   }
 
+  /** Returns nothing for a file that must not or cannot be sent. */
+  private async getBody(
+    project: string,
+    grant: Grant,
+    { controller, file, id }: Entry & { file: File }
+  ): Promise<Blob | null> {
+    if (!grant.url || controller.signal.aborted) {
+      return null;
+    }
+    if (!grant.encryption) {
+      // During a rolling upgrade, a server that predates encryption can renew
+      // a grant without asking for it. Never answer that with a plain image.
+      return this.encryptedProjects.has(project) ? null : file;
+    }
+    try {
+      return await withEncryptionSlot(async () =>
+        controller.signal.aborted
+          ? null
+          : await encryptInput(file, { id, project }, grant.encryption)
+      );
+    } catch {
+      // Leave the file unconfirmed, so it fails alone and can be retried.
+      return null;
+    }
+  }
+
   private async confirm(project: string, entries: Entry[]) {
     const active = entries.filter((entry) => !entry.controller.signal.aborted);
     if (active.length === 0) {
       return;
     }
-    const ids = await post<string[]>("/confirm", {
+    const ids = await postUpload<string[]>("/confirm", {
       assets: active.map(({ id }) => id),
       project,
     });
