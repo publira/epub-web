@@ -16,6 +16,7 @@ import (
 	"cloud.google.com/go/auth/credentials"
 	gcs "cloud.google.com/go/storage"
 	"github.com/publira/epub-web/internal/config"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iamcredentials/v1"
 	"google.golang.org/api/iterator"
@@ -23,6 +24,10 @@ import (
 )
 
 const privateNoStore = "private, no-store"
+
+// Cloud Storage deletes one object per request. A session can publish about a
+// thousand outputs, which must be removed well within the management deadline.
+const gcsDeleteConcurrency = 16
 
 type gcsStore struct {
 	bucket   *gcs.BucketHandle
@@ -262,13 +267,19 @@ func (s *gcsStore) DeleteOutputs(ctx context.Context, project uuid.UUID, keep ma
 		return ErrInvalidKey
 	}
 	prefix := temporaryPrefix + string(Output) + "/" + project.String() + "/"
-	objects := s.bucket.Objects(ctx, &gcs.Query{Prefix: prefix})
+	// The first failed delete cancels the others and the listing.
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(gcsDeleteConcurrency)
+	objects := s.bucket.Objects(groupCtx, &gcs.Query{Prefix: prefix})
 	for {
 		object, err := objects.Next()
 		if errors.Is(err, iterator.Done) {
-			return nil
+			return group.Wait()
 		}
 		if err != nil {
+			if deleteErr := group.Wait(); deleteErr != nil {
+				return deleteErr
+			}
 			return gcsError(ctx, "list temporary outputs", err)
 		}
 		name, ok := strings.CutPrefix(object.Name, prefix)
@@ -279,10 +290,13 @@ func (s *gcsStore) DeleteOutputs(ctx context.Context, project uuid.UUID, keep ma
 		if _, retained := keep[id]; retained {
 			continue
 		}
-		err = s.bucket.Object(object.Name).Delete(ctx)
-		if err != nil && !errors.Is(err, gcs.ErrObjectNotExist) {
+		group.Go(func() error {
+			err := s.bucket.Object(object.Name).Delete(groupCtx)
+			if errors.Is(err, gcs.ErrObjectNotExist) {
+				return nil
+			}
 			return gcsError(ctx, "delete temporary output", err)
-		}
+		})
 	}
 }
 

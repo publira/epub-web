@@ -50,6 +50,7 @@ type Backend interface {
 	SaveManifest(context.Context, Key, string, []byte) error
 	PresignPut(context.Context, Key, int64, string) (SignedRequest, error)
 	Stat(context.Context, Key) (Object, error)
+	// OpenMatching returns ErrNotFound when the live object has another revision.
 	OpenMatching(context.Context, Key, string) (io.ReadCloser, error)
 	Write(context.Context, Key, WriteOptions, func(io.Writer) error) error
 	PresignGet(context.Context, Key) (SignedRequest, error)
@@ -375,6 +376,9 @@ func (s *Store) OpenMatching(ctx context.Context, key Key, etag string) (io.Read
 		input.IfMatch = &etag
 	}
 	obj, err := s.client.GetObject(ctx, input)
+	if s3Status(err) == http.StatusPreconditionFailed {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, storageError(ctx, "open temporary object", err)
 	}
@@ -445,13 +449,16 @@ func (s *Store) DeleteOutputs(ctx context.Context, project uuid.UUID, keep map[u
 	return nil
 }
 
+func s3Status(err error) int {
+	var response interface{ HTTPStatusCode() int }
+	if errors.As(err, &response) {
+		return response.HTTPStatusCode()
+	}
+	return 0
+}
+
 // SDK errors can contain provider-supplied text or request details. Keep only
 // cancellation and HTTP status information at the application boundary.
 func storageError(ctx context.Context, operation string, err error) error {
-	var status int
-	var response interface{ HTTPStatusCode() int }
-	if errors.As(err, &response) {
-		status = response.HTTPStatusCode()
-	}
-	return providerError(ctx, "s3", "S3", operation, err, status)
+	return providerError(ctx, "s3", "S3", operation, err, s3Status(err))
 }

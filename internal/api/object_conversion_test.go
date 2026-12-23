@@ -200,7 +200,7 @@ func TestWithObjectInputsCopiesOrderedSectionsAndReleasesLease(t *testing.T) {
 	withObjectInputs(failed, req, begin, func(upload.Conversion, []objectInput) {
 		t.Error("conversion consumed inputs after a failed download")
 	})
-	if failed.Code != http.StatusConflict || decodeErrorResponse(t, failed).Code != "upload_incomplete" {
+	if failed.Code != http.StatusNotFound || decodeErrorResponse(t, failed).Code != "upload_not_found" {
 		t.Fatalf("failed copy response = %d %s", failed.Code, failed.Body.String())
 	}
 	assertTempEmpty()

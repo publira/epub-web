@@ -14,12 +14,14 @@ import (
 	"github.com/publira/epub-web/internal/upload"
 )
 
-func TestUploadAllowanceErrorsHaveDistinctCodes(t *testing.T) {
+func TestUploadErrorsHaveDistinctCodes(t *testing.T) {
 	for _, tc := range []struct {
 		err    error
 		status int
 		code   string
 	}{
+		{storage.ErrNotFound, http.StatusNotFound, "upload_not_found"},
+		{storage.ErrAlreadyExists, http.StatusConflict, "upload_incomplete"},
 		{upload.ErrProjects, http.StatusRequestEntityTooLarge, "upload_project_limit"},
 		{upload.ErrRequests, http.StatusTooManyRequests, "upload_request_limit"},
 		{upload.ErrRate, http.StatusTooManyRequests, "upload_rate_limit"},
