@@ -233,21 +233,24 @@ func TestStorageConfigurationAndCredentialChain(t *testing.T) {
 	}
 }
 
+// revisionBackends lists what the shared OpenMatching tests run against.
+var revisionBackends = []struct {
+	name     string
+	header   string
+	revision string
+	store    func(t *testing.T, endpoint string) Backend
+}{
+	{"s3", "If-Match", `"confirmed"`, func(t *testing.T, endpoint string) Backend {
+		setStorageEnvironment(t, endpoint)
+		return newStore(t)
+	}},
+	{"gcs", "X-Goog-If-Generation-Match", "17", func(t *testing.T, endpoint string) Backend {
+		return newGCSTestStore(t, endpoint)
+	}},
+}
+
 func TestBackendsReportFailedRevisionMatchAsNotFound(t *testing.T) {
-	for _, tt := range []struct {
-		name     string
-		header   string
-		revision string
-		store    func(t *testing.T, endpoint string) Backend
-	}{
-		{"s3", "If-Match", `"confirmed"`, func(t *testing.T, endpoint string) Backend {
-			setStorageEnvironment(t, endpoint)
-			return newStore(t)
-		}},
-		{"gcs", "X-Goog-If-Generation-Match", "17", func(t *testing.T, endpoint string) Backend {
-			return newGCSTestStore(t, endpoint)
-		}},
-	} {
+	for _, tt := range revisionBackends {
 		t.Run(tt.name, func(t *testing.T) {
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -271,6 +274,54 @@ func TestBackendsReportFailedRevisionMatchAsNotFound(t *testing.T) {
 			}
 			if requests.Load() != 1 {
 				t.Fatalf("sent %d requests, want 1", requests.Load())
+			}
+		})
+	}
+}
+
+func TestBackendsOpenLiveObjectWithoutRevision(t *testing.T) {
+	const content = "extracted image"
+	for _, tt := range revisionBackends {
+		t.Run(tt.name, func(t *testing.T) {
+			key, err := deriveKey(Output, uuid.NewV4(), uuid.NewV4(), time.Now().Add(time.Minute), time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exists := true
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, key.path) {
+					t.Errorf("unexpected storage operation %s %s", r.Method, r.URL.Path)
+				}
+				if values := r.Header.Values(tt.header); len(values) != 0 {
+					t.Errorf("read without a revision sent %s: %q", tt.header, values)
+				}
+				if !exists {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				w.Header().Set("ETag", `"live"`)
+				w.Header().Set("X-Goog-Generation", "18")
+				_, _ = io.WriteString(w, content)
+			}))
+			defer server.Close()
+			store := tt.store(t, server.URL)
+			body, err := store.OpenMatching(t.Context(), key, "")
+			if err != nil {
+				t.Fatalf("OpenMatching without a revision: %v", err)
+			}
+			data, err := io.ReadAll(body)
+			_ = body.Close()
+			if err != nil || string(data) != content {
+				t.Fatalf("OpenMatching without a revision returned %q, %v", data, err)
+			}
+
+			exists = false
+			body, err = store.OpenMatching(t.Context(), key, "")
+			if body != nil {
+				_ = body.Close()
+			}
+			if !errors.Is(err, ErrNotFound) {
+				t.Fatalf("OpenMatching on a missing object: %v", err)
 			}
 		})
 	}
