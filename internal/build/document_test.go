@@ -1,9 +1,12 @@
 package build
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
 	"image"
+	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/publira/epub"
@@ -389,6 +392,41 @@ func TestBuildChapterNavigation(t *testing.T) {
 				len(spread.Children) != 1 || spread.Children[0].Page != spread.Page ||
 				doc.TOC[1].Page != doc.Pages[3] || doc.TOC[2].Page != doc.Pages[4] {
 				t.Fatalf("chapter links do not match the spine: %+v", doc.TOC)
+			}
+
+			t.Run("EPUBCheck", func(t *testing.T) {
+				epubcheck.Validate(t, output.Bytes())
+			})
+		})
+	}
+}
+
+func TestBuildWithoutCover(t *testing.T) {
+	for name, inputs := range map[string][]Image{
+		"one image":  testImages(testPNGWithSize(t, 40, 60)),
+		"two images": testImages(testPNGWithSize(t, 40, 60), testPNGWithSize(t, 40, 60)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			book, err := Prepare(t.Context(), Options{Title: "No cover", Language: "en"}, inputs, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer book.Close()
+
+			var output bytes.Buffer
+			if err := book.WriteEPUB(&output); err != nil {
+				t.Fatal(err)
+			}
+			archive, err := zip.NewReader(bytes.NewReader(output.Bytes()), int64(output.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			nav, err := fs.ReadFile(archive, "item/nav.xhtml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(nav), `epub:type="cover"`) || !strings.Contains(string(nav), `epub:type="bodymatter"`) {
+				t.Fatalf("unexpected landmarks:\n%s", nav)
 			}
 
 			t.Run("EPUBCheck", func(t *testing.T) {
