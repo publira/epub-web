@@ -5,6 +5,7 @@ import type { ChapterEntry } from "./build-chapters";
 import { getBuildMetadata } from "./build-draft";
 import type { BuildValues } from "./build-draft";
 import type { BuildImageQuality } from "./build-quality";
+import { hasFixedLayout } from "./build-settings";
 import type { BuildViewport } from "./build-viewport";
 import { resolveEpubLanguage } from "./i18n";
 import type { BuildMutationParams } from "./mutations";
@@ -27,18 +28,27 @@ export const getBuildPayload = (
     viewport,
   }: BuildPayloadOptions
 ): BuildMutationParams => {
+  const isCBZ = value.outputFormat === "cbz";
   const assets = value.buildAssets.filter(isBuildAsset);
   const coverIndex = assets.findIndex(({ id }) => id === value.coverAssetId);
   const cover = value.cover && (!value.coverAssetId || coverIndex !== -1);
-  const metadata = getBuildMetadata(value.metadata, value.authors);
+  const metadata = isCBZ
+    ? undefined
+    : getBuildMetadata(value.metadata, value.authors);
+  const defaultLanguage = resolveEpubLanguage(locale, supportedLanguages);
   const imageOptions = assets.map(({ options }) => options);
   const blankPages = getBuildBlankPages(value.buildAssets);
+  // A CBZ has no place for the publication details of an EPUB, and hidden
+  // values of theirs must not fail its build.
   return {
-    authors: value.authors
-      .map(({ value: author }) => author.trim())
-      .filter((name) => name.length > 0),
+    ...(isCBZ && { outputFormat: value.outputFormat }),
+    authors: isCBZ
+      ? []
+      : value.authors
+          .map(({ value: author }) => author.trim())
+          .filter((name) => name.length > 0),
     ...(blankPages.length > 0 && { blankPages }),
-    ...(chapters.length > 0 && { chapters }),
+    ...(!isCBZ && chapters.length > 0 && { chapters }),
     cover,
     ...(cover && coverIndex !== -1 && { cover_index: coverIndex }),
     ...(metadata && { metadata }),
@@ -51,13 +61,13 @@ export const getBuildPayload = (
         (split && split !== "auto") ||
         (placement && placement !== "auto")
     ) && { imageOptions }),
-    language: value.language || resolveEpubLanguage(locale, supportedLanguages),
-    layout: value.layout,
-    ...(value.profile !== "none" && { profile: value.profile }),
+    language: isCBZ ? defaultLanguage : value.language || defaultLanguage,
+    layout: isCBZ ? "pre-paginated" : value.layout,
+    ...(!isCBZ && value.profile !== "none" && { profile: value.profile }),
     quality,
     spread: value.spread,
     ...(value.splitPolicy !== "auto" && { splitPolicy: value.splitPolicy }),
     title: value.title.trim(),
-    ...(value.layout === "pre-paginated" && { viewport }),
+    ...(hasFixedLayout(value) && { viewport }),
   };
 };

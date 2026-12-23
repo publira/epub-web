@@ -29,12 +29,17 @@ import {
 import { importChapterMarkers } from "#lib/build-chapters";
 import type { BuildImport } from "#lib/build-draft";
 import { getEmptyBuildValues } from "#lib/build-draft";
+import { createCBZ } from "#lib/cbz";
 import { formatSizeLabel } from "#lib/format";
 import { useAppConfigPromise, useAppIntl, useDrop } from "#lib/hooks";
 import { localized } from "#lib/i18n";
 import type { LocalizedText } from "#lib/i18n";
 import type { Inspection } from "#lib/inspection";
-import type { ExtractedImage, ExtractResult } from "#lib/mutations";
+import type {
+  ExtractedImage,
+  ExtractResult,
+  ImageArchiveFormat,
+} from "#lib/mutations";
 import {
   ApiError,
   downloadExtractedSelection,
@@ -58,13 +63,22 @@ import { DropOverlay } from "../ui/drop-overlay";
 import { ExtractedImagesGallery } from "./extracted-images-gallery";
 import { InspectionReport } from "./inspection-report";
 
-const downloadAllHandler = (result: ExtractResult, download: () => void) =>
-  "project" in result && !result.archive ? undefined : download;
+/** The stored ZIP may be gone, and a CBZ is made from the images themselves. */
+const canDownloadAll = (result: ExtractResult, format: ImageArchiveFormat) =>
+  format === "cbz"
+    ? result.images.length > 0
+    : !("project" in result) || !!result.archive;
 
 const downloadLocalImages = async (
   images: ExtractedImage[],
-  filename: string
+  name: string,
+  format: ImageArchiveFormat
 ) => {
+  if (format === "cbz") {
+    const pages = images.filter((image) => "blob" in image);
+    triggerDownload(await createCBZ(pages), `${name}.cbz`);
+    return;
+  }
   const entries = await Promise.all(
     images.flatMap((image, index) =>
       "blob" in image
@@ -85,7 +99,7 @@ const downloadLocalImages = async (
   const archive = await zipAsync(Object.fromEntries(entries));
   triggerDownload(
     new Blob([new Uint8Array(archive)], { type: "application/zip" }),
-    filename
+    `${name}.zip`
   );
 };
 
@@ -193,6 +207,10 @@ export const ExtractForm = () => {
   const [downloading, setDownloading] = useDraftState(
     "extract.downloading",
     false
+  );
+  const [downloadFormat, setDownloadFormat] = useDraftState<ImageArchiveFormat>(
+    "extract.downloadFormat",
+    "zip"
   );
   const [, setBuildValues, readBuildValues] = useDraftState(
     "build.values",
@@ -449,53 +467,66 @@ export const ExtractForm = () => {
     }
   };
 
-  const handleDownloadAllImages = async () => {
-    if (extractResult && !downloading) {
-      setError(null);
-      if ("project" in extractResult) {
-        if (extractResult.archive) {
-          triggerURLDownload(
-            extractedAssetURL(extractResult.project, extractResult.archive),
-            extractResult.zipFilename
-          );
-        }
-      } else if (extractResult.zipBlob) {
-        triggerDownload(extractResult.zipBlob, extractResult.zipFilename);
-      } else {
-        await whileRunning(setDownloading, async () => {
-          try {
-            await downloadLocalImages(
-              extractResult.images,
-              extractResult.zipFilename
-            );
-          } catch (caughtError) {
-            await reportError(caughtError);
-          }
-        });
-      }
-    }
-  };
-
-  const handleDownloadSelected = async () => {
-    if (!extractResult || selectedImages.length === 0 || downloading) {
-      return;
-    }
-    await whileRunning(setDownloading, async () => {
+  /** Archives images in their order, named after the title if there is one. */
+  const downloadArchive = (
+    images: typeof extractedPreviewItems,
+    title?: string
+  ) =>
+    whileRunning(setDownloading, async () => {
       setError(null);
       try {
-        if ("project" in extractResult) {
-          const { url, filename } = await downloadExtractedSelection({
-            assets: selectedImages.map(({ key }) => key),
-            project: extractResult.project,
-          });
+        if (extractResult && "project" in extractResult) {
+          const { url, filename } = await downloadExtractedSelection(
+            {
+              assets: images.map(({ key }) => key),
+              project: extractResult.project,
+            },
+            downloadFormat === "zip" ? {} : { format: downloadFormat, title }
+          );
           triggerURLDownload(url, filename);
         } else {
-          await downloadLocalImages(selectedImages, "selected-images.zip");
+          await downloadLocalImages(
+            images,
+            title ?? "selected-images",
+            downloadFormat
+          );
         }
       } catch (caughtError) {
         await reportError(caughtError);
       }
     });
+
+  const handleDownloadAllImages = async () => {
+    if (!extractResult || downloading) {
+      return;
+    }
+    if (downloadFormat === "zip") {
+      if ("project" in extractResult) {
+        if (extractResult.archive) {
+          setError(null);
+          triggerURLDownload(
+            extractedAssetURL(extractResult.project, extractResult.archive),
+            extractResult.zipFilename
+          );
+        }
+        return;
+      }
+      if (extractResult.zipBlob) {
+        setError(null);
+        triggerDownload(extractResult.zipBlob, extractResult.zipFilename);
+        return;
+      }
+    }
+    await downloadArchive(
+      extractedPreviewItems,
+      extractResult.zipFilename.replace(/\.zip$/iu, "")
+    );
+  };
+
+  const handleDownloadSelected = async () => {
+    if (extractResult && selectedImages.length > 0 && !downloading) {
+      await downloadArchive(selectedImages);
+    }
   };
 
   const handleTransfer = async () => {
@@ -702,10 +733,13 @@ export const ExtractForm = () => {
           onSeen={() => setIsNewResult(false)}
           onSelectionChange={changeSelection}
           sourceName={sourceName}
-          onDownloadAllImages={downloadAllHandler(
-            extractResult,
-            handleDownloadAllImages
-          )}
+          downloadFormat={downloadFormat}
+          onDownloadFormat={setDownloadFormat}
+          onDownloadAllImages={
+            canDownloadAll(extractResult, downloadFormat)
+              ? handleDownloadAllImages
+              : undefined
+          }
           onDownloadImage={handleDownloadImage}
           readingDirection={extractResult.readingDirection}
           spreadStartIndex={extractResult.spreadStartIndex}

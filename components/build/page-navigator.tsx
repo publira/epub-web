@@ -4,7 +4,7 @@ import { useClientMessages } from "#components/i18n/client-messages";
 import { Button } from "#components/ui/button";
 import { SelectInput } from "#components/ui/select-input";
 
-import { formatEpubPages } from "./use-build-page-plan";
+import { formatOutputPages } from "./use-build-page-plan";
 import type { BuildPagePlan } from "./use-build-page-plan";
 
 /** Leads to any page of the list, which can be far longer than the screen. */
@@ -44,7 +44,7 @@ export const PageNavigator = ({
                       name: preview.name,
                     })
                   : preview.name,
-                range && formatEpubPages(t, range),
+                range && formatOutputPages(t, range),
               ]
                 .filter(Boolean)
                 .join(" · ")}

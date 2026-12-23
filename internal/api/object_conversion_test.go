@@ -104,6 +104,17 @@ func (b *conversionBucket) object(t *testing.T, rawURL string) []byte {
 	return b.objects[u.Path]
 }
 
+func (b *conversionBucket) contentType(t *testing.T, rawURL string) string {
+	t.Helper()
+	u, err := url.ParseRequestURI(rawURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.types[u.Path]
+}
+
 func conversionFixture(t *testing.T, failZIP bool) (*conversionBucket, *http.Cookie) {
 	t.Helper()
 	bucket := &conversionBucket{objects: make(map[string][]byte), types: make(map[string]string), failZIP: failZIP}

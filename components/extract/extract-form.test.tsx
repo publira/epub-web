@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestIntlProvider } from "#components/i18n/test-intl-provider";
@@ -553,6 +553,17 @@ describe("extract form", () => {
       screen.getByRole("button", { name: "Download selected images" })
     );
     await waitFor(() => expect(downloads).toHaveBeenCalledOnce());
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Download format" }),
+      { target: { value: "cbz" } }
+    );
+    await clickButton("Download all images");
+    await waitFor(() => expect(downloads).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(isDisabled("Download selected images")).toBeFalsy()
+    );
+    await clickButton("Download selected images");
+    await waitFor(() => expect(downloads).toHaveBeenCalledTimes(3));
     await clickButton("Add selected images to Build");
 
     const source = (id: string) => ({
@@ -566,9 +577,9 @@ describe("extract form", () => {
       metadataImport: drafts.get("build.import"),
       progress: screen.queryByRole("progressbar"),
       paths: network.mock.calls.map(([path]) => path),
-      selection: JSON.parse(
-        String(network.mock.lastCall?.[1]?.body)
-      ) as unknown,
+      archives: network.mock.calls
+        .slice(-3)
+        .map(([, init]) => JSON.parse(String(init?.body)) as unknown),
     }).toMatchObject({
       draft: {
         buildAssets: ids.map((id, index) => ({
@@ -591,8 +602,14 @@ describe("extract form", () => {
         "/api/v1/uploads/confirm",
         "/api/extract",
         "/api/v1/uploads/download",
+        "/api/v1/uploads/download",
+        "/api/v1/uploads/download",
       ],
-      selection: { assets: ids, project },
+      archives: [
+        { assets: ids, project },
+        { assets: ids, format: "cbz", project, title: "book" },
+        { assets: ids, format: "cbz", project },
+      ],
     });
 
     fireEvent.click(
@@ -772,6 +789,63 @@ describe("extract form", () => {
     expect(screen.getByText("0 of 3 selected")).toBeTruthy();
   });
 
+  it("downloads local images as numbered CBZ pages", async () => {
+    const blobs = new Map<string, Blob>();
+    const downloads: { name: string; url: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function click(this: HTMLAnchorElement) {
+        downloads.push({ name: this.download, url: this.href });
+      }
+    );
+    await showExtractForm({ "/api/extract": () => extractedZip(3) });
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      const url = `blob:${blobs.size}`;
+      blobs.set(url, blob as Blob);
+      return url;
+    });
+    await selectEpub("book.epub");
+    await clickButton("Extract images");
+    await screen.findByText("0 of 3 selected");
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Download format" }),
+      { target: { value: "cbz" } }
+    );
+    await clickButton("Download all images");
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select page-3.png" })
+    );
+    await waitFor(() =>
+      expect(isDisabled("Download selected images")).toBeFalsy()
+    );
+    await clickButton("Download selected images");
+    await waitFor(() => expect(downloads).toHaveLength(2));
+
+    const archives = await Promise.all(
+      downloads.map(async ({ name, url }) => {
+        const archive = blobs.get(url) as Blob;
+        return {
+          name,
+          pages: Object.keys(unzipSync(await archive.bytes())),
+          type: archive.type,
+        };
+      })
+    );
+
+    expect(archives).toStrictEqual([
+      {
+        name: "extracted.cbz",
+        pages: ["001.png", "002.png", "003.png"],
+        type: "application/vnd.comicbook+zip",
+      },
+      {
+        name: "selected-images.cbz",
+        pages: ["001.png"],
+        type: "application/vnd.comicbook+zip",
+      },
+    ]);
+  });
+
   it("adds images to a populated build draft and links to it", async () => {
     const drafts = createDrafts();
     const existing = createBuildAsset(
@@ -847,7 +921,7 @@ describe("extract form", () => {
     await clickButton("Select all");
     await clickButton("Add selected images to Build");
 
-    expect(screen.getByText("An EPUB can have up to 3 pages.")).toBeTruthy();
+    expect(screen.getByText("A book can have up to 3 pages.")).toBeTruthy();
     expect(drafts.get("build.values")).toBe(values);
     expect({
       imported: drafts.has("build.import"),
@@ -861,7 +935,7 @@ describe("extract form", () => {
     });
     await clickButton("Add selected images to Build");
 
-    expect(screen.queryByText("An EPUB can have up to 3 pages.")).toBeNull();
+    expect(screen.queryByText("A book can have up to 3 pages.")).toBeNull();
     expect(drafts.get("build.values")).toMatchObject({
       buildAssets: [...values.buildAssets, { file: { name: "page-1.png" } }],
     });
@@ -900,7 +974,7 @@ describe("extract form", () => {
       await waiting.promise;
     });
 
-    expect(screen.getByText("An EPUB can have up to 1 page.")).toBeTruthy();
+    expect(screen.getByText("A book can have up to 1 page.")).toBeTruthy();
     expect(drafts.get("build.values")).toBe(values);
   });
 });

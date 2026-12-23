@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"io/fs"
 	"slices"
 	"testing"
 
@@ -204,4 +206,32 @@ func testPNGWithSize(t *testing.T, width int, height int) []byte {
 	}
 
 	return buf.Bytes()
+}
+
+func TestWriteSelectionCBZIdentifiesPagesFromContent(t *testing.T) {
+	first, second := testPNGWithSize(t, 2, 3), testPNGWithSize(t, 4, 5)
+	selection := func(contents ...[]byte) []SelectionImage {
+		images := make([]SelectionImage, len(contents))
+		for i, data := range contents {
+			images[i] = SelectionImage{Name: "../page.jpg", Size: int64(len(data)), Reader: bytes.NewReader(data)}
+		}
+		return images
+	}
+	var out bytes.Buffer
+	if err := WriteSelectionCBZ(t.Context(), &out, selection(second, first)); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][]byte{second, first} {
+		name := fmt.Sprintf("%03d.png", i+1)
+		if data, err := fs.ReadFile(archive, name); err != nil || !bytes.Equal(data, want) {
+			t.Errorf("%s differs from the selected image: %v", name, err)
+		}
+	}
+	if err := WriteSelectionCBZ(t.Context(), io.Discard, selection([]byte("<svg/>"))); !errors.Is(err, ErrImageFormat) {
+		t.Errorf("unsupported image: got %v, want %v", err, ErrImageFormat)
+	}
 }

@@ -222,8 +222,10 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		}
 		writeBuild(w, r, req, images, func(book *build.Book) error {
 			ctx := r.Context()
-			filename := buildEPUBFilename(req.Title)
-			signed, err := conversion.WriteBuild(ctx, formatContentDisposition(filename), book.WriteEPUB)
+			output := selectBuildOutput(req)
+			signed, err := conversion.WriteArchive(ctx, output.contentType, formatContentDisposition(output.filename), func(out io.Writer) error {
+				return output.write(book, out)
+			})
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			}
@@ -237,7 +239,7 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 				Size     int64     `json:"size"`
 				Project  uuid.UUID `json:"project"`
 				Asset    uuid.UUID `json:"asset"`
-			}{URL: signed.URL, Filename: filename, Size: signed.Size, Project: request.Project, Asset: signed.ID})
+			}{URL: signed.URL, Filename: output.filename, Size: signed.Size, Project: request.Project, Asset: signed.ID})
 		})
 	})
 }

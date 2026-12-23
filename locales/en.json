@@ -168,12 +168,12 @@
       "overridden": "Set for this page",
       "resetOption": "Reset {$option}",
       "reset": "Reset",
-      "resultSplit": "Result: two EPUB pages",
-      "resultIntact": "Result: one EPUB page",
+      "resultSplit": "Result: two {$format} pages",
+      "resultIntact": "Result: one {$format} page",
       "imagePosition": "Image {$index :string}",
       "imagePositionOf": "Image {$index :string} of {$count :string}",
-      "epubPage": "EPUB page {$page :string}",
-      "epubPages": "EPUB pages {$first :string}–{$last :string}",
+      "outputPage": "{$format} page {$page :string}",
+      "outputPages": "{$format} pages {$first :string}–{$last :string}",
       "navigation": "Edit another page",
       "previousPage": "Previous page",
       "nextPage": "Next page",
@@ -224,9 +224,9 @@
       "left": "Left page",
       "right": "Right page"
     },
-    "submit": "Generate and download EPUB",
+    "submit": "Generate and download {$format}",
     "submitting": "Generating...",
-    "success": "Downloaded the EPUB ({$size}).",
+    "success": "Downloaded the {$format} ({$size}).",
     "title": "Title",
     "untitled": "Untitled",
     "imageQuality": {
@@ -250,7 +250,7 @@
       "png": "PNG (lossless, preserves transparency)",
       "pngHelp": "Uses PNG for every page and keeps transparency. A rewritten GIF uses its first frame.",
       "invalid": "Check the image preset, output format, maximum long edge, and JPEG quality.",
-      "previewHelp": "The preview shows page framing and output dimensions using the source images. JPEG compression is visible in the generated EPUB.",
+      "previewHelp": "The preview shows page framing and output dimensions using the source images. JPEG compression is visible in the generated file.",
       "rasterSize": "{$width :number} × {$height :number} px"
     },
     "metadata": {
@@ -306,9 +306,14 @@
       "images": ".input {$count :number}\n.match $count\none {{{$count} image}}\n* {{{$count} images}}",
       "blanks": ".input {$count :number}\n.match $count\none {{{$count} blank page}}\n* {{{$count} blank pages}}",
       "splits": ".input {$count :number}\n.match $count\none {{{$count} image split in two}}\n* {{{$count} images split in two}}",
-      "pages": ".input {$count :number}\n.match $count\none {{{$count} EPUB page}}\n* {{{$count} EPUB pages}}",
-      "staleEpub": "The last EPUB may not include your latest changes. Generate again to update it.",
+      "pages": ".input {$count :number}\n.match $count\none {{{$count} {$format} page}}\n* {{{$count} {$format} pages}}",
+      "staleOutput": "The last file may not include your latest changes. Generate again to update it.",
       "staleError": "This error is from the last attempt, before your latest changes."
+    },
+    "outputFormat": {
+      "label": "File format",
+      "cbzHelp": "A CBZ holds only the page images, numbered in page order, and takes the title as its file name. A page size applies only when page images are resized.",
+      "invalid": "Choose EPUB or CBZ as the file format."
     }
   },
   "comicViewer": {
@@ -345,7 +350,7 @@
       "known": "Each image can be up to {$size}.",
       "unknown": "An image file exceeds the size limit."
     },
-    "buildFailed": "Failed to generate the EPUB.",
+    "buildFailed": "Failed to generate the file.",
     "conversionBusy": "The server is busy with other conversions. Wait a moment and try again.",
     "extractFailed": "Failed to extract the images.",
     "imageLongEdgeLimit": {
@@ -367,7 +372,7 @@
     "noImagesProvided": "Please select at least one image.",
     "openImageFailed": "Could not open an image file.",
     "pageLimit": {
-      "known": ".input {$max :number}\n.match $max\none {{An EPUB can have up to {$max} page.}}\n* {{An EPUB can have up to {$max} pages.}}",
+      "known": ".input {$max :number}\n.match $max\none {{A book can have up to {$max} page.}}\n* {{A book can have up to {$max} pages.}}",
       "unknown": "The number of pages exceeds the limit."
     },
     "readEpubSizeFailed": "Failed to read the EPUB file.",
@@ -389,7 +394,7 @@
     "deleting": "Draft discarded. File cleanup is pending.",
     "discard": "Discard draft and delete files",
     "discardError": "Could not confirm draft deletion. Try again.",
-    "downloadBuild": "Download generated EPUB",
+    "downloadBuild": "Download generated {$format}",
     "expired": "Your temporary session expired. Reload the page to start a new session.",
     "expires": "Available until {$time}.",
     "incompatible": "This draft was saved by an older version of the app and can no longer be restored. Discard it to start a new draft.",
@@ -445,7 +450,12 @@
     "selectedCount": "{$selected :number} of {$total :number} selected",
     "selectAll": "Select all",
     "clearSelection": "Clear selection",
-    "openBuild": "Open Build"
+    "openBuild": "Open Build",
+    "format": {
+      "label": "Download format",
+      "zip": "ZIP (original names)",
+      "cbz": "CBZ (comic pages)"
+    }
   },
   "inspection": {
     "cover": "Cover",
@@ -541,7 +551,7 @@
   "limits": {
     "assetSize": "Up to {$size} per image",
     "imagePixels": "Image resolution up to {$max :number} px",
-    "pages": ".input {$max :number}\n.match $max\none {{Up to {$max} page per EPUB}}\n* {{Up to {$max} pages per EPUB}}",
+    "pages": ".input {$max :number}\n.match $max\none {{Up to {$max} page per book}}\n* {{Up to {$max} pages per book}}",
     "requestSize": "Up to {$size :number} MiB per request",
     "timeout": ".input {$seconds :number}\n.match $seconds\none {{Processing timeout: about {$label} second}}\n* {{Processing timeout: about {$label} seconds}}",
     "imageLongEdge": "Input long edge up to {$max :number} px"
@@ -557,7 +567,7 @@
       "title": "1. When files are sent"
     },
     "section2": {
-      "body": "We use your files to build and inspect EPUBs, extract images and make the results available for download or reuse in Build. When enabled, the operator’s private object storage provider holds source files, generated EPUBs and ZIPs, extracted images, and the project metadata needed to process them, including filenames and file sizes. If the operator has turned on image encryption, your browser encrypts the images you choose in Build before uploading them, so the storage provider alone cannot view them. The application server can decrypt them to build your EPUB. This does not cover filenames, file sizes, EPUBs you choose in Extract, extracted images or generated files. The application server may use temporary files while processing a request.",
+      "body": "We use your files to build and inspect EPUBs, extract images and make the results available for download or reuse in Build. When enabled, the operator’s private object storage provider holds source files, generated EPUBs, CBZs and ZIPs, extracted images, and the project metadata needed to process them, including filenames and file sizes. If the operator has turned on image encryption, your browser encrypts the images you choose in Build before uploading them, so the storage provider alone cannot view them. The application server can decrypt them to build your EPUB. This does not cover filenames, file sizes, EPUBs you choose in Extract, extracted images or generated files. The application server may use temporary files while processing a request.",
       "title": "2. What we process and where"
     },
     "section3": {

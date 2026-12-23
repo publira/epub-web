@@ -1,4 +1,5 @@
 import { useClientMessages } from "#components/i18n/client-messages";
+import { buildOutputFormatNames } from "#lib/build-settings";
 import type { BuildDraftOutput } from "#lib/editor-draft-values";
 import { storageAssetURL } from "#lib/mutations";
 import type { UploadQueue } from "#lib/uploads";
@@ -24,7 +25,7 @@ export const useBuildResult = () => {
   };
 };
 
-/** The last generated EPUB, while its project is there to download it from. */
+/** The last generated file, while its project is there to download it from. */
 export const useDownloadableResult = (queue: UploadQueue | null) => {
   const { output } = useBuildResult();
   const { canDiscard } = useUploadProgress(queue);
@@ -49,7 +50,12 @@ export const BuildResultDownload = ({
       }
       variant="outline"
     >
-      {t("downloadBuild")}
+      {t("downloadBuild", {
+        format:
+          buildOutputFormatNames[
+            output.filename.endsWith(".cbz") ? "cbz" : "epub"
+          ],
+      })}
     </Button>
   );
 };

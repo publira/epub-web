@@ -5,7 +5,11 @@ import {
   maxBuildQualityLongEdge,
   maxBuildRasterPixels,
 } from "./build-quality";
-import { buildSettingsSchema, defaultBuildSettings } from "./build-settings";
+import {
+  buildSettingsSchema,
+  defaultBuildSettings,
+  hasFixedLayout,
+} from "./build-settings";
 import type { BuildSettings } from "./build-settings";
 import { parseViewportDimensions } from "./build-viewport";
 import type { AppConfig } from "./config";
@@ -75,6 +79,7 @@ const compatibleSettingsSchema = presetSettingsSchema.extend({
   direction: fields.direction.catch(defaults.direction),
   imageQuality: imageQualitySchema.catch(defaults.imageQuality),
   layout: fields.layout.catch(defaults.layout),
+  outputFormat: fields.outputFormat.catch(defaults.outputFormat),
   profile: fields.profile.catch(defaults.profile),
   splitPolicy: fields.splitPolicy.catch(defaults.splitPolicy),
   spread: fields.spread.catch(defaults.spread),
@@ -105,8 +110,7 @@ export const captureBuildPreset = (
 ): BuildSettings | null => {
   const parsed = presetSettingsSchema.safeParse({
     ...values,
-    viewport:
-      values.layout === "reflowable" ? defaults.viewport : values.viewport,
+    viewport: hasFixedLayout(values) ? values.viewport : defaults.viewport,
   });
   return parsed.success ? parsed.data : null;
 };
@@ -124,11 +128,11 @@ const limitPresetQuality = (
 };
 
 const limitPresetViewport = (
-  { imageQuality, layout, viewport }: BuildSettings,
+  { imageQuality, layout, outputFormat, viewport }: BuildSettings,
   limits: ImageLimits
 ) => {
   if (
-    layout !== "pre-paginated" ||
+    !hasFixedLayout({ layout, outputFormat }) ||
     viewport.mode !== "manual" ||
     !viewport.normalizeRaster
   ) {

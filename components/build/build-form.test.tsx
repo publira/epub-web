@@ -241,7 +241,7 @@ describe("build form EPUB language", () => {
       maxAssetBytes: 1024 * 1024,
       maxPages: 2,
     });
-    const pageLimit = "An EPUB can have up to 2 pages.";
+    const pageLimit = "A book can have up to 2 pages.";
     const assetLimit = "Each image can be up to 1.0 MiB.";
     const getState = () => ({
       blankPages: screen.queryAllByRole("button", { name: "Remove blank page" })
@@ -1363,9 +1363,20 @@ const changeTitle = (value: string) =>
     target: { value },
   });
 
+/** The controls of settings that only an EPUB can keep. */
+const countEpubControls = () =>
+  [
+    screen.queryByText("Publication details"),
+    screen.queryByRole("textbox", { name: /author/iu }),
+    screen.queryByText("Chapters and table of contents"),
+    screen.queryByRole("combobox", { name: "Language" }),
+    screen.queryByRole("combobox", { name: "EPUB layout" }),
+    screen.queryByRole("combobox", { name: "First spread page" }),
+  ].filter(Boolean).length;
+
 describe("build actions", () => {
   const staleEpub =
-    "The last EPUB may not include your latest changes. Generate again to update it.";
+    "The last file may not include your latest changes. Generate again to update it.";
   const staleError =
     "This error is from the last attempt, before your latest changes.";
 
@@ -1435,6 +1446,84 @@ describe("build actions", () => {
       stale: null,
       title: "Second",
     });
+  });
+
+  it("generates a CBZ without the EPUB settings, which come back with EPUB", async () => {
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(new Blob(["cbz"])));
+    await renderBuildForm("en");
+    await addImages("1.png", "2.png");
+    changeTitle("Comic");
+    const settings = openDisclosure("Layout and image settings");
+    // Neither the missing identifier nor the unfinished page size matters to a
+    // CBZ that keeps its images as they are.
+    fireEvent.change(
+      openDisclosure("Publication details").getByRole("combobox", {
+        name: "Publication identity",
+      }),
+      { target: { value: "reuse" } }
+    );
+    fireEvent.change(
+      settings.getByRole("combobox", { name: "Fixed-layout page size" }),
+      { target: { value: "manual" } }
+    );
+    const format = screen.getByRole("combobox", { name: "File format" });
+
+    const shown = countEpubControls();
+    fireEvent.change(format, { target: { value: "cbz" } });
+    const page = openPageSettings("Page settings for 2.png");
+
+    expect({
+      controls: [shown, countEpubControls()],
+      help: screen.getByText(/^A CBZ holds only the page images/u).id,
+      placement: page.queryByRole("combobox", {
+        name: "Page placement for 2.png",
+      }),
+      rotation: !!page.queryByRole("combobox", { name: "Rotation for 2.png" }),
+    }).toStrictEqual({
+      controls: [6, 0],
+      help: format.getAttribute("aria-describedby"),
+      placement: null,
+      rotation: true,
+    });
+
+    closePageSettings();
+    await act(() =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Generate and download CBZ" })
+      )
+    );
+    await screen.findByText(/^Downloaded the CBZ/u);
+
+    const sent = fetcher.mock.lastCall?.[1]?.body as FormData;
+
+    expect(
+      Object.fromEntries([...sent].filter(([name]) => name !== "images"))
+    ).toStrictEqual({
+      cover: "true",
+      direction: "rtl",
+      language: "en",
+      layout: "pre-paginated",
+      output_format: "cbz",
+      spread: "right",
+      title: "Comic",
+      viewport: "original",
+    });
+
+    fireEvent.change(format, { target: { value: "epub" } });
+
+    expect(
+      screen.getByRole<HTMLSelectElement>("combobox", {
+        name: "Publication identity",
+        hidden: true,
+      }).value
+    ).toBe("reuse");
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Generate and download EPUB",
+      }).disabled
+    ).toBeTruthy();
   });
 
   it("marks a conversion error once the draft moves on, and only that error", async () => {
@@ -1647,7 +1736,7 @@ describe("build file import", () => {
     await selectFiles(getImagePicker(), [createArchive(["2.png", "3.png"])]);
     await waitForImport();
 
-    expect(screen.getByText("An EPUB can have up to 2 pages.")).toBeTruthy();
+    expect(screen.getByText("A book can have up to 2 pages.")).toBeTruthy();
 
     await selectFiles(getImagePicker(), [
       new NodeFile(["damaged"], "bad.zip") as unknown as File,
@@ -1711,6 +1800,7 @@ describe("build presets", () => {
         preset: "custom",
       },
       layout: "pre-paginated",
+      outputFormat: "epub",
       profile: "kindle",
       splitPolicy: "keep",
       spread: "center",

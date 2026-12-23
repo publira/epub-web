@@ -18,12 +18,16 @@ interface ShownPlan {
 }
 
 const PlanProbe = ({ assets }: { assets: BuildAsset[] }) => {
-  const { pageCount, previews, thumbnails } = useBuildPagePlan(assets, {
-    cover: false,
-    direction: "rtl",
-    spread: "right",
-    splitPolicy: "keep",
-  });
+  const { pageCount, previews, thumbnails } = useBuildPagePlan(
+    assets,
+    {
+      cover: false,
+      direction: "rtl",
+      spread: "right",
+      splitPolicy: "keep",
+    },
+    "epub"
+  );
   const plan: ShownPlan = {
     pageCount,
     urls: previews.flatMap((preview) => {

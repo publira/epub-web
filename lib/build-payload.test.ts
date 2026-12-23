@@ -46,6 +46,49 @@ describe(getBuildPayload, () => {
     });
   });
 
+  it("sends only what a CBZ can hold and ignores hidden EPUB settings", () => {
+    const values = {
+      ...getEmptyBuildValues(),
+      authors: [{ id: "author-1", value: "Alice" }],
+      buildAssets: [
+        { file: first, id: "first", options: {} },
+        { id: "blank", options: { background: "#000000" } },
+        { file: second, id: "second", options: { rotation: 90 } },
+      ],
+      coverAssetId: "second",
+      language: "xx",
+      layout: "reflowable",
+      metadata: { identifier: "", reuseIdentifier: true },
+      outputFormat: "cbz",
+      profile: "kindle",
+      splitPolicy: "keep",
+      title: "Comic",
+    } satisfies Parameters<typeof getBuildPayload>[0];
+
+    expect(
+      getBuildPayload(values, {
+        ...options,
+        chapters: [{ depth: 0, imageIndex: 1, title: "Chapter" }],
+      })
+    ).toStrictEqual({
+      authors: [],
+      blankPages: [{ background: "#000000", before_image: 1 }],
+      cover: true,
+      cover_index: 1,
+      direction: "rtl",
+      files: [first, second],
+      imageOptions: [{}, { rotation: 90 }],
+      language: "ja",
+      layout: "pre-paginated",
+      outputFormat: "cbz",
+      quality: options.quality,
+      splitPolicy: "keep",
+      spread: "right",
+      title: "Comic",
+      viewport: options.viewport,
+    });
+  });
+
   it("aligns the image indexes and overrides with the submitted files", () => {
     const chapters = [{ depth: 0, imageIndex: 1, title: "Chapter" }];
     const values = {

@@ -13,11 +13,11 @@ import {
   removeChapterMarker,
 } from "#lib/build-chapters";
 import type { ChapterMarker, ChapterRow } from "#lib/build-chapters";
-import type { BuildPageRange } from "#lib/build-viewport";
 
 import { ShowPageButton } from "./show-page-button";
+import type { BuildOutputPages } from "./use-build-page-plan";
 
-type PageRanges = ReadonlyMap<string, BuildPageRange | null>;
+type PageRanges = ReadonlyMap<string, BuildOutputPages | null>;
 
 interface ChapterNode {
   row: ChapterRow;
@@ -59,7 +59,10 @@ const ChapterPreview = ({
                   name: assets[imageIndex].file.name,
                 })}
                 {range &&
-                  ` · ${t("pageEdits.epubPage", { page: range.first })}`}
+                  ` · ${t("pageEdits.outputPage", {
+                    format: range.format,
+                    page: range.first,
+                  })}`}
               </span>
             )}
             {children.length > 0 && (
@@ -80,7 +83,7 @@ interface BuildChapterControlsProps {
   assets: readonly BuildAsset[];
   disabled: boolean;
   markers: readonly ChapterMarker[];
-  /** The EPUB pages of each image, by its ID. */
+  /** The output pages of each image, by its ID. */
   ranges: PageRanges;
   onChange: (markers: ChapterMarker[]) => void;
   onShowPage: (id: string) => void;
@@ -178,7 +181,7 @@ export const BuildChapterControls = ({
               {target && (
                 <ShowPageButton
                   label={t("showImage", { entry })}
-                  page={ranges.get(target)?.first}
+                  range={ranges.get(target)}
                   onClick={() => onShowPage(target)}
                 />
               )}

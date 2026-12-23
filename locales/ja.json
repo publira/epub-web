@@ -168,12 +168,12 @@
       "overridden": "このページだけの設定",
       "resetOption": "{$option}をリセット",
       "reset": "リセット",
-      "resultSplit": "結果: EPUB の2ページ",
-      "resultIntact": "結果: EPUB の1ページ",
+      "resultSplit": "結果: {$format} の2ページ",
+      "resultIntact": "結果: {$format} の1ページ",
       "imagePosition": "画像 {$index :string}",
       "imagePositionOf": "画像 {$index :string} / {$count :string}",
-      "epubPage": "EPUB の {$page :string} ページ目",
-      "epubPages": "EPUB の {$first :string}〜{$last :string} ページ目",
+      "outputPage": "{$format} の {$page :string} ページ目",
+      "outputPages": "{$format} の {$first :string}〜{$last :string} ページ目",
       "navigation": "編集するページの移動",
       "previousPage": "前のページ",
       "nextPage": "次のページ",
@@ -224,9 +224,9 @@
       "left": "左ページ",
       "right": "右ページ"
     },
-    "submit": "EPUBを生成してダウンロード",
+    "submit": "{$format}を生成してダウンロード",
     "submitting": "生成中...",
-    "success": "EPUB（{$size}）をダウンロードしました。",
+    "success": "{$format}（{$size}）をダウンロードしました。",
     "title": "タイトル",
     "untitled": "無題",
     "imageQuality": {
@@ -250,7 +250,7 @@
       "png": "PNG（可逆圧縮、透過を保持）",
       "pngHelp": "すべてのページをPNGにし、透過を保ちます。GIFを変換する場合は最初のフレームを使います。",
       "invalid": "画像のプリセット、出力形式、長辺の上限、JPEGの画質を確認してください。",
-      "previewHelp": "プレビューでは元画像を使ってページ内の配置と出力サイズを表示します。JPEG圧縮後の画質は生成したEPUBで確認できます。",
+      "previewHelp": "プレビューでは元画像を使ってページ内の配置と出力サイズを表示します。JPEG圧縮後の画質は生成したファイルで確認できます。",
       "rasterSize": "{$width :number} × {$height :number} px"
     },
     "metadata": {
@@ -306,9 +306,14 @@
       "images": "画像 {$count :number} 枚",
       "blanks": "空白ページ {$count :number} 枚",
       "splits": "2ページに分割した画像 {$count :number} 枚",
-      "pages": "EPUB {$count :number} ページ",
-      "staleEpub": "直近に生成した EPUB には最新の変更が含まれていない可能性があります。反映するにはもう一度生成してください。",
+      "pages": "{$format} {$count :number} ページ",
+      "staleOutput": "直近に生成したファイルには最新の変更が含まれていない可能性があります。反映するにはもう一度生成してください。",
       "staleError": "このエラーは、最新の変更を行う前の生成時のものです。"
+    },
+    "outputFormat": {
+      "label": "ファイル形式",
+      "cbzHelp": "CBZ には、ページ順に番号を付けたページ画像だけが入り、タイトルがファイル名になります。ページサイズは、ページ画像のサイズを揃える場合にだけ適用されます。",
+      "invalid": "ファイル形式には EPUB または CBZ を選択してください。"
     }
   },
   "comicViewer": {
@@ -345,7 +350,7 @@
       "known": "画像1枚あたり最大 {$size} です。",
       "unknown": "画像ファイルのサイズ上限を超えています。"
     },
-    "buildFailed": "EPUBの生成に失敗しました。",
+    "buildFailed": "ファイルの生成に失敗しました。",
     "conversionBusy": "サーバーが他の変換を処理中です。少し待ってからもう一度お試しください。",
     "extractFailed": "画像抽出に失敗しました。",
     "imageLongEdgeLimit": {
@@ -389,7 +394,7 @@
     "deleting": "下書きを破棄しました。ファイルの削除はまだ完了していません。",
     "discard": "下書きを破棄してファイルを削除",
     "discardError": "下書きの削除を確認できませんでした。再試行してください。",
-    "downloadBuild": "作成済みの EPUB をダウンロード",
+    "downloadBuild": "作成済みの {$format} をダウンロード",
     "expired": "一時セッションの有効期限が切れました。ページを再読み込みして新しいセッションを開始してください。",
     "expires": "{$time}まで利用できます。",
     "incompatible": "この下書きは以前のバージョンのアプリで保存されたため、復元できません。破棄すると新しい下書きを始められます。",
@@ -445,7 +450,12 @@
     "selectedCount": "{$total :number} 枚中 {$selected :number} 枚を選択中",
     "selectAll": "すべて選択",
     "clearSelection": "選択を解除",
-    "openBuild": "作成画面を開く"
+    "openBuild": "作成画面を開く",
+    "format": {
+      "label": "ダウンロード形式",
+      "zip": "ZIP（元のファイル名）",
+      "cbz": "CBZ（コミックのページ）"
+    }
   },
   "inspection": {
     "cover": "表紙",
@@ -541,7 +551,7 @@
   "limits": {
     "assetSize": "画像1枚あたり最大 {$size}",
     "imagePixels": "画像の解像度は最大 {$max :number} px",
-    "pages": "EPUBは最大 {$max :number} ページ",
+    "pages": "1冊あたり最大 {$max :number} ページ",
     "requestSize": "1リクエストあたり最大 {$size :number} MiB",
     "timeout": ".input {$seconds :number}\n{{処理タイムアウト: 約 {$label} 秒}}",
     "imageLongEdge": "入力画像の長辺は最大 {$max :number} px"
@@ -557,7 +567,7 @@
       "title": "1. ファイルを送信するタイミング"
     },
     "section2": {
-      "body": "ファイルはEPUBの作成と検査、画像の抽出、変換結果のダウンロードや作成画面での再利用に使います。一時ストレージが有効な場合、運営者が利用する非公開のオブジェクトストレージに、元のファイル、作成したEPUBやZIP、抽出した画像、ファイル名やサイズなど処理に必要なプロジェクト情報を保存します。運営者が画像の暗号化を有効にしている場合、作成画面で選んだ画像はブラウザーで暗号化してからアップロードされるため、ストレージの提供事業者だけでは内容を閲覧できません。変換サーバーは、EPUBを作成するために画像を復号できます。ファイル名、ファイルサイズ、抽出画面で選んだEPUB、抽出した画像、作成したファイルは、この暗号化の対象外です。変換サーバーは、処理中に一時ファイルを使用することがあります。",
+      "body": "ファイルはEPUBの作成と検査、画像の抽出、変換結果のダウンロードや作成画面での再利用に使います。一時ストレージが有効な場合、運営者が利用する非公開のオブジェクトストレージに、元のファイル、作成したEPUB、CBZ、ZIP、抽出した画像、ファイル名やサイズなど処理に必要なプロジェクト情報を保存します。運営者が画像の暗号化を有効にしている場合、作成画面で選んだ画像はブラウザーで暗号化してからアップロードされるため、ストレージの提供事業者だけでは内容を閲覧できません。変換サーバーは、EPUBを作成するために画像を復号できます。ファイル名、ファイルサイズ、抽出画面で選んだEPUB、抽出した画像、作成したファイルは、この暗号化の対象外です。変換サーバーは、処理中に一時ファイルを使用することがあります。",
       "title": "2. 処理する情報と保存先"
     },
     "section3": {

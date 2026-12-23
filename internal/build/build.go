@@ -15,6 +15,7 @@ import (
 	_ "image/gif"
 
 	"github.com/publira/epub"
+	"github.com/publira/epub-web/internal/cbz"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/logging"
 	"github.com/publira/epub-web/internal/publication"
@@ -31,6 +32,7 @@ var (
 	ErrImageOptions       = errors.New("invalid image options")
 	ErrViewportMode       = errors.New("invalid viewport mode")
 	ErrViewportDimensions = errors.New("invalid viewport dimensions")
+	ErrOutputFormat       = errors.New("invalid output format")
 	ErrRasterMode         = errors.New("invalid raster normalization mode")
 	ErrAssetSize          = errors.New("asset size limit exceeded")
 	ErrImagePixels        = errors.New("image pixel limit exceeded")
@@ -84,6 +86,20 @@ func (b *Book) WriteEPUB(w io.Writer) error {
 		return err
 	}
 	return epub.Encode(w, b.doc)
+}
+
+// WriteCBZ writes the image of every page in spine order, blank pages and both
+// halves of split images included.
+func (b *Book) WriteCBZ(w io.Writer) error {
+	refs, err := b.doc.ExtractReferencedImagesFromSpine()
+	if err != nil {
+		return err
+	}
+	pages := make([]cbz.Page, len(refs))
+	for i, ref := range refs {
+		pages[i] = cbz.Page{MIMEType: ref.Asset.MimeType, Size: int64(ref.Asset.Size), Open: ref.Asset.Open}
+	}
+	return cbz.Write(b.scratch.ctx, w, pages)
 }
 
 func (b *Book) Close() {

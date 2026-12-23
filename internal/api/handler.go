@@ -19,7 +19,7 @@ import (
 	"github.com/publira/epub-web/internal/upload"
 )
 
-// Build is POST /api/build: images in, a fixed-layout EPUB out.
+// Build is POST /api/build: images in, a fixed-layout EPUB or a CBZ out.
 var Build http.Handler = withLog(withFetchSiteCheck(withConversionLimit(handleBuild, handleObjectBuild)))
 
 // Extract is POST /api/extract: an EPUB in, its spine images as a ZIP out.
@@ -31,6 +31,7 @@ type ErrorResponse struct {
 }
 
 type BuildRequest struct {
+	OutputFormat    string `json:"output_format"`
 	Profile         string `json:"profile"`
 	Title           string
 	Authors         []string
@@ -139,9 +140,10 @@ func handleBuild(w http.ResponseWriter, r *http.Request) {
 	defer closeImages()
 
 	writeBuild(w, r, req, images, func(book *build.Book) error {
-		w.Header().Set("Content-Type", "application/epub+zip")
-		w.Header().Set("Content-Disposition", formatContentDisposition(buildEPUBFilename(req.Title)))
-		return book.WriteEPUB(w)
+		output := selectBuildOutput(req)
+		w.Header().Set("Content-Type", output.contentType)
+		w.Header().Set("Content-Disposition", formatContentDisposition(output.filename))
+		return output.write(book, w)
 	})
 }
 

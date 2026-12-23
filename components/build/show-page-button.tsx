@@ -1,16 +1,18 @@
 import { useClientMessages } from "#components/i18n/client-messages";
 import { Button } from "#components/ui/button";
 
+import type { BuildOutputPages } from "./use-build-page-plan";
+
 /** Leads from a cover or chapter control to its image in the page list. */
 export const ShowPageButton = ({
   label,
-  page,
+  range,
   onClick,
 }: {
   /** Names the image, starting with the visible text. */
   label: string;
-  /** The EPUB page the image starts at, once it is known. */
-  page?: number;
+  /** The output pages of the image, once they are known. */
+  range?: BuildOutputPages | null;
   onClick: () => void;
 }) => {
   const t = useClientMessages("build.pageEdits");
@@ -19,7 +21,7 @@ export const ShowPageButton = ({
       <Button aria-label={label} onClick={onClick} size="sm" variant="outline">
         {t("showInList")}
       </Button>
-      {page !== undefined && t("epubPage", { page })}
+      {range && t("outputPage", { format: range.format, page: range.first })}
     </div>
   );
 };

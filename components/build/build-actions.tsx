@@ -34,10 +34,10 @@ export const useBuildAttempts = () => {
   return { failure, generated, setFailure, setGenerated };
 };
 
-/** What goes into the EPUB, and the pages that come out once they are known. */
+/** What goes into the output, and the pages that come out once they are known. */
 const formatPlanCounts = (
   t: ReturnType<typeof useClientMessages<"build">>,
-  { blankCount, imageCount, pageCount, splitCount }: BuildPagePlan
+  { blankCount, format, imageCount, pageCount, splitCount }: BuildPagePlan
 ) =>
   [
     imageCount === 0
@@ -48,7 +48,7 @@ const formatPlanCounts = (
     imageCount > 0 &&
       pageCount && [
         splitCount > 0 && t("summary.splits", { count: splitCount }),
-        t("summary.pages", { count: pageCount }),
+        t("summary.pages", { count: pageCount, format }),
       ],
   ]
     .flat()
@@ -88,7 +88,7 @@ export const BuildActions = ({
       !!error &&
       failure?.message === error &&
       !isSameBuild(failure.values, values),
-    // A restored draft does not tell which version of it made the EPUB.
+    // A restored draft does not tell which version of it made the file.
     success:
       !pending &&
       !!(success || output || profileResult) &&
@@ -105,7 +105,7 @@ export const BuildActions = ({
       </div>
       <div className="grid sm:max-lg:col-span-1!">
         <ConversionSubmit disabled={disabled || isImporting} pending={pending}>
-          {t(pending ? "submitting" : "submit")}
+          {pending ? t("submitting") : t("submit", { format: plan.format })}
         </ConversionSubmit>
       </div>
       <p className="m-0 text-sm text-destructive" hidden={!viewportInvalid}>
@@ -119,7 +119,7 @@ export const BuildActions = ({
       )}
       {stale.success && (
         <p className="m-0 text-sm text-muted-foreground">
-          {t("summary.staleEpub")}
+          {t("summary.staleOutput")}
         </p>
       )}
       {output && <BuildResultDownload output={output} />}

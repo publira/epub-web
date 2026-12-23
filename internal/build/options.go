@@ -13,7 +13,14 @@ import (
 	"github.com/publira/epub-web/internal/publication"
 )
 
+// The files a build can produce. An empty format selects OutputEPUB.
+const (
+	OutputEPUB = "epub"
+	OutputCBZ  = "cbz"
+)
+
 type Options struct {
+	OutputFormat    string
 	Profile         string
 	Title           string
 	Authors         []string
@@ -79,6 +86,14 @@ func validateBuildOptions(req Options, count int) (validatedBuildOptions, error)
 	}
 	if err := req.ValidatePageOptions(count); err != nil {
 		return validatedBuildOptions{}, err
+	}
+	if req.OutputFormat == OutputCBZ {
+		// A CBZ has no layout or viewport. The page size only applies where the
+		// images themselves are resized to it.
+		layout = epub.LayoutPrePaginated
+		if !req.NormalizeRaster {
+			req.ViewportMode = "original"
+		}
 	}
 	mode, viewport, err := parseBuildViewport(req, layout)
 	if err != nil {
@@ -187,6 +202,15 @@ func (limits buildDimensionLimits) validate(size image.Point, name string) error
 
 // ValidatePageOptions checks the transport-independent shape before loading inputs.
 func (req Options) ValidatePageOptions(count int) error {
+	switch req.OutputFormat {
+	case "", OutputEPUB:
+	case OutputCBZ:
+		if req.Profile != "" && req.Profile != "none" {
+			return fmt.Errorf("%w: profiles check EPUB files", ErrProfile)
+		}
+	default:
+		return fmt.Errorf("%w: %q", ErrOutputFormat, req.OutputFormat)
+	}
 	switch req.Profile {
 	case "", "none", "ebpaj", "kadokawa", "kindle":
 	default:

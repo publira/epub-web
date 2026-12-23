@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/publira/epub-web/internal/build"
+	"github.com/publira/epub-web/internal/cbz"
 	"github.com/publira/epub-web/internal/config"
 	"github.com/publira/epub-web/internal/extract"
 	"github.com/publira/epub-web/internal/logging"
@@ -72,6 +73,7 @@ func parseBuildRequest(r *http.Request) BuildRequest {
 	normalizeRaster := strings.TrimSpace(r.FormValue("normalize_raster"))
 
 	return normalizeBuildRequest(BuildRequest{
+		OutputFormat:    r.FormValue("output_format"),
 		Profile:         r.FormValue("profile"),
 		Title:           title,
 		Authors:         authors,
@@ -300,13 +302,28 @@ func buildExtractContentDisposition(epubFilename string) string {
 	return formatContentDisposition(extractZIPFilename(epubFilename))
 }
 
-func buildEPUBFilename(title string) string {
+// archiveFilename names a file after a title from the client.
+func archiveFilename(title, fallback, extension string) string {
 	filename := strings.TrimSpace(title)
 	if filename == "" {
-		filename = "Untitled"
+		filename = fallback
 	}
 	// Bound the attachment header independently of the publication title.
-	return strings.ToValidUTF8(filename[:min(len(filename), 512)], "") + ".epub"
+	return strings.ToValidUTF8(filename[:min(len(filename), 512)], "") + extension
+}
+
+// buildOutput describes the file a build request asks for.
+type buildOutput struct {
+	contentType string
+	filename    string
+	write       func(*build.Book, io.Writer) error
+}
+
+func selectBuildOutput(req BuildRequest) buildOutput {
+	if req.OutputFormat == build.OutputCBZ {
+		return buildOutput{cbz.MIMEType, archiveFilename(req.Title, "Untitled", ".cbz"), (*build.Book).WriteCBZ}
+	}
+	return buildOutput{"application/epub+zip", archiveFilename(req.Title, "Untitled", ".epub"), (*build.Book).WriteEPUB}
 }
 
 func formatContentDisposition(filename string) string {
@@ -357,6 +374,8 @@ func encodeExtractImageMimeTypes(images []extract.Image) string {
 
 func buildRequestError(err error) error {
 	switch {
+	case errors.Is(err, build.ErrOutputFormat):
+		return newBadRequestError("invalid_output_format", "Invalid output format.", err)
 	case errors.Is(err, build.ErrProfile):
 		return newBadRequestError("invalid_profile", "Invalid publication profile.", err)
 	case errors.Is(err, publication.ErrChapters):

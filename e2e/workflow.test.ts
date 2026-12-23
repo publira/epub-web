@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { zipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 
 import { png } from "../integration/fixtures";
 import {
@@ -16,9 +16,11 @@ import {
   pageOrder,
 } from "./editor";
 
-const generateEpub = async (page: Page) => {
+const generate = async (page: Page, format: "CBZ" | "EPUB") => {
   const downloading = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Generate and download EPUB" }).tap();
+  await page
+    .getByRole("button", { name: `Generate and download ${format}` })
+    .tap();
   const download = await downloading;
   return {
     buffer: await readFile(await download.path()),
@@ -152,10 +154,34 @@ test("edits mixed-aspect images and downloads the EPUB", async ({ page }) => {
     await expect(viewer).toBeHidden();
   });
 
-  const epub = await generateEpub(page);
+  const epub = await generate(page, "EPUB");
 
   expect(epub.name).toBe("Mobile.epub");
   await expect(page.getByText(/^Downloaded the EPUB/u)).toBeVisible();
+});
+
+test("exports a CBZ of the edited pages", async ({ page }) => {
+  await openEditor(page, "build");
+  await addImages(page, 3);
+  await page.getByLabel("Title", { exact: true }).fill("Comic");
+  await page.getByLabel("File format").selectOption("CBZ");
+
+  // The landscape third image splits by default.
+  await expect(pageCards(page).last()).toContainText("CBZ pages 3–4");
+  await expect(page.getByLabel("Language", { exact: true })).toBeHidden();
+
+  await expectNoHorizontalOverflow(page);
+  await expectUsableTouchTargets(page);
+
+  const cbz = await generate(page, "CBZ");
+
+  expect(cbz.name).toBe("Comic.cbz");
+  expect(Object.keys(unzipSync(cbz.buffer))).toEqual([
+    "001.png",
+    "002.png",
+    "003.png",
+    "004.png",
+  ]);
 });
 
 test("imports a ZIP archive", async ({ page }) => {
@@ -183,7 +209,7 @@ test("extracts a generated EPUB into an existing draft", async ({ page }) => {
   await openEditor(page, "build");
   await page.getByLabel("Title", { exact: true }).fill("Existing draft");
   await addImages(page, 2);
-  const epub = await generateEpub(page);
+  const epub = await generate(page, "EPUB");
 
   await page.getByRole("tab", { name: "EPUB to images" }).tap();
   await page.getByRole("button", { name: /^EPUB file/u }).setInputFiles({
@@ -229,10 +255,13 @@ test("extracts a generated EPUB into an existing draft", async ({ page }) => {
   });
 
   await test.step("download", async () => {
-    for (const [action, filename] of [
-      ["Download all images", /\.zip$/u],
-      ["Download selected images", /^selected-images\.zip$/u],
+    for (const [action, format, filename] of [
+      ["Download all images", "zip", /\.zip$/u],
+      ["Download selected images", "zip", /^selected-images\.zip$/u],
+      ["Download all images", "cbz", /\.cbz$/u],
+      ["Download selected images", "cbz", /^selected-images\.cbz$/u],
     ] as const) {
+      await page.getByLabel("Download format").selectOption(format);
       const downloading = page.waitForEvent("download");
       await page.getByRole("button", { name: action }).tap();
       const download = await downloading;

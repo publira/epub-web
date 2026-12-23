@@ -65,7 +65,7 @@ const BuildPreview = ({
       onRemoveImage={() => {}}
       onReplaceImage={() => {}}
       pageElementId={(id) => id}
-      plan={useBuildPagePlan(entries, settings)}
+      plan={useBuildPagePlan(entries, settings, "epub")}
       qualityValues={{
         format: "auto",
         jpegQuality: null,
@@ -110,6 +110,7 @@ const renderExtractPreview = (readingDirection: "ltr" | "rtl") =>
   render(
     <TestIntlProvider>
       <ExtractedImagesGallery
+        downloadFormat="zip"
         downloading={false}
         hasMetadata
         isNew={false}
@@ -120,6 +121,7 @@ const renderExtractPreview = (readingDirection: "ltr" | "rtl") =>
           sizeLabel: "1 KiB",
           url: `blob:${name}`,
         }))}
+        onDownloadFormat={() => {}}
         onDownloadImage={() => {}}
         onDownloadSelected={() => {}}
         onSeen={() => {}}

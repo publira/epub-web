@@ -55,7 +55,7 @@ describe("build helpers", () => {
         maxPages: 2,
         maxUploadMB: 0,
       })?.(en)
-    ).toBe("An EPUB can have up to 2 pages.");
+    ).toBe("A book can have up to 2 pages.");
   }, 1000);
 
   it("validateBuildEntries() counts blank pages toward max pages", () => {
@@ -67,7 +67,7 @@ describe("build helpers", () => {
 
     expect(
       validateBuildEntries(entries, { ...limits, maxPages: 1 })?.(en)
-    ).toBe("An EPUB can have up to 1 page.");
+    ).toBe("A book can have up to 1 page.");
     expect(
       validateBuildEntries(entries, { ...limits, maxPages: 2 })
     ).toBeNull();

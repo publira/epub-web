@@ -308,6 +308,7 @@ export const SortableImagePreviewList = ({
         <BuildPageSettingsDialog
           preview={settingsPreview}
           layout={layouts[settingsIndex]}
+          outputFormat={plan.outputFormat}
           range={rangesById.get(settingsPreview.id)}
           imageNumber={imageNumbers[settingsIndex]}
           imageCount={plan.imageCount}
