@@ -168,6 +168,7 @@ const apiErrorMessageResolvers: Record<
   invalid_profile: (intl) => intl.t("build.profile.invalid"),
   invalid_metadata: (intl) => intl.t("build.metadata.invalid"),
   invalid_chapters: (intl) => intl.t("build.chapters.invalid"),
+  invalid_language: (intl) => intl.t("error.invalidLanguage"),
   invalid_layout: (intl) => intl.t("error.invalidLayout"),
   invalid_raster_mode: (intl) => intl.t("build.viewport.invalidRasterMode"),
   invalid_image_quality: (intl) => intl.t("build.imageQuality.invalid"),

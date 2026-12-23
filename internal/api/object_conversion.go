@@ -193,7 +193,7 @@ func handleObjectBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := normalizeBuildRequest(request.BuildRequest)
-	if err := req.Metadata.Validate(); err != nil {
+	if err := validatePublication(req); err != nil {
 		writeHandledRequestError(w, buildRequestError(err))
 		return
 	}

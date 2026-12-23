@@ -320,6 +320,7 @@
     },
     "invalidEpub": "EPUBの解析に失敗しました。",
     "invalidImage": "画像の解析に失敗しました。",
+    "invalidLanguage": "EPUB の言語が無効か、対応していません。「書誌情報」で別の言語を選択してください。",
     "invalidLayout": "レイアウト指定が不正です。",
     "invalidSpread": "見開き指定が不正です。",
     "missingEpubFile": "EPUBファイルを選択してください。",

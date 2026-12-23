@@ -49,7 +49,7 @@ Recommended environment variable values for the memory available to the host (fo
 | `EPUB_WEB_MAX_CONVERSION_SCRATCH_BYTES` | `536870912` | Maximum bytes per conversion scratch file. Applies to downloaded inputs, generated image spools, profile archives, and storage output spools. `0` means unlimited |
 | `EPUB_WEB_REQUEST_TIMEOUT` | `60s` | Timeout for API requests. `0` means unlimited |
 | `EPUB_WEB_SHUTDOWN_TIMEOUT` | `10s` | How long to wait for requests in flight after `SIGTERM` or `SIGINT` before exiting with status `1`. `0` means unlimited |
-| `EPUB_WEB_SUPPORTED_LANGUAGES` | `ja,en` | Languages offered for EPUB metadata (comma-separated). The one matching the interface language is the default; otherwise the first one |
+| `EPUB_WEB_SUPPORTED_LANGUAGES` | `ja,en` | Languages offered and accepted for EPUB metadata (comma-separated BCP 47 tags). The one matching the interface language is the default; otherwise the first one |
 | `EPUB_WEB_PUBLIC_URL` | (unset) | Public URL (for example, `https://epub.example.com`). When set, the canonical and `hreflang` `alternate` links are absolute URLs; when unset, they are relative URLs starting with `/` |
 | `EPUB_WEB_S3_BUCKET` | (unset) | Private S3-compatible bucket name |
 | `EPUB_WEB_S3_ENDPOINT` | AWS S3 endpoint for the region | S3 API endpoint URL. Use HTTPS in production |
@@ -192,13 +192,13 @@ These endpoints accept multipart uploads or JSON references to confirmed tempora
 #### `POST /api/build` (build an EPUB)
 
 - `images`: **[required]** Image files
-- `title`: EPUB title
+- `title`: EPUB title, up to 4 KiB of UTF-8
 - `direction`: Page progression direction (`rtl` / `ltr`)
 - `layout`: `pre-paginated` (default) or `reflowable`
 - `spread`: Spread placement (`left` / `right` / `center`)
-- `language`: Language code (for example, `ja`)
+- `language`: BCP 47 language tag (for example, `ja`). It must be one of `EPUB_WEB_SUPPORTED_LANGUAGES` or a more specific form of one, so `en` also allows `en-US`. Any other value returns `invalid_language`. Omit it to use the first supported language.
 - `cover`: `true` makes the first image the cover by default. Set `cover_index` to the zero-based index of a different image in the submitted order. The cover stays in its submitted spine position.
-- `authors`: Creator names, in order. Repeat the multipart field or send an array in JSON.
+- `authors`: Creator names, in order. Repeat the multipart field or send an array in JSON. Limited to 16 names and 4 KiB of UTF-8 per name. A title, author, or `metadata` value outside its limits or containing a control character that XML does not allow returns `invalid_metadata`.
 - `metadata`: Optional publication details. Send a JSON object as a single multipart field or a nested JSON object with direct uploads. Supported keys are `identifier`, `titleFileAs`, `creators` (ordered objects with `name` and optional `fileAs`, replacing `authors` when supplied), `publishers`, `descriptions`, `subjects`, `rights`, `contributors` (ordered arrays of strings), `publicationDate`, `renditionSpread`, and `renditionOrientation`. Optional metadata is limited to 16 KiB of encoded JSON, 16 entries per array, and 4 KiB of UTF-8 per string. Omit `identifier` to generate a new UUID for the publication.
 - `split_policy`: `auto` (default) splits landscape body images. `keep` keeps body images intact by default.
 - `image_options`: Optional array of objects in the same order as `images` for multipart or `assets` for direct uploads. Send it as one JSON-encoded form field or as a JSON array, respectively. Include one object per input and use `{}` to inherit the book settings.
@@ -253,7 +253,7 @@ EPUBCheck 5.4.0 also passed with zero errors or warnings for raster normalizatio
 
 Build offers the extracted publication details and compatible page settings after you add selected images. Choose whether to apply them or keep the current draft settings, then edit any fields before generating. A new publication identifier is the default. The source cover can be retained when its image is selected, and imported pages keep explicit placements and intact images. A shared fixed-layout viewport is reused when all selected pages have the same dimensions. The browser's image downloads contain the images only.
 
-Applying the source settings keeps supported chapter titles, including nesting, for the selected images. A chapter targeting a page with several images is attached to the first extracted image from that page. Rebuilt links open at the start of the page. Chapter entries use the same format as Build, with `imageIndex` referring to the extraction result's `images` array. Image-based rebuilding discards original text, stylesheets, annotations, and unsupported navigation. Extraction omits unsupported metadata and values that exceed its limits. The `metadata.omitted` flag signals omitted oversized values.
+Applying the source settings keeps supported chapter titles, including nesting, for the selected images. A chapter targeting a page with several images is attached to the first extracted image from that page. Rebuilt links open at the start of the page. Chapter entries use the same format as Build, with `imageIndex` referring to the extraction result's `images` array. Image-based rebuilding discards original text, stylesheets, annotations, and unsupported navigation. Extraction omits unsupported metadata and values that exceed its limits. The `metadata.omitted` flag signals omitted oversized values. If `EPUB_WEB_SUPPORTED_LANGUAGES` does not cover the source language, choose another language before building.
 
 #### `POST /api/v1/inspect` (inspect an EPUB)
 

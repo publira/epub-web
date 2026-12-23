@@ -249,6 +249,11 @@ describe("mutations", () => {
       /request limit.*reload/u,
       /リクエスト回数.*再読み込み/u,
     ],
+    [
+      "invalid_language",
+      /not supported.*Choose another language/u,
+      /対応していません.*別の言語を選択/u,
+    ],
     ["conversion_busy", /busy.*try again/u, /変換を処理中.*お試しください/u],
   ])("gives recovery instructions for %s", (code, english, japanese) => {
     const message = getApiErrorMessage(

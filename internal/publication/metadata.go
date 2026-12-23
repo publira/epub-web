@@ -4,6 +4,7 @@ package publication
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/publira/epub"
@@ -71,6 +72,17 @@ func (m Metadata) Validate() error {
 	}
 	if (m.RenditionSpread != "" && renditionSpread(m.RenditionSpread) == "") ||
 		(m.RenditionOrientation != "" && renditionOrientation(m.RenditionOrientation) == "") {
+		return ErrMetadata
+	}
+	return nil
+}
+
+// ValidateTitleAndAuthors applies the metadata text and count limits to the
+// fields that a build request sends outside its metadata.
+func ValidateTitleAndAuthors(title string, authors []string) error {
+	if !validText(title) || len(authors) > maxValues || slices.ContainsFunc(authors, func(name string) bool {
+		return !validText(name)
+	}) {
 		return ErrMetadata
 	}
 	return nil
