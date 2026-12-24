@@ -101,6 +101,34 @@ Configure a disposable bucket and the runtime credentials for the provider you w
 - For S3-compatible buckets, grant the server read, write, delete, and abort-multipart access to the temporary object prefixes. Grant bucket listing on the dedicated bucket so the app can enumerate project outputs and distinguish missing objects from access failures. Keep lifecycle configuration permissions with the operator. [AWS HeadObject permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html#API_HeadObject_RequestSyntax)
 - Co-locate compute and storage where practical. Check transfer charges in both directions when using different providers or regions. Conversion reads inputs from the bucket and sends outputs back, and downloads go from the bucket to the browser.
 
+### OIDC federation
+
+The app can reach AWS S3 and Google Cloud Storage without a stored key by exchanging an OIDC token for short-lived credentials. The provider SDKs read the token from a file and renew the credentials. The platform must keep the file current, and the container user (UID 65532 in the published image) must be able to read it.
+
+For AWS S3, create an IAM OIDC identity provider and a role whose trust policy restricts the token's audience and subject, then set the following variables next to the bucket settings. Amazon EKS sets both for a service account associated with an IAM role.
+
+```sh
+AWS_ROLE_ARN=arn:aws:iam::123456789012:role/epub-web
+AWS_WEB_IDENTITY_TOKEN_FILE=/var/run/secrets/oidc/token
+```
+
+Leave `EPUB_WEB_S3_ACCESS_KEY_ID`, `EPUB_WEB_S3_SECRET_ACCESS_KEY`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_PROFILE` unset, since they take precedence over the token file. [AWS assume role provider](https://docs.aws.amazon.com/sdkref/latest/guide/feature-assume-role-credentials.html)
+
+An S3 signed URL stops working when the credentials that signed it expire, even if `EPUB_WEB_S3_PRESIGN_TTL` is longer. These variables request a one-hour session, whatever maximum the role allows. The SDK starts renewing the credentials 15 minutes before they expire, which matches the default TTL, so do not raise the TTL above `15m`. [S3 presigned URLs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)
+
+For Google Cloud Storage, create a workload identity pool and an OIDC provider, then generate a credential configuration file. It names the token file and contains no secret.
+
+```sh
+gcloud iam workload-identity-pools create-cred-config \
+  projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID \
+  --credential-source-file=/var/run/secrets/oidc/token \
+  --output-file=gcp-credentials.json
+```
+
+Mount the file in the container and set `GOOGLE_APPLICATION_CREDENTIALS` to its path. The federated identity is then the ADC principal that needs the bucket and `signBlob` permissions listed above, and `EPUB_WEB_GCS_SIGNER_EMAIL` is still required. [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-other-providers)
+
+The app does not read OIDC tokens from request headers. On a platform that provides them only that way, use another credential source.
+
 ### Lifecycle and expiry
 
 Configure bucket lifecycle rules before issuing signed URLs. Use the common prefix `epub-web/tmp/` or apply equivalent rules to all three prefixes.
