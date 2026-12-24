@@ -195,8 +195,8 @@ importers:
         specifier: 3.2.2
         version: 3.2.2(react@19.3.1)
       '@publira/comic-viewer':
-        specifier: 1.0.2
-        version: 1.0.2(react@19.3.1)
+        specifier: 1.0.3
+        version: 1.0.3(react@19.3.1)
       '@publira/intl':
         specifier: 0.1.2
         version: 0.1.2(next@16.5.3(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
@@ -1008,8 +1008,8 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@publira/comic-viewer@1.0.2':
-    resolution: {integrity: sha512-7KmQLMV47uFTUX/VVpyVRGSuyFG09JwC6avMJ0uxqn3P0dVpiD9QFLgRTVA10irVZ73RuexFPhpdARfkM631fg==}
+  '@publira/comic-viewer@1.0.3':
+    resolution: {integrity: sha512-rEVeQfWs4mo0ZvK7yqdk8qu2HB8uuDBrFY9yFc5d6HRaNUDOAGhUThKHFROqgcWaj/9rF/IjSyejZZJs5IIcLw==}
     peerDependencies:
       react: '>=19'
 
@@ -3077,7 +3077,7 @@ snapshots:
     dependencies:
       playwright: 1.66.1
 
-  '@publira/comic-viewer@1.0.2(react@19.3.1)':
+  '@publira/comic-viewer@1.0.3(react@19.3.1)':
     dependencies:
       react: 19.3.1
 
