@@ -241,8 +241,8 @@ importers:
         specifier: 1.66.1
         version: 1.66.1
       '@publira/commitlint-config':
-        specifier: 0.1.1
-        version: 0.1.1(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.6)(typescript@7.1.2))
+        specifier: 0.1.2
+        version: 0.1.2(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.6)(typescript@7.1.2))
       '@publira/design-tokens':
         specifier: 1.1.0
         version: 1.1.0(tailwindcss@4.3.5)
@@ -1013,26 +1013,26 @@ packages:
     peerDependencies:
       react: '>=19'
 
-  '@publira/commitlint-config@0.1.1':
-    resolution: {integrity: sha512-XRgXPOaJxh+iqI19yKActmC9scNeyfwaWyzHYoOEja6lC9QCwPRmhQCltB3ldSjsmWabXcB95VPhPAzEGjV+8Q==}
+  '@publira/commitlint-config@0.1.2':
+    resolution: {integrity: sha512-eKVWflECCWqdQJHMAs+OT8TlAMyumosSbcQiTgt5Xjq1F6sJTCOjYICZBMBPXKpfogbEPzP2vDy2tpcZYr17rg==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@commitlint/cli': ^21.3.0
 
-  '@publira/commitlint-plugin-agent-attribution@0.1.1':
-    resolution: {integrity: sha512-DpuP+zORPOxfe3JmaQHIO/xlgCAOCdEWX+hPJWJfQ2I1P6aZctBItfjuGUkG+8eIK0iI5JVCzUvCU2BE0Vhdrg==}
+  '@publira/commitlint-plugin-agent-attribution@0.1.2':
+    resolution: {integrity: sha512-iW0rkKT3JWUQtrR1T0BDg2fQQYthP1AL9jKWH7tAhd8yPXmYiEL0M8DIXS2vpzKKFI5dPwoDcwKb6mgp3a10vw==}
     engines: {node: '>=22.12.0'}
 
-  '@publira/commitlint-plugin-agent-disclosure@0.1.1':
-    resolution: {integrity: sha512-RbY60FP9tuewlwGETka6RnIWztf4uZgBZAtuji609o35JsmPwhQllIWnrfhiWnNHpRHr42ZVGp6kTTYBA56BtQ==}
+  '@publira/commitlint-plugin-agent-disclosure@0.1.2':
+    resolution: {integrity: sha512-xsrR1yduIfeaUyaji+fMKYzQrfXHdb7HCUgkaz3evWED0SHPlfk5O+hDPSMOYuDYCJ0Qj//t1XC/CO2gTdrDBQ==}
     engines: {node: '>=22.12.0'}
 
-  '@publira/commitlint-plugin-assisted-by-format@0.1.1':
-    resolution: {integrity: sha512-MeMSy1n3pOrJxjRWeqJ0Fe5tLtibL1bY1QF9urs/e/TsPmbvyDb9iHFVeibmIa866nSPGb6obx3lQh333OuR3A==}
+  '@publira/commitlint-plugin-assisted-by-format@0.1.2':
+    resolution: {integrity: sha512-YZwuT/Zg0eeQLmEbAIZ+wHgqBrcrYqeo+rvVty9qzs7HUHMpUCxBSct+BIvUaKatJKCJjRtOpfi1kCSc6Kaojw==}
     engines: {node: '>=22.12.0'}
 
-  '@publira/commitlint-plugin-header-cjk@0.1.1':
-    resolution: {integrity: sha512-7+aVEa9O5Z2mfRxR4wteF3HtphNysV8V03glKNsL0PxNSTv2vvjdTQJuIHqkx8PvucY+V6wVtqE5eDnPbpYCdw==}
+  '@publira/commitlint-plugin-header-cjk@0.1.2':
+    resolution: {integrity: sha512-iywmsf8TeqqgWU0fcrtx0FI87JiDJokqFdljcYX68fsNG4xQU+mXbGkJOLOxFnaE7rRlbmO/HFAIb/yUvu/NcQ==}
     engines: {node: '>=22.12.0'}
 
   '@publira/design-tokens@1.1.0':
@@ -1040,8 +1040,8 @@ packages:
     peerDependencies:
       tailwindcss: ^4.0.0
 
-  '@publira/git-trailers@0.1.1':
-    resolution: {integrity: sha512-j0JG8eDp9UBnHGedrZCwkGsRu6Bftz7hks8OKP68/sKRSllFqv0RsOVUj8UEPZ+pSfqZ7VWF/o2cr05L0fSv4w==}
+  '@publira/git-trailers@0.1.2':
+    resolution: {integrity: sha512-yk5DWP6xGZUWRxBSe2Yas30ePLEn5BrBcVoS/Lx7HV7sdqIQKXhcPOzakuOKrK/Ed9p8DblZr6vsL39KSiPs9g==}
     engines: {node: '>=22.12.0'}
 
   '@publira/intl@0.1.2':
@@ -3081,35 +3081,35 @@ snapshots:
     dependencies:
       react: 19.3.1
 
-  '@publira/commitlint-config@0.1.1(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.6)(typescript@7.1.2))':
+  '@publira/commitlint-config@0.1.2(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.6)(typescript@7.1.2))':
     dependencies:
       '@commitlint/cli': 21.3.0(conventional-commits-parser@7.1.6)(typescript@7.1.2)
       '@commitlint/config-conventional': 21.3.0
       '@commitlint/format': 21.3.0
-      '@publira/commitlint-plugin-agent-attribution': 0.1.1
-      '@publira/commitlint-plugin-agent-disclosure': 0.1.1
-      '@publira/commitlint-plugin-assisted-by-format': 0.1.1
-      '@publira/commitlint-plugin-header-cjk': 0.1.1
+      '@publira/commitlint-plugin-agent-attribution': 0.1.2
+      '@publira/commitlint-plugin-agent-disclosure': 0.1.2
+      '@publira/commitlint-plugin-assisted-by-format': 0.1.2
+      '@publira/commitlint-plugin-header-cjk': 0.1.2
 
-  '@publira/commitlint-plugin-agent-attribution@0.1.1':
+  '@publira/commitlint-plugin-agent-attribution@0.1.2':
     dependencies:
-      '@publira/git-trailers': 0.1.1
+      '@publira/git-trailers': 0.1.2
 
-  '@publira/commitlint-plugin-agent-disclosure@0.1.1':
+  '@publira/commitlint-plugin-agent-disclosure@0.1.2':
     dependencies:
-      '@publira/git-trailers': 0.1.1
+      '@publira/git-trailers': 0.1.2
 
-  '@publira/commitlint-plugin-assisted-by-format@0.1.1':
+  '@publira/commitlint-plugin-assisted-by-format@0.1.2':
     dependencies:
-      '@publira/git-trailers': 0.1.1
+      '@publira/git-trailers': 0.1.2
 
-  '@publira/commitlint-plugin-header-cjk@0.1.1': {}
+  '@publira/commitlint-plugin-header-cjk@0.1.2': {}
 
   '@publira/design-tokens@1.1.0(tailwindcss@4.3.5)':
     dependencies:
       tailwindcss: 4.3.5
 
-  '@publira/git-trailers@0.1.1': {}
+  '@publira/git-trailers@0.1.2': {}
 
   '@publira/intl@0.1.2(next@16.5.3(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)':
     dependencies:
