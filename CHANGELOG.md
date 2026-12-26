@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.1](https://github.com/publira/epub-web/compare/v2.4.0...v2.4.1) (2026-12-26)
+
+
+### Dependencies
+
+* **deps:** update dependency @publira/comic-viewer to v1.0.3 ([#814](https://github.com/publira/epub-web/issues/814)) ([004a5f8](https://github.com/publira/epub-web/commit/004a5f85d8bc8586f8d473480a7e9690bd7d235e))
+* **deps:** update module github.com/aws/smithy-go to v1.32.1 ([#815](https://github.com/publira/epub-web/issues/815)) ([b7d01eb](https://github.com/publira/epub-web/commit/b7d01ebb537128f90b4be052adecc27de217a0c4))
+
 ## [2.4.0](https://github.com/publira/epub-web/compare/v2.3.0...v2.4.0) (2026-12-23)
 
 
