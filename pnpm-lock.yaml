@@ -198,8 +198,8 @@ importers:
         specifier: 1.0.3
         version: 1.0.3(react@19.3.1)
       '@publira/intl':
-        specifier: 0.1.2
-        version: 0.1.2(next@16.5.3(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        specifier: 0.1.3
+        version: 0.1.3(next@16.5.3(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@tanstack/react-form':
         specifier: 1.33.6
         version: 1.33.6(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1044,8 +1044,8 @@ packages:
     resolution: {integrity: sha512-yk5DWP6xGZUWRxBSe2Yas30ePLEn5BrBcVoS/Lx7HV7sdqIQKXhcPOzakuOKrK/Ed9p8DblZr6vsL39KSiPs9g==}
     engines: {node: '>=22.12.0'}
 
-  '@publira/intl@0.1.2':
-    resolution: {integrity: sha512-dgdem07yyBJDhYqtB8nKBIZlBrc9gmgndcZMuptAftFlHUgteZtZak1FEKLGTXlaJpLoEFrRje9BXHi5Byj9fg==}
+  '@publira/intl@0.1.3':
+    resolution: {integrity: sha512-4j/DKw7m4EfEhihJnqtzLmJReutGTjJ8w849zjzNbYiUavxICUDJ3QJ8Mg8KxLNX/Si29PSSbLJIYdO3Xy+swg==}
     engines: {node: '>=24'}
     peerDependencies:
       next: ^16.0.0
@@ -3111,7 +3111,7 @@ snapshots:
 
   '@publira/git-trailers@0.1.2': {}
 
-  '@publira/intl@0.1.2(next@16.5.3(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)':
+  '@publira/intl@0.1.3(next@16.5.3(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)':
     dependencies:
       messageformat: 4.1.0
       server-only: 0.0.1
