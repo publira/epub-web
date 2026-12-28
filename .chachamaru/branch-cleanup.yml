@@ -1,0 +1,5 @@
+# yaml-language-server: $schema=https://chachamaru.publira.dev/schemas/branch-cleanup/v1.json
+# Release Please reuses these branches to prepare releases.
+exclude:
+  - release-please--branches--main--components--epub-web
+issueRepositories: []
