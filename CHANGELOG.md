@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.4.1](https://github.com/publira/epub-web/compare/v2.4.0...v2.4.1) (2027-01-02)
+
+
+### Dependencies
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#844](https://github.com/publira/epub-web/issues/844)) ([39c398b](https://github.com/publira/epub-web/commit/39c398b25618ac902c9c0eab2acb4dea738f3214))
+* **deps:** update dependency @publira/comic-viewer to v1.0.3 ([#814](https://github.com/publira/epub-web/issues/814)) ([004a5f8](https://github.com/publira/epub-web/commit/004a5f85d8bc8586f8d473480a7e9690bd7d235e))
+* **deps:** update dependency @publira/intl to v0.1.3 ([#760](https://github.com/publira/epub-web/issues/760)) ([dca35e7](https://github.com/publira/epub-web/commit/dca35e7463b85638d70f19ac2e37cd396e1f5488))
+* **deps:** update dependency @tanstack/react-query to v5.109.0 ([#846](https://github.com/publira/epub-web/issues/846)) ([53c3206](https://github.com/publira/epub-web/commit/53c320607021f1e9798ba65957356c0303efde32))
+* **deps:** update dependency lucide-react to v1.96.0 ([#832](https://github.com/publira/epub-web/issues/832)) ([521e69a](https://github.com/publira/epub-web/commit/521e69aa733a6648afeb30b7cefbe64a17c23120))
+* **deps:** update module github.com/aws/smithy-go to v1.32.1 ([#815](https://github.com/publira/epub-web/issues/815)) ([b7d01eb](https://github.com/publira/epub-web/commit/b7d01ebb537128f90b4be052adecc27de217a0c4))
+* **deps:** update module github.com/aws/smithy-go to v1.33.0 ([#837](https://github.com/publira/epub-web/issues/837)) ([95ef326](https://github.com/publira/epub-web/commit/95ef326cd1b1941e21ebab9d8231da55309ad7a5))
+
 ## [2.4.0](https://github.com/publira/epub-web/compare/v2.3.0...v2.4.0) (2026-12-23)
 
 
