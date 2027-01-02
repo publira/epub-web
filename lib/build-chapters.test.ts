@@ -96,10 +96,10 @@ describe("build chapters", () => {
     const title = "é".repeat(maxChapterTitleBytes / 2);
     const entries = Array.from({ length: 16 }, () => ({ depth: 0, title }));
 
-    expect(chapterTitlesFit(entries)).toBeTruthy();
-    expect(
-      chapterTitlesFit([...entries, { depth: 0, title: "a" }])
-    ).toBeFalsy();
-    expect(chapterTitlesFit([{ depth: 0, title: `${title}a` }])).toBeFalsy();
+    expect(chapterTitlesFit(entries)).toBe(true);
+    expect(chapterTitlesFit([...entries, { depth: 0, title: "a" }])).toBe(
+      false
+    );
+    expect(chapterTitlesFit([{ depth: 0, title: `${title}a` }])).toBe(false);
   });
 });

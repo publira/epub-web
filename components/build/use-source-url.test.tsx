@@ -65,7 +65,7 @@ describe(useSourceURL, () => {
     const { unmount } = renderHook(() => useSourceURL(encrypted));
     unmount();
 
-    expect(vi.mocked(readStoredImage).mock.lastCall?.[1].aborted).toBeTruthy();
+    expect(vi.mocked(readStoredImage).mock.lastCall?.[1].aborted).toBe(true);
 
     await act(async () => {
       resolve(new Blob(["image"]));

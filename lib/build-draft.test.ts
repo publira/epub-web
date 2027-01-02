@@ -23,7 +23,7 @@ describe(isSameBuild, () => {
       viewport: { ...values.viewport },
     };
 
-    expect(isSameBuild(values, undone)).toBeTruthy();
+    expect(isSameBuild(values, undone)).toBe(true);
   });
 
   it("tells apart settings, page order, page options, and replaced files", () => {

@@ -894,7 +894,7 @@ describe("the API", () => {
 
     await waitFor(() => !hasTempFiles(), "the temporary file to go");
 
-    expect(hasTempFiles()).toBeFalsy();
+    expect(hasTempFiles()).toBe(false);
   });
 
   it("removes the temporary file of an upload the client abandons", async () => {
@@ -923,7 +923,7 @@ describe("the API", () => {
 
     await waitFor(() => !hasTempFiles(), "the temporary file to go");
 
-    expect(hasTempFiles()).toBeFalsy();
+    expect(hasTempFiles()).toBe(false);
 
     const live = await fetch(`${server.url}/livez`);
 

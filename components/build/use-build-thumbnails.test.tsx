@@ -74,7 +74,7 @@ describe(useBuildThumbnails, () => {
 
     rerender({ previews: [second] });
 
-    expect(result.current.has(first.file)).toBeFalsy();
+    expect(result.current.has(first.file)).toBe(false);
 
     unmount();
 
@@ -100,7 +100,7 @@ describe(useBuildThumbnails, () => {
     const signal = vi.mocked(getBuildThumbnail).mock.lastCall?.[2];
     rerender({ previews: [] });
 
-    expect(signal?.aborted).toBeTruthy();
+    expect(signal?.aborted).toBe(true);
 
     await act(async () => {
       const thumbnail = new Blob(["thumbnail"], { type: "image/png" });

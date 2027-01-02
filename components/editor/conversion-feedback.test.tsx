@@ -83,7 +83,7 @@ describe(useConversionFeedback, () => {
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Validate" })
         .disabled
-    ).toBeTruthy();
+    ).toBe(true);
 
     navigate("en", "extract");
 
@@ -91,7 +91,7 @@ describe(useConversionFeedback, () => {
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Validate" })
         .disabled
-    ).toBeFalsy();
+    ).toBe(false);
 
     navigate("ja", "build");
 
@@ -122,9 +122,9 @@ describe(useConversionFeedback, () => {
 
     act(() => screen.getByRole("button", { name: "Clear" }).click());
 
-    expect(
-      regions().every((region, index) => region === mounted[index])
-    ).toBeTruthy();
+    expect(regions().every((region, index) => region === mounted[index])).toBe(
+      true
+    );
     expect(regions().map((region) => region.textContent)).toStrictEqual([
       "",
       "",

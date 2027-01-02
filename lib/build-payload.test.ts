@@ -137,7 +137,7 @@ describe(getBuildPayload, () => {
       { ...options, supportedLanguages: ["en"] }
     );
 
-    expect(payload.cover).toBeFalsy();
+    expect(payload.cover).toBe(false);
     expect(payload.language).toBe("en");
     expect(payload).not.toHaveProperty("cover_index");
     expect(payload).not.toHaveProperty("viewport");

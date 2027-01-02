@@ -85,7 +85,7 @@ describe("sortable text fields", () => {
       { wrapper: TestIntlProvider }
     );
 
-    expect(screen.getByRole("button", { name: "Remove Item 2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove Item 2" })).toBeDefined();
   });
 
   it("announces keyboard reordering and the destination in Japanese", async () => {
@@ -198,17 +198,17 @@ describe("sortable text fields", () => {
 
     expect(
       screen.getByRole("button", { name: "Add" }).hasAttribute("disabled")
-    ).toBeTruthy();
+    ).toBe(true);
     expect(
       screen
         .getByRole("button", { name: "Remove Alice" })
         .hasAttribute("disabled")
-    ).toBeTruthy();
+    ).toBe(true);
     expect(
       screen
         .getByRole("button", { name: "Change the order of Alice" })
         .hasAttribute("disabled")
-    ).toBeTruthy();
+    ).toBe(true);
   });
 
   it("renders the same HTML on every server render, so it hydrates", () => {

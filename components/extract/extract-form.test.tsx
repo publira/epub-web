@@ -191,7 +191,7 @@ describe("extract form", () => {
 
     await expect(
       screen.findByRole("heading", { name: "EPUB inspection" })
-    ).resolves.toBeTruthy();
+    ).resolves.toBeDefined();
 
     const warning = screen.getByText(
       /Fixed-layout entries use different viewport sizes/u
@@ -210,7 +210,7 @@ describe("extract form", () => {
 
     await expect(
       screen.findByText(/固定レイアウト内で異なるサイズ/u)
-    ).resolves.toBeTruthy();
+    ).resolves.toBeDefined();
     expect(fetchReport).toHaveBeenCalledExactlyOnceWith("/api/v1/inspect", {
       body: expect.any(FormData),
       method: "POST",
@@ -242,7 +242,7 @@ describe("extract form", () => {
       await limits;
     });
 
-    expect(screen.getByText("Selected: None")).toBeTruthy();
+    expect(screen.getByText("Selected: None")).toBeDefined();
     expect(drafts.get("extract.values")).toStrictEqual({ extractFile: null });
   });
 
@@ -316,7 +316,7 @@ describe("extract form", () => {
       });
     });
 
-    expect(screen.getByText(sizeError)).toBeTruthy();
+    expect(screen.getByText(sizeError)).toBeDefined();
     expect({
       extract: extract.disabled,
       inspect: inspect.disabled,
@@ -337,7 +337,7 @@ describe("extract form", () => {
       fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
     });
 
-    expect(screen.getByText("Selected: saved.epub")).toBeTruthy();
+    expect(screen.getByText("Selected: saved.epub")).toBeDefined();
     expect(screen.queryByText(sizeError)).toBeNull();
     expect({
       extract: extract.disabled,
@@ -351,7 +351,7 @@ describe("extract form", () => {
     const drafts = createDrafts();
     const { rerender } = render(extractFormTree("en", pending.promise, drafts));
 
-    expect(getEpubPicker()?.disabled).toBeTruthy();
+    expect(getEpubPicker()?.disabled).toBe(true);
 
     fireEvent.drop(screen.getByText("Selected: None"), {
       dataTransfer: {
@@ -560,7 +560,7 @@ describe("extract form", () => {
     await clickButton("Download all images");
     await waitFor(() => expect(downloads).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-      expect(isDisabled("Download selected images")).toBeFalsy()
+      expect(isDisabled("Download selected images")).toBe(false)
     );
     await clickButton("Download selected images");
     await waitFor(() => expect(downloads).toHaveBeenCalledTimes(3));
@@ -652,7 +652,7 @@ describe("extract form", () => {
     });
     const details = report.closest("details");
 
-    expect(details?.open).toBeTruthy();
+    expect(details?.open).toBe(true);
 
     await clickButton("Extract images");
     const heading = await screen.findByRole("heading", {
@@ -675,7 +675,7 @@ describe("extract form", () => {
       submit: null,
       summary: "EPUB inspectionSource: book.epubErrors: 1Warnings: 2",
     });
-    expect(screen.getByText("Extracted 2 images.")).toBeTruthy();
+    expect(screen.getByText("Extracted 2 images.")).toBeDefined();
   });
 
   it("replaces or clears the result of an EPUB extracted without an inspection", async () => {
@@ -712,7 +712,9 @@ describe("extract form", () => {
       result: drafts.get("extract.result"),
       selected: screen.queryByText("Selected: None") !== null,
     }).toStrictEqual({ focused: true, result: null, selected: true });
-    expect(screen.getByRole("button", { name: "Extract images" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Extract images" })
+    ).toBeDefined();
   });
 
   it("leaves the focus where the user moved it while extracting", async () => {
@@ -769,11 +771,11 @@ describe("extract form", () => {
       );
     });
 
-    expect(screen.getByText("2 of 3 selected")).toBeTruthy();
+    expect(screen.getByText("2 of 3 selected")).toBeDefined();
 
     await clickButton("Download selected images");
     await waitFor(() => expect(downloads).toHaveLength(1));
-    await waitFor(() => expect(isDisabled("Download all images")).toBeFalsy());
+    await waitFor(() => expect(isDisabled("Download all images")).toBe(false));
     await clickButton("Download all images");
     await waitFor(() => expect(downloads).toHaveLength(2));
     await clickButton("Download page-3.png");
@@ -786,7 +788,7 @@ describe("extract form", () => {
 
     await clickButton("Clear selection");
 
-    expect(screen.getByText("0 of 3 selected")).toBeTruthy();
+    expect(screen.getByText("0 of 3 selected")).toBeDefined();
   });
 
   it("downloads local images as numbered CBZ pages", async () => {
@@ -816,7 +818,7 @@ describe("extract form", () => {
       screen.getByRole("checkbox", { name: "Select page-3.png" })
     );
     await waitFor(() =>
-      expect(isDisabled("Download selected images")).toBeFalsy()
+      expect(isDisabled("Download selected images")).toBe(false)
     );
     await clickButton("Download selected images");
     await waitFor(() => expect(downloads).toHaveLength(2));
@@ -876,7 +878,7 @@ describe("extract form", () => {
       screen.getByText(
         "Added 2 images to Build. Open Build to review the source EPUB settings."
       )
-    ).toBeTruthy();
+    ).toBeDefined();
     // The metadata waits for the user's choice in Build.
     expect({
       metadata: drafts.get("build.import"),
@@ -921,7 +923,7 @@ describe("extract form", () => {
     await clickButton("Select all");
     await clickButton("Add selected images to Build");
 
-    expect(screen.getByText("A book can have up to 3 pages.")).toBeTruthy();
+    expect(screen.getByText("A book can have up to 3 pages.")).toBeDefined();
     expect(drafts.get("build.values")).toBe(values);
     expect({
       imported: drafts.has("build.import"),
@@ -974,7 +976,7 @@ describe("extract form", () => {
       await waiting.promise;
     });
 
-    expect(screen.getByText("A book can have up to 1 page.")).toBeTruthy();
+    expect(screen.getByText("A book can have up to 1 page.")).toBeDefined();
     expect(drafts.get("build.values")).toBe(values);
   });
 });

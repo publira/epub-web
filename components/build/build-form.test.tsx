@@ -220,8 +220,8 @@ describe("build form EPUB language", () => {
 
     expect(
       screen.getByText("Please select image, ZIP, or CBZ files.")
-    ).toBeTruthy();
-    expect(submit.disabled).toBeFalsy();
+    ).toBeDefined();
+    expect(submit.disabled).toBe(false);
 
     if (!picker.form) {
       throw new Error("Expected the image picker to have a form");
@@ -230,8 +230,8 @@ describe("build form EPUB language", () => {
 
     expect(
       screen.getByText("Drop image, ZIP, or CBZ files here, or a folder.")
-    ).toBeTruthy();
-    expect(submit.disabled).toBeTruthy();
+    ).toBeDefined();
+    expect(submit.disabled).toBe(true);
   });
 
   it("keeps the page list and its submission when an addition exceeds a limit", async () => {
@@ -330,16 +330,16 @@ describe("build form EPUB language", () => {
 
     expect(
       screen.getByText("Dragging Blank page. Position 2 of 2.")
-    ).toBeTruthy();
+    ).toBeDefined();
 
     await act(() => fireEvent.keyDown(handle, { code: "Escape" }));
 
     expect(
       screen.getByText("Reordering canceled for Blank page.")
-    ).toBeTruthy();
+    ).toBeDefined();
     expect(
       screen.getByRole("button", { name: "Remove blank page" })
-    ).toBeTruthy();
+    ).toBeDefined();
   });
 
   it("defaults to the interface language and follows a later switch", async () => {
@@ -352,7 +352,7 @@ describe("build form EPUB language", () => {
         "option",
         { name: "Japanese" }
       )
-    ).toBeTruthy();
+    ).toBeDefined();
 
     await switchLocale("ja");
     openDisclosure("書誌情報");
@@ -363,17 +363,17 @@ describe("build form EPUB language", () => {
         "option",
         { name: "日本語" }
       )
-    ).toBeTruthy();
+    ).toBeDefined();
   });
 
   it("localizes the untitled placeholder when the interface language changes", async () => {
     const switchLocale = await renderBuildForm("en");
 
-    expect(screen.getByPlaceholderText("Untitled")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Untitled")).toBeDefined();
 
     await switchLocale("ja");
 
-    expect(screen.getByPlaceholderText("無題")).toBeTruthy();
+    expect(screen.getByPlaceholderText("無題")).toBeDefined();
   });
 
   it("defaults to the first supported language when the interface language is not offered", async () => {
@@ -407,11 +407,11 @@ describe("build form EPUB language", () => {
       )
     );
 
-    expect(screen.getByRole("textbox", { name: /^Title/u })).toBeTruthy();
-    expect(getLanguageSelect().disabled).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: /^Title/u })).toBeDefined();
+    expect(getLanguageSelect().disabled).toBe(true);
     expect(
       screen.getByRole("button", { name: "Generate and download EPUB" })
-    ).toBeTruthy();
+    ).toBeDefined();
   });
 
   it("shows the storage-disabled notice before enabling the picker", async () => {
@@ -425,7 +425,7 @@ describe("build form EPUB language", () => {
 
     const file = new File(["1"], "1.png", { type: "image/png" });
 
-    expect(getImagePicker().disabled).toBeTruthy();
+    expect(getImagePicker().disabled).toBe(true);
 
     fireEvent.change(getImagePicker(), { target: { files: [file] } });
     await act(async () => {
@@ -433,7 +433,7 @@ describe("build form EPUB language", () => {
       await limits.promise;
     });
 
-    expect(screen.getByText("Selected: 0 files")).toBeTruthy();
+    expect(screen.getByText("Selected: 0 files")).toBeDefined();
 
     const notice = await screen.findByText(/^Files are sent when you submit/u);
 
@@ -446,7 +446,7 @@ describe("build form EPUB language", () => {
       fireEvent.change(getImagePicker(), { target: { files: [file] } })
     );
 
-    expect(screen.getByText("Selected: 1 file")).toBeTruthy();
+    expect(screen.getByText("Selected: 1 file")).toBeDefined();
     expect({
       requests: fetcher.mock.calls,
       discard: screen.queryByRole("button", {
@@ -484,7 +484,7 @@ describe("build form EPUB language", () => {
     expect(
       (screen.getByRole("textbox", { name: /^タイトル/u }) as HTMLInputElement)
         .disabled
-    ).toBeTruthy();
+    ).toBe(true);
   });
 
   it("uploads during editing and downloads the signed EPUB after all files confirm", async () => {
@@ -799,7 +799,7 @@ describe("build form EPUB language", () => {
 
     expect(
       screen.getByText("Up to 750 px on the long edge, JPEG quality 92.")
-    ).toBeTruthy();
+    ).toBeDefined();
 
     fireEvent.change(preset, { target: { value: "custom" } });
     const edge = screen.getByRole("textbox", {
@@ -875,7 +875,7 @@ describe("build form EPUB language", () => {
 
     await switchLocale("ja");
 
-    expect(screen.getByRole("article", { name: "空白ページ" })).toBeTruthy();
+    expect(screen.getByRole("article", { name: "空白ページ" })).toBeDefined();
 
     await switchLocale("en");
     const restoredPage = openPageSettings("Page settings for first.png");
@@ -1139,7 +1139,7 @@ describe("build form EPUB language", () => {
 
     expect(
       screen.getByText("Page numbers will be used for the table of contents.")
-    ).toBeTruthy();
+    ).toBeDefined();
   });
 
   it("recalculates viewport dimensions as the cover and image order change", async () => {
@@ -1182,14 +1182,14 @@ describe("build form EPUB language", () => {
 
     await expect(
       screen.findByText("Page size: 60 × 80 px")
-    ).resolves.toBeTruthy();
+    ).resolves.toBeDefined();
 
     const coverOption = screen.getByRole("checkbox", { name: /cover/iu });
     fireEvent.click(coverOption);
 
     await expect(
       screen.findByText("Page size: 50 × 80 px")
-    ).resolves.toBeTruthy();
+    ).resolves.toBeDefined();
 
     fireEvent.click(coverOption);
     fireEvent.click(
@@ -1198,7 +1198,7 @@ describe("build form EPUB language", () => {
 
     await expect(
       screen.findByText("Page size: 50 × 80 px")
-    ).resolves.toBeTruthy();
+    ).resolves.toBeDefined();
 
     fireEvent.click(
       screen.getByRole("button", {
@@ -1208,7 +1208,7 @@ describe("build form EPUB language", () => {
 
     await expect(
       screen.findByText("Page size: 60 × 80 px")
-    ).resolves.toBeTruthy();
+    ).resolves.toBeDefined();
   });
 
   it("falls back to the first image when the chosen cover is removed", async () => {
@@ -1303,7 +1303,7 @@ describe("build form EPUB language", () => {
       name: "Generate and download EPUB",
     });
 
-    expect(generate.disabled).toBeTruthy();
+    expect(generate.disabled).toBe(true);
 
     fireEvent.change(screen.getByRole("textbox", { name: "Width (px)" }), {
       target: { value: "801" },
@@ -1313,13 +1313,13 @@ describe("build form EPUB language", () => {
     });
     screen.getByText("Page size: 801 × 1,200 px");
 
-    expect(generate.disabled).toBeFalsy();
+    expect(generate.disabled).toBe(false);
 
     const raster = screen.getByRole<HTMLInputElement>("checkbox", {
       name: "Resize page images for reader compatibility",
     });
 
-    expect(raster.checked).toBeFalsy();
+    expect(raster.checked).toBe(false);
 
     fireEvent.click(raster);
 
@@ -1333,7 +1333,7 @@ describe("build form EPUB language", () => {
       screen.getByRole<HTMLInputElement>("checkbox", {
         name: "リーダーとの互換性のためにページ画像のサイズを揃える",
       }).checked
-    ).toBeTruthy();
+    ).toBe(true);
   });
 
   it("keeps the title entered before a language switch", async () => {
@@ -1411,7 +1411,7 @@ describe("build actions", () => {
 
     changeTitle("Second");
 
-    expect(screen.getByText(staleEpub)).toBeTruthy();
+    expect(screen.getByText(staleEpub)).toBeDefined();
 
     changeTitle("First");
 
@@ -1423,7 +1423,7 @@ describe("build actions", () => {
       { target: { value: "ltr" } }
     );
 
-    expect(screen.getByText(staleEpub)).toBeTruthy();
+    expect(screen.getByText(staleEpub)).toBeDefined();
 
     await generate();
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
@@ -1523,7 +1523,7 @@ describe("build actions", () => {
       screen.getByRole<HTMLButtonElement>("button", {
         name: "Generate and download EPUB",
       }).disabled
-    ).toBeTruthy();
+    ).toBe(true);
   });
 
   it("marks a conversion error once the draft moves on, and only that error", async () => {
@@ -1539,7 +1539,7 @@ describe("build actions", () => {
 
     changeTitle("Changed");
 
-    expect(screen.getByText(staleError)).toBeTruthy();
+    expect(screen.getByText(staleError)).toBeDefined();
 
     fireEvent.change(getImagePicker(), {
       target: { files: [new File(["text"], "a.txt", { type: "text/plain" })] },
@@ -1547,14 +1547,14 @@ describe("build actions", () => {
 
     expect(
       screen.getByText("Please select image, ZIP, or CBZ files.")
-    ).toBeTruthy();
+    ).toBeDefined();
     expect(screen.queryByText(staleError)).toBeNull();
   });
 
   it("moves to the image picker when a conversion lacks images", async () => {
     await renderBuildForm("en");
 
-    expect(screen.getByText("No images selected")).toBeTruthy();
+    expect(screen.getByText("No images selected")).toBeDefined();
 
     await generate();
     await screen.findByText("Please select at least one image.");
@@ -1722,7 +1722,7 @@ describe("build file import", () => {
 
     expect(
       screen.getByRole("button", { name: "Select a folder" })
-    ).toBeTruthy();
+    ).toBeDefined();
 
     await selectFiles(input, [file]);
     await waitForImport();
@@ -1736,7 +1736,7 @@ describe("build file import", () => {
     await selectFiles(getImagePicker(), [createArchive(["2.png", "3.png"])]);
     await waitForImport();
 
-    expect(screen.getByText("A book can have up to 2 pages.")).toBeTruthy();
+    expect(screen.getByText("A book can have up to 2 pages.")).toBeDefined();
 
     await selectFiles(getImagePicker(), [
       new NodeFile(["damaged"], "bad.zip") as unknown as File,
@@ -1745,9 +1745,9 @@ describe("build file import", () => {
 
     expect(
       screen.getByText("“bad.zip” is damaged or is not a ZIP file.")
-    ).toBeTruthy();
+    ).toBeDefined();
     expect(getPages()).toStrictEqual(["1.png"]);
-    expect(isSubmitDisabled()).toBeFalsy();
+    expect(isSubmitDisabled()).toBe(false);
   });
 
   it("cancels an import across a language switch and leaves the pages alone", async () => {
@@ -1767,8 +1767,8 @@ describe("build file import", () => {
     await selectFiles(getImagePicker(), [archive]);
 
     expect(screen.getAllByText("Looking for images…")).toHaveLength(2);
-    expect(getImagePicker().disabled).toBeTruthy();
-    expect(isSubmitDisabled()).toBeTruthy();
+    expect(getImagePicker().disabled).toBe(true);
+    expect(isSubmitDisabled()).toBe(true);
 
     await switchLocale("ja");
     fireEvent.click(
@@ -1779,7 +1779,7 @@ describe("build file import", () => {
     await waitForImport();
 
     expect(getPages()).toStrictEqual(["1.png"]);
-    expect(isSubmitDisabled()).toBeFalsy();
+    expect(isSubmitDisabled()).toBe(false);
   });
 });
 
@@ -1951,13 +1951,13 @@ describe("build presets", () => {
       presets
         .getByRole("button", { name: "Save as new preset" })
         .matches(":disabled")
-    ).toBeTruthy();
+    ).toBe(true);
     expect(localStorage.getItem(buildPresetsKey)).toBe(stored);
     expect(
       screen
         .getByRole("combobox", { name: "Binding direction" })
         .matches(":disabled")
-    ).toBeFalsy();
+    ).toBe(false);
   });
 
   it("reports a storage write failure without changing the saved list", async () => {

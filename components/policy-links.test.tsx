@@ -46,7 +46,7 @@ describe("policy links", () => {
 
     expect(
       screen.getByRole("dialog", { name: "Terms of Use" }).hasAttribute("open")
-    ).toBeTruthy();
+    ).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Privacy Policy" }));
 
@@ -54,7 +54,7 @@ describe("policy links", () => {
       screen
         .getByRole("dialog", { name: "Privacy Policy" })
         .hasAttribute("open")
-    ).toBeTruthy();
+    ).toBe(true);
     expect(showModal).toHaveBeenCalledTimes(2);
   });
 
@@ -69,8 +69,8 @@ describe("policy links", () => {
       screen.getByRole("button", { name: "プライバシーポリシー" })
     );
 
-    expect(screen.getByText(/フォームの送信時/u)).toBeTruthy();
-    expect(screen.getByText(/匿名のセッションCookie/u)).toBeTruthy();
-    expect(screen.getByText(/非同期に削除/u)).toBeTruthy();
+    expect(screen.getByText(/フォームの送信時/u)).toBeDefined();
+    expect(screen.getByText(/匿名のセッションCookie/u)).toBeDefined();
+    expect(screen.getByText(/非同期に削除/u)).toBeDefined();
   });
 });
