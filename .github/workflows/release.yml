@@ -18,9 +18,7 @@ on:
 env:
   RELEASE_TAG: ${{ inputs.tag_name || github.event.release.tag_name }}
 
-permissions:
-  contents: read
-  packages: write
+permissions: {}
 
 jobs:
   # `next build` compiles the Go code for the machine it runs on and cannot
@@ -29,6 +27,9 @@ jobs:
   build:
     name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
 
     strategy:
       matrix:
@@ -54,6 +55,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
 
       - name: Set image name
         env:
@@ -107,6 +109,9 @@ jobs:
   merge:
     name: Push multi-platform image
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
     needs: build
     concurrency:
       group: publish-epub-web-image
