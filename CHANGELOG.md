@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.2](https://github.com/publira/epub-web/compare/v2.4.1...v2.4.2) (2027-01-02)
+
+
+### Dependencies
+
+* **deps:** update module github.com/aws/smithy-go to v1.34.0 ([#847](https://github.com/publira/epub-web/issues/847)) ([1126377](https://github.com/publira/epub-web/commit/11263771d0a39abadb74e83d583ba33953db1c8d))
+
 ## [2.4.1](https://github.com/publira/epub-web/compare/v2.4.0...v2.4.1) (2027-01-02)
 
 
