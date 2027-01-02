@@ -67,9 +67,7 @@ describe("language switcher", () => {
     );
 
     expect(languageLinks.length).toBeGreaterThan(0);
-    expect(
-      languageLinks.every((props) => props.prefetch === false)
-    ).toBeTruthy();
+    expect(languageLinks.every((props) => props.prefetch === false)).toBe(true);
   });
 
   it("offers each catalog's language as a link in a popover menu", () => {
@@ -89,7 +87,7 @@ describe("language switcher", () => {
     const japanese = screen.getByRole("link", { hidden: true, name: "日本語" });
 
     expect(menu?.getAttribute("popover")).toBe("auto");
-    expect(menu?.contains(japanese)).toBeTruthy();
+    expect(menu?.contains(japanese)).toBe(true);
     expect([
       english.getAttribute("aria-current"),
       japanese.getAttribute("href"),

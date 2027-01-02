@@ -105,7 +105,7 @@ describe("Build image encryption", () => {
 
     const key = await getProjectKey(known.project);
 
-    expect(key.extractable).toBeFalsy();
+    expect(key.extractable).toBe(false);
   });
 
   it.each([

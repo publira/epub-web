@@ -72,7 +72,7 @@ const renderForm = async (values: Partial<BuildValues>) => {
       screen.getByRole<HTMLButtonElement>("button", {
         name: "Open in the comic viewer",
       }).disabled
-    ).toBeFalsy()
+    ).toBe(false)
   );
 };
 
@@ -224,7 +224,7 @@ describe("build page editing", () => {
       "first.pngImage 4 of 4 · EPUB page 6",
       "last.pngImage 3 of 4 · EPUB page 5",
     ]);
-    expect(dialog.getByText("Chapter: 終章")).toBeTruthy();
+    expect(dialog.getByText("Chapter: 終章")).toBeDefined();
 
     fireEvent.click(dialog.getByRole("button", { name: "Close" }));
 
@@ -238,7 +238,7 @@ describe("build page editing", () => {
 
     expect(
       dialog.getByText(/^The cover is always one centered page/u)
-    ).toBeTruthy();
+    ).toBeDefined();
     expect(
       dialog
         .getAllByRole("combobox")
@@ -408,7 +408,7 @@ describe("build page list", () => {
 
     const { dialog } = openSettings("1.png");
 
-    expect(dialog.getByText(/^Modified:/u)).toBeTruthy();
+    expect(dialog.getByText(/^Modified:/u)).toBeDefined();
   });
 
   it("goes to a page of a long list", async () => {

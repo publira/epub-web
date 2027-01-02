@@ -51,7 +51,7 @@ export const localized =
     t(key, values);
 
 const isLocale = (value: string): value is Locale =>
-  locales.some((locale) => locale === value);
+  (locales as readonly string[]).includes(value);
 
 /**
  * Maps a BCP 47 tag such as `ja-JP` to a locale with a catalog by its primary

@@ -52,7 +52,7 @@ describe(encodeEditorDraft, () => {
     const larger = `${text}a`;
     const zipped = encode(larger, keepalive);
 
-    expect(zipped?.compressed).toBeTruthy();
+    expect(zipped?.compressed).toBe(true);
 
     const body = await new Response(zipped?.body).bytes();
 
@@ -78,7 +78,7 @@ describe(encodeEditorDraft, () => {
     ({ keepalive }) => {
       const text = "a".repeat(documentLimit - emptyWireSize);
 
-      expect(encode(text, keepalive)?.compressed).toBeTruthy();
+      expect(encode(text, keepalive)?.compressed).toBe(true);
       expect(encode(`${text}a`, keepalive)).toBeNull();
     }
   );
@@ -93,7 +93,7 @@ describe(encodeEditorDraft, () => {
 
     const ordinary = encode(text, false);
 
-    expect(ordinary?.compressed).toBeTruthy();
+    expect(ordinary?.compressed).toBe(true);
 
     const body = await new Response(ordinary?.body).bytes();
 

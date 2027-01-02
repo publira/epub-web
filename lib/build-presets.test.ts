@@ -155,6 +155,6 @@ describe("build preset versions and limits", () => {
       },
     });
     expect(preset.settings.imageQuality.longEdge).toBe("2400");
-    expect(preset.settings.viewport.normalizeRaster).toBeTruthy();
+    expect(preset.settings.viewport.normalizeRaster).toBe(true);
   });
 });

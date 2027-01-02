@@ -506,7 +506,7 @@ describe(DraftRecovery, () => {
       "/api/v1/uploads/draft",
       expect.objectContaining({ method: "DELETE" })
     );
-    expect(screen.getByText("Changed")).toBeTruthy();
+    expect(screen.getByText("Changed")).toBeDefined();
 
     await advanceAutosave();
     const [, request] = fetcher.mock.lastCall ?? [];
@@ -558,7 +558,7 @@ describe(DraftRecovery, () => {
 
     const restored = drafts.get("build.uploads") as UploadQueue;
 
-    expect(restored.snapshot().deletionFailed).toBeTruthy();
+    expect(restored.snapshot().deletionFailed).toBe(true);
 
     await act(() => {
       signing.resolve(
@@ -577,7 +577,7 @@ describe(DraftRecovery, () => {
     expect(
       discards.map(([, request]) => JSON.parse(String(request?.body)))
     ).toStrictEqual([discarded, discarded]);
-    expect(restored.containsProject(project)).toBeTruthy();
+    expect(restored.containsProject(project)).toBe(true);
   });
 
   it("preserves current edits and the saved draft when continuing without autosave", async () => {
@@ -599,7 +599,7 @@ describe(DraftRecovery, () => {
           "Resuming the saved draft will replace any edits made in this tab.",
         name: "Resume draft",
       })
-    ).toBeTruthy();
+    ).toBeDefined();
     expect({
       edits: screen.getByText("Changed").textContent,
       inert: edit.closest("[inert]") !== null,
@@ -637,11 +637,11 @@ describe(DraftRecovery, () => {
       name: "Resume draft",
     });
 
-    expect(resume.disabled).toBeTruthy();
+    expect(resume.disabled).toBe(true);
 
     act(() => drafts.set("build.isSending", false));
 
-    expect(resume.disabled).toBeFalsy();
+    expect(resume.disabled).toBe(false);
   });
 
   it("keeps the editor interactive during the check and saves edits if there is no draft", async () => {
@@ -705,8 +705,8 @@ describe(DraftRecovery, () => {
     fireEvent.click(edit);
     await advanceAutosave();
 
-    expect(screen.getByText(/changed in another tab/u)).toBeTruthy();
-    expect(screen.getByText("Changed")).toBeTruthy();
+    expect(screen.getByText(/changed in another tab/u)).toBeDefined();
+    expect(screen.getByText("Changed")).toBeDefined();
 
     window.dispatchEvent(new Event("pagehide"));
 
@@ -744,7 +744,7 @@ describe(DraftRecovery, () => {
 
     expect(screen.queryByRole("alert")).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(3);
-    expect(screen.getByText("Changed")).toBeTruthy();
+    expect(screen.getByText("Changed")).toBeDefined();
   });
 
   it("hands off the latest changes on page hide while autosave is still pending", async () => {
